@@ -17,6 +17,7 @@ import { houseClockFor, housePlanAtDeal, houseStep, leavesTable, newHouseSeat, t
 import { chatAllowed, loungeAllowed } from './chatLimit'
 import { cleanLoungeAct, LOUNGE_FACES, LOUNGE_TABLE, type LoungeAct } from '../../shared/lounge'
 import { shortCache } from './shortCache'
+import { rateKey } from './rateKey'
 import { sendRoomInvite } from './invites'
 import { deleteSubscription, pushConfigured, saveSubscription, sendNudges, type PushEnv } from './push'
 import { appleRevokeConfigured, revokeAppleTokens, type AppleEnv } from './appleRevoke'
@@ -164,7 +165,7 @@ export default {
     async fetch(req: Request, env: Env): Promise<Response> {
         const url = new URL(req.url)
         const hint = CONTINENT_HINTS[(req.cf?.continent as string) ?? '']
-        const ip = req.headers.get('CF-Connecting-IP') ?? ''
+        const ip = rateKey(req.headers.get('CF-Connecting-IP') ?? '')
 
         if (req.method === 'OPTIONS') {
             const origin = corsOrigin(req)
