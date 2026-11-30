@@ -121,8 +121,7 @@ export async function fetchServerDailyRecord(
             .eq('user_id', userId)
             .maybeSingle()
         if (error) return null
-        // No log: the run itself only ever lived on the device that played it,
-        // so the card shows the outcome without a grid.
+        // No log: the server stores the outcome, not the run.
         const record: DailyRecord | null = data
             ? {
                 date,
@@ -158,7 +157,7 @@ export async function fetchDareSender(shareCode: string, date: string): Promise<
         if (error || !row) return null
         return {
             uid: row.user_id,
-            name: row.username,
+            name: row.username ?? 'Player',
             result: row.result ?? null,
             moves: Number(row.moves ?? 0),
         }

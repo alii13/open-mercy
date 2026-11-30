@@ -126,7 +126,7 @@
       v-else
       @playLocal="startLocalGame"
       @playDaily="startDailyGame('lobby')"
-      @replayDaily="replayDailyGame('lobby')"
+      @replayDaily="(date: string) => replayDailyGame('lobby', date)"
       @showAuth="handleShowAuth('claim')"
     />
 
@@ -143,7 +143,7 @@
 
     <!-- A friend's dare link: their score on that day's deal, over the lobby. -->
     <DareSheet
-      v-if="authStore.isAuthenticated && dare && localGameStore.gameState === 'LOBBY'"
+      v-if="authStore.isAuthenticated && dare && localGameStore.gameState === 'LOBBY' && !inMpMatch"
       :name="dare.name"
       :uid="dare.uid"
       :run="dare.run"
@@ -564,7 +564,7 @@ function startDailyGame(entry_point: 'lobby' | 'game_over' | 'reminder' | 'dare'
 }
 
 /** That day's deal again after the daily itself, for practice: it saves nothing. */
-function replayDailyGame(entry_point: 'lobby' | 'game_over', date = localDateString()) {
+function replayDailyGame(entry_point: 'lobby' | 'game_over', date: string) {
   track('daily_replay_started', { entry_point })
   localGameStore.initializeGame(['You', 'Terminator'], 'official', { practiceSeed: date })
 }
@@ -597,6 +597,8 @@ async function openDare(code: string, date: string) {
   const today = localDateString()
   const timing = dareTiming(date, today)
   const own = getDailyRecord() ?? (me ? await fetchServerDailyRecord(me, today) : null)
+  // The lookups take a moment, and a game may have started meanwhile.
+  if (localGameStore.gameState !== 'LOBBY' || inMpMatch.value) return
   const run = sender.result ? runOf({ result: sender.result, turns: sender.moves }) : null
   // Played already, and the sender's score has not saved: nothing to compare yet.
   if (own && timing === 'today' && run === null) return
@@ -605,10 +607,18 @@ async function openDare(code: string, date: string) {
   dare.value = { code, date, name: sender.name, uid: sender.uid, run, mine: own ? runOf(own) : undefined, timing }
 }
 
+// A sheet never outlives the lobby it opened over: what it knew about today's
+// deal may be out of date once a game has been played.
+watch(() => localGameStore.gameState, (state) => {
+  if (state !== 'LOBBY') dare.value = null
+})
+
 function playDare() {
   const d = dare.value
   if (!d) return
   dare.value = null
+  // Today's daily is dealt once, whatever the sheet thought when it opened.
+  if (getDailyRecord()) return
   // Only a dare for today is the same deal; the other states start today's.
   if (d.timing === 'today') {
     saveTakenDare({ date: d.date, code: d.code, name: d.name, uid: d.uid, run: d.run })

@@ -288,7 +288,9 @@ onMounted(() => { if (props.mode === 'mp' && props.opponents?.length && !social.
 // Marked shown immediately - seen and ignored means quiet from then on.
 const claimSpotlight = ref(false)
 onMounted(() => {
-    claimSpotlight.value = shouldSpotlightClaim(props.isAnonymous, props.isWinner)
+    // The dare card is this screen's one ask, and a practice win is not a win
+    // to save: either way the spotlight waits for the next win, unmarked.
+    claimSpotlight.value = !props.dare && !props.practice && shouldSpotlightClaim(props.isAnonymous, props.isWinner)
     if (claimSpotlight.value) {
         markClaimSpotlightShown()
         track('claim_spotlight_shown', {})

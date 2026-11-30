@@ -59,7 +59,7 @@ export async function onRequestGet(context) {
     }
     if (!dare) return shell
 
-    const { title, description } = previewText(dare.username, dare.result, dare.moves)
+    const { title, description } = previewText(dare.username || 'Player', dare.result, dare.moves)
     const pageUrl = `https://open-mercy.com/d/${code}/${date}`
 
     const setContent = (value) => ({

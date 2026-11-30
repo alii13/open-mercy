@@ -28,8 +28,7 @@
  *   sp_game_finished   { result: won|lost, duration_seconds, rules, warm_up }
  *   voice_joined       {}
  *   voice_left         { duration_seconds }
- *   share              { method: whatsapp|x|image|native|clipboard,
- *                        content_type: sp_win|mp_win|daily }
+ *   share              { method: whatsapp|x, content_type: sp_win|mp_win }
  *   profile_shared     {}
  *   daily_started      { entry_point: lobby|game_over|reminder|dare }
  *   daily_finished     { result: won|lost|eliminated, turns }

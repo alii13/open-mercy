@@ -411,7 +411,8 @@ watch(() => store.gameState, (now, prev) => {
     music.duck()
     // Record once per game end — accumulate lifetime stats + advance the streak.
     const s: any = (store as any).playerStats?.['p-0']
-    if (s) {
+    // A practice replay of the daily counts for nothing, here as in the store.
+    if (s && !store.practiceDate) {
       retention.recordGameResult({
         won: store.winnerId === 'p-0',
         cardsPlayed: s.cardsPlayedTotal || 0,
@@ -664,7 +665,8 @@ watch(() => (store.gameState === 'GAME_OVER' ? store.dailyDate : null), async (d
   // The sender's score had not saved when the link was opened; ask again.
   if (taken.run === null) {
     const sender = await fetchDareSender(taken.code, date)
-    if (!sender?.result) return
+    // REPLAY THIS DEAL may have started another game during the lookup.
+    if (!sender?.result || store.dailyDate !== date || store.gameState !== 'GAME_OVER') return
     taken.run = runOf({ result: sender.result, turns: sender.moves })
   }
   takenDare.value = taken
@@ -680,18 +682,21 @@ const myRun = computed<DareRun | null>(() => {
 
 const dareCard = computed(() => {
   const mine = myRun.value
+  const date = store.dailyDate
+  if (mine === null || !date) return null
   const code = authStore.profile?.share_code
-  if (mine === null || !code || !store.dailyDate) return null
-  const link = dareLink(code, store.dailyDate)
+  const link = code ? `\n${dareLink(code, date)}` : ''
   const taken = takenDare.value
   if (taken?.run != null) {
     return {
-      text: `${replyMessage(taken.run, mine)}\n${link}`,
+      text: replyMessage(taken.run, mine) + link,
       invite: '',
       rival: { name: taken.name, uid: taken.uid, ...dareVerdict(taken.name, taken.run, mine) },
     }
   }
-  return { text: `${dareMessage(mine)}\n${link}`, invite: dareInvite(mine), rival: null }
+  // A dare is its link; without a share code there is nothing to send.
+  if (!code) return null
+  return { text: dareMessage(mine) + link, invite: dareInvite(mine), rival: null }
 })
 
 // Pull the per-player stats and shape them for the modal.

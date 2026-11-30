@@ -153,7 +153,7 @@
                 {{ dailyRecord.result === 'eliminated' ? 'Mercy got you today.' : 'Lost today.' }}
                 Replay the deal for practice. Your score stays.
               </p>
-              <Button variant="secondary" size="md" block class="daily-play" @click="$emit('replayDaily')">
+              <Button variant="secondary" size="md" block class="daily-play" @click="$emit('replayDaily', dailyRecord.date)">
                 REPLAY THE DEAL
               </Button>
               <!-- One button per card: the dare is the quiet second action here. -->
@@ -668,7 +668,7 @@ import { siteOrigin } from '../utils/siteOrigin'
 const emit = defineEmits<{
   (e: 'playLocal', mode: StackingMode): void
   (e: 'playDaily'): void
-  (e: 'replayDaily'): void
+  (e: 'replayDaily', date: string): void
   (e: 'showAuth'): void
 }>()
 

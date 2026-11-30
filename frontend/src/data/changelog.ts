@@ -74,7 +74,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         level: 'loud',
         tag: 'NEW',
         title: "Dare a friend with today's deal",
-        body: "After today's deal, send a friend a dare: they get the same cards and try to beat your moves. Lost? Replay the deal for practice. Your score stays.",
+        body: "After today's deal, dare a friend to beat your moves with the same cards. After a loss, you can replay the deal for practice without changing your score.",
     },
     {
         id: '2026-11-25',

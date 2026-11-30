@@ -22,7 +22,7 @@
         <template v-if="timing !== 'today'">
           <template v-if="timing === 'ended'">
             <p class="ds-hero ds-hero--word">DARE ENDED</p>
-            <p class="ds-copy">{{ name }}'s dare was for the {{ dateLabel }} deal. Play today's deal, then dare {{ name }} back.</p>
+            <p class="ds-copy">{{ name }}'s dare was for the {{ dateLabel }} deal. {{ mine === undefined ? `Play today's deal, then dare ${name} back.` : "Today's deal is a new shuffle." }}</p>
           </template>
           <template v-else>
             <p class="ds-hero ds-hero--word">TOMORROW'S DEAL</p>
