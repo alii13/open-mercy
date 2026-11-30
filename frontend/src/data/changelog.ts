@@ -70,6 +70,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2026-12-01',
+        level: 'loud',
+        tag: 'NEW',
+        title: "Dare a friend with today's deal",
+        body: "After today's deal, send a friend a dare: they get the same cards and try to beat your moves. Lost? Replay the deal for practice. Your score stays.",
+    },
+    {
         id: '2026-11-25',
         level: 'loud',
         tag: 'NEW',

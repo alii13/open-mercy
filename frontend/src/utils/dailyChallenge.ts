@@ -17,58 +17,11 @@ export interface DailyRecord {
     result: 'won' | 'lost' | 'eliminated'
     turns: number
     /**
-     * One character per human turn, from gameStore.turnLog. Absent when the
-     * record came from the server, which stores the outcome but not the run.
-     * See CELL_KINDS for the mapping.
+     * One character per human turn, from gameStore.turnLog: p played, d drew,
+     * x stacked on. Absent when the record came from the server, which stores
+     * the outcome but not the run.
      */
     log?: string
-}
-
-/**
- * Sharing a daily result splits across two surfaces on purpose.
- *
- * The run itself — the sequence of turns — is drawn, never typed. Wordle put
- * its grid in the shared text because coloured emoji squares were the only
- * thing a 2021 tweet could carry, and every clone inherited that constraint.
- * A rendered image has no such limit and can use the game's real type, colour
- * and iconography, so the grid lives there (see shareImage.ts) and in the
- * in-app card, which draws it with CSS.
- *
- * This module owns only the text half: a clean line with no glyphs, for the
- * clipboard and for share sheets that take text but not an image.
- */
-
-export type DailyCell = 'played' | 'drew' | 'stacked'
-
-const CELL_KINDS: Record<string, DailyCell> = {
-    p: 'played',
-    d: 'drew',
-    x: 'stacked',
-}
-
-/** Turn log to renderer-friendly cells. Consumed by both the card and canvas. */
-export function dailyGridCells(log: string | undefined): DailyCell[] {
-    return Array.from(log ?? '', (c) => CELL_KINDS[c]).filter(Boolean) as DailyCell[]
-}
-
-function outcomeLine(rec: DailyRecord): string {
-    if (rec.result === 'won') return `Cleared in ${rec.turns}`
-    if (rec.result === 'eliminated') return 'Mercy got me'
-    return 'Lost'
-}
-
-export interface DailyRank {
-    rank: number
-    total: number
-}
-
-export function buildDailyShareText(rec: DailyRecord, rank?: DailyRank): string {
-    const parts = [`Open Mercy Daily ${rec.date}`, outcomeLine(rec)]
-    if (rank && rank.total > 0) {
-        // Ceil so the fastest solver of the day reads "top 1%", not "top 0%".
-        parts.push(`top ${Math.max(1, Math.ceil((rank.rank / rank.total) * 100))}%`)
-    }
-    return `${parts.join(' - ')}\n\nopen-mercy.com/daily`
 }
 
 /** Today's record, or null if the player hasn't played today's deal here. */
@@ -179,6 +132,36 @@ export async function fetchServerDailyRecord(
             : null
         remoteAnswers.set(key, { at: Date.now(), record })
         return record
+    } catch {
+        return null
+    }
+}
+
+export interface DareSender {
+    uid: string
+    name: string
+    /** Null while the sender's result has not saved yet. */
+    result: DailyRecord['result'] | null
+    moves: number
+}
+
+/**
+ * Who sent a dare link and how they did on that day's deal
+ * (supabase/daily-dare.sql). Null for an unknown code, and on any failure,
+ * including the function not being installed yet: the visitor lands in the
+ * plain lobby instead.
+ */
+export async function fetchDareSender(shareCode: string, date: string): Promise<DareSender | null> {
+    try {
+        const { data, error } = await supabase.rpc('daily_dare', { p_share_code: shareCode, p_date: date })
+        const row = Array.isArray(data) ? data[0] : null
+        if (error || !row) return null
+        return {
+            uid: row.user_id,
+            name: row.username,
+            result: row.result ?? null,
+            moves: Number(row.moves ?? 0),
+        }
     } catch {
         return null
     }

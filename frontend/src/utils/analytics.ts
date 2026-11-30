@@ -31,8 +31,13 @@
  *   share              { method: whatsapp|x|image|native|clipboard,
  *                        content_type: sp_win|mp_win|daily }
  *   profile_shared     {}
- *   daily_started      { entry_point: lobby|game_over|reminder }
+ *   daily_started      { entry_point: lobby|game_over|reminder|dare }
  *   daily_finished     { result: won|lost|eliminated, turns }
+ *   daily_replay_started { entry_point: lobby|game_over } — today's deal again, for practice
+ *   dare_sent          { from: result|lobby|reply, method: shared|copied }
+ *   dare_opened        { timing: today|ended|ahead, played } — a friend opened a dare link
+ *   dare_played        { sender_cleared } — they started the deal from it
+ *   dare_result        { cleared, sender_cleared } — their daily ended on the head-to-head
  *   bot_defeated       { bot_id, rung: 1..8 }
  *   play_clicked       { method: guest }
  *   rename_suggestions_shown { count }  — a rename was refused and free names

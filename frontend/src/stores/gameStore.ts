@@ -269,6 +269,9 @@ export const useGameStore = defineStore('game', () => {
     // Ref, not a local: views need to know the game on screen is the daily
     // (the game-over nudge must not offer today's deal after the daily itself).
     const dailyDate = ref<string | null>(null)
+    // A replay of that day's deal after the daily itself: the same cards and
+    // the same opponent, but it saves nothing, because the player has seen the deal.
+    const practiceDate = ref<string | null>(null)
     /** Personality per bot seat, keyed by player id. */
     const botProfiles = ref<Record<string, BotProfile>>({})
     function profileFor(p: Player): BotProfile {
@@ -278,16 +281,18 @@ export const useGameStore = defineStore('game', () => {
     function initializeGame(
         playerNames: string[],
         mode?: StackingMode,
-        opts?: { dailySeed?: string; botIds?: string[]; warmUp?: boolean },
+        opts?: { dailySeed?: string; practiceSeed?: string; botIds?: string[]; warmUp?: boolean },
     ) {
         dailyDate.value = opts?.dailySeed ?? null
-        hostRng = dailyDate.value ? dailyRng(dailyDate.value) : Math.random
+        practiceDate.value = dailyDate.value ? null : opts?.practiceSeed ?? null
+        const seed = dailyDate.value ?? practiceDate.value
+        hostRng = seed ? dailyRng(seed) : Math.random
         dealGeneration++
         closeCatchWindow()
-        if (mode && opts?.dailySeed) stackingMode.value = mode
+        if (mode && seed) stackingMode.value = mode
         else if (mode) setStackingMode(mode)
         spStartedAt = Date.now()
-        warmGame = !dailyDate.value && opts?.warmUp === true
+        warmGame = !seed && opts?.warmUp === true
         track('sp_game_started', { rules: stackingMode.value, warm_up: warmGame })
         players.value = playerNames.map((name, index) => ({
             id: `p-${index}`,
@@ -300,7 +305,7 @@ export const useGameStore = defineStore('game', () => {
         // The daily forces its opponent rather than accepting one, so no
         // caller — and no unlock state — can change who the world plays.
         const seat = (i: number): BotProfile => {
-            if (dailyDate.value) return dailyBot()
+            if (seed) return dailyBot()
             const prof = botById(opts?.botIds?.[i] ?? BOT_LADDER[0]!.id)
             return warmGame ? warmUp(prof) : prof
         }
@@ -797,6 +802,7 @@ export const useGameStore = defineStore('game', () => {
                 rules: stackingMode.value,
                 warm_up: warmGame,
             })
+            if (practiceDate.value) return
             // Ladder progress is solo-only and never from the daily: the daily
             // pins its own opponent, so clearing it would otherwise unlock the
             // hardest rung without ever facing the ones below it.
@@ -977,6 +983,7 @@ export const useGameStore = defineStore('game', () => {
         dealGeneration++
         closeCatchWindow()
         dailyDate.value = saved.date
+        practiceDate.value = null
         hostRng = dailyRng(saved.date, g.rngCalls)
         warmGame = false
         spStartedAt = Date.now()
@@ -1022,6 +1029,7 @@ export const useGameStore = defineStore('game', () => {
         direction,
         drawStack,
         dailyDate,
+        practiceDate,
         botProfiles,
         turnLog,
         currentColor,

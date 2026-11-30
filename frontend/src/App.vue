@@ -67,7 +67,7 @@
     </template>
 
     <!-- Playing local game vs bot (works without auth for guest play) -->
-    <GameView v-else-if="localGameStore.gameState !== 'LOBBY'" @claim-account="handleShowAuth('claim')" @play-daily="startDailyGame('game_over')" />
+    <GameView v-else-if="localGameStore.gameState !== 'LOBBY'" @claim-account="handleShowAuth('claim')" @play-daily="startDailyGame('game_over')" @replay-daily="(date: string) => replayDailyGame('game_over', date)" />
 
     <!-- Shareable leaderboard page (/leaderboard) — works signed in or out.
          An active multiplayer match always wins over the route. -->
@@ -126,6 +126,7 @@
       v-else
       @playLocal="startLocalGame"
       @playDaily="startDailyGame('lobby')"
+      @replayDaily="replayDailyGame('lobby')"
       @showAuth="handleShowAuth('claim')"
     />
 
@@ -139,6 +140,21 @@
 
     <!-- Profile photo: opened from the profile page and the account menu. -->
     <PhotoSheet v-if="authStore.isAuthenticated && photoSheetOpen" @claim="claimForPhoto" />
+
+    <!-- A friend's dare link: their score on that day's deal, over the lobby. -->
+    <DareSheet
+      v-if="authStore.isAuthenticated && dare && localGameStore.gameState === 'LOBBY'"
+      :name="dare.name"
+      :uid="dare.uid"
+      :run="dare.run"
+      :mine="dare.mine"
+      :timing="dare.timing"
+      :date-label="dealDateLabel(dare.date)"
+      :sent="dareReplySent"
+      @close="dare = null"
+      @play="playDare"
+      @send="sendDareReply"
+    />
 
 
     <!-- Guest sign-in failure toast. Top-center: the landing page owns the
@@ -202,7 +218,8 @@ import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent, typ
 import { track, trackScreen } from './utils/analytics'
 import { syncReminders } from './composables/useReminders'
 import { localDateString } from './utils/seededRng'
-import { getDailyRecord } from './utils/dailyChallenge'
+import { fetchDareSender, fetchServerDailyRecord, getDailyRecord } from './utils/dailyChallenge'
+import { dareLink, dareTiming, dealDateLabel, replyMessage, runOf, saveTakenDare, sendText, type DareRun } from './utils/dailyDare'
 import { nextBot } from './utils/botLadder'
 import { WARM_UP_GAMES } from '@engine/bot'
 import { adoptProfileEquip, applyEquipped } from './utils/cosmetics'
@@ -232,6 +249,7 @@ const ProfilePage = defineAsyncComponent(() => import('./components/ProfilePage.
 const ProfileGamesPage = defineAsyncComponent(() => import('./components/ProfileGamesPage.vue'))
 const ChangelogPage = defineAsyncComponent(() => import('./components/ChangelogPage.vue'))
 const PhotoSheet = defineAsyncComponent(() => import('./components/PhotoSheet.vue'))
+const DareSheet = defineAsyncComponent(() => import('./components/DareSheet.vue'))
 const AccountModal = defineAsyncComponent(() => import('./components/account/AccountModal.vue'))
 // A game screen that fails to download must never leave a blank page: in a
 // multiplayer room the turns keep running and time the player out. The
@@ -399,7 +417,7 @@ onMounted(async () => {
   // sign the guest in on arrival and let the lobby take over. No play_clicked
   // here — it counts real CTA clicks. Failure falls back to the landing page,
   // where the invite banner and the retry toast still apply.
-  if (!authStore.isAuthenticated && currentRoute.value.name === 'room') await attemptGuestSignin()
+  if (!authStore.isAuthenticated && (currentRoute.value.name === 'room' || currentRoute.value.name === 'dare')) await attemptGuestSignin()
 
   // A tap on a daily reminder arrives as ?src=push&v=<wording> (public/sw.js, game-server/src/nudge.ts).
   const { src, v, ...query } = router.currentRoute.value.query
@@ -539,10 +557,73 @@ function openFromReminder(variant: string | null) {
   startDailyGame('reminder')
 }
 
-function startDailyGame(entry_point: 'lobby' | 'game_over' | 'reminder') {
+function startDailyGame(entry_point: 'lobby' | 'game_over' | 'reminder' | 'dare') {
   if (localGameStore.resumeDaily()) return
   track('daily_started', { entry_point })
   localGameStore.initializeGame(['You', 'Terminator'], 'official', { dailySeed: localDateString() })
+}
+
+/** That day's deal again after the daily itself, for practice: it saves nothing. */
+function replayDailyGame(entry_point: 'lobby' | 'game_over', date = localDateString()) {
+  track('daily_replay_started', { entry_point })
+  localGameStore.initializeGame(['You', 'Terminator'], 'official', { practiceSeed: date })
+}
+
+// --- Dares (/d/<share code>/<date>) ---
+// The link names the sender and the day's deal. It opens a sheet over the
+// lobby; the URL goes back to / at once, so a reload does not reopen it.
+const dare = ref<{
+  code: string
+  date: string
+  name: string
+  uid: string | null
+  run: DareRun | null
+  mine?: DareRun
+  timing: 'today' | 'ended' | 'ahead'
+} | null>(null)
+const dareReplySent = ref<'shared' | 'copied' | null>(null)
+
+watch(() => (authStore.isAuthenticated ? currentRoute.value : null), (r) => {
+  if (r?.name !== 'dare') return
+  void router.replace({ path: '/', query: router.currentRoute.value.query })
+  void openDare(r.code, r.date)
+}, { immediate: true })
+
+async function openDare(code: string, date: string) {
+  const me = authStore.user?.id
+  const sender = await fetchDareSender(code, date)
+  // An unknown code, a failed lookup, or your own link: the plain lobby.
+  if (!sender || sender.uid === me) return
+  const today = localDateString()
+  const timing = dareTiming(date, today)
+  const own = getDailyRecord() ?? (me ? await fetchServerDailyRecord(me, today) : null)
+  const run = sender.result ? runOf({ result: sender.result, turns: sender.moves }) : null
+  // Played already, and the sender's score has not saved: nothing to compare yet.
+  if (own && timing === 'today' && run === null) return
+  track('dare_opened', { timing, played: !!own })
+  dareReplySent.value = null
+  dare.value = { code, date, name: sender.name, uid: sender.uid, run, mine: own ? runOf(own) : undefined, timing }
+}
+
+function playDare() {
+  const d = dare.value
+  if (!d) return
+  dare.value = null
+  // Only a dare for today is the same deal; the other states start today's.
+  if (d.timing === 'today') {
+    saveTakenDare({ date: d.date, code: d.code, name: d.name, uid: d.uid, run: d.run })
+    track('dare_played', { sender_cleared: typeof d.run === 'number' })
+  }
+  startDailyGame('dare')
+}
+
+async function sendDareReply() {
+  const d = dare.value
+  if (!d || d.run === null || d.mine === undefined) return
+  const code = authStore.profile?.share_code
+  const text = replyMessage(d.run, d.mine) + (code ? `\n${dareLink(code, localDateString())}` : '')
+  dareReplySent.value = await sendText(text)
+  if (dareReplySent.value) track('dare_sent', { from: 'reply', method: dareReplySent.value })
 }
 </script>
 

@@ -27,6 +27,7 @@ export type Route =
     | { name: 'daily' }
     | { name: 'bot' }
     | { name: 'friends' }
+    | { name: 'dare'; code: string; date: string }
 
 // ponytail: every route renders nothing. App.vue draws the screen from the route's name.
 const Screen = { render: () => null }
@@ -60,6 +61,8 @@ export const router = createRouter({
         { path: '/changelog', name: 'changelog', component: Screen },
         { path: '/p/:code([A-Za-z0-9]{4,32})', name: 'profile', component: Screen },
         { path: '/p/:code([A-Za-z0-9]{4,32})/games', name: 'profileGames', component: Screen },
+        // A dare: the sender's share code and the day's deal it is for.
+        { path: '/d/:code([A-Za-z0-9]{4,32})/:date(\\d{4}-\\d{2}-\\d{2})', name: 'dare', component: Screen },
         // Keeps the query and hash, where invite codes and auth redirects ride.
         { path: '/:rest(.*)*', redirect: '/' },
     ],
@@ -74,6 +77,7 @@ export function toRoute(r: Pick<RouteLocationGeneric, 'name' | 'params'>): Route
     if (r.name === 'profileGames') return { name: 'profileGames', code: p.code! }
     if (r.name === 'public' || r.name === 'daily' || r.name === 'bot' || r.name === 'friends') return { name: r.name }
     if (r.name === 'room') return { name: 'room', code: normalizeRoomCode(p.code!) }
+    if (r.name === 'dare') return { name: 'dare', code: p.code!, date: p.date! }
     return { name: 'home' }
 }
 
@@ -85,6 +89,7 @@ export function routePath(route: Route): string {
     if (route.name === 'profile') return `/p/${route.code}`
     if (route.name === 'profileGames') return `/p/${route.code}/games`
     if (route.name === 'room') return `/r/${route.code}`
+    if (route.name === 'dare') return `/d/${route.code}/${route.date}`
     if (route.name === 'badges' && route.badge) return `/badges/${route.badge}`
     if (route.name === 'home') return '/'
     return `/${route.name}`

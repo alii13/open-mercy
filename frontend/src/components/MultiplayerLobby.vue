@@ -137,33 +137,31 @@
             </Button>
           </template>
           <template v-else>
-            <p class="daily-desc daily-result">
-              {{ dailyRecord.result === 'won' ? `Cleared in ${dailyRecord.turns} turns` : dailyRecord.result === 'eliminated' ? 'Mercy got you today' : 'Lost today' }}
-              <span v-if="dailyPercentile">- top {{ dailyPercentile }}% today.</span>
-              <span v-else>- new deal tomorrow.</span>
-            </p>
-
-            <!-- The run, drawn. Absent when the record came from the server:
-                 the turn log only ever lived on the device that played. -->
-            <div v-if="dailyCells.length" class="daily-run" aria-hidden="true">
-              <span
-                v-for="(cell, i) in dailyCells"
-                :key="i"
-                class="run-cell"
-                :class="`run-cell--${cell}`"
-              />
-            </div>
-            <p v-else class="daily-elsewhere">Played on another device — the run isn't stored here.</p>
-
-            <div v-if="dailyCells.length" class="daily-legend">
-              <span class="legend-item"><Check :size="14" :stroke-width="2" /> played</span>
-              <span class="legend-item"><Minus :size="14" :stroke-width="2" /> drew</span>
-              <span class="legend-item"><Skull :size="14" :stroke-width="2" /> stacked on</span>
-            </div>
-
-            <Button variant="ghost" size="sm" block :disabled="sharingDaily" @click="onShareDaily">
-              {{ dailyShareLabel }}
-            </Button>
+            <template v-if="dailyRecord.result === 'won'">
+              <p class="daily-desc daily-result">
+                Cleared in {{ dailyRecord.turns }} moves
+                <span v-if="dailyPercentile">- top {{ dailyPercentile }}% today.</span>
+                <span v-else>- new deal tomorrow.</span>
+              </p>
+              <Button v-if="authStore.profile?.share_code" variant="ghost" size="sm" block @click="sendDailyDare">
+                <component :is="dareSent ? Check : Send" :size="16" :stroke-width="2" aria-hidden="true" />
+                {{ dareSent === 'copied' ? 'COPIED' : dareSent === 'shared' ? 'SENT' : 'SEND DARE' }}
+              </Button>
+            </template>
+            <template v-else>
+              <p class="daily-desc daily-result">
+                {{ dailyRecord.result === 'eliminated' ? 'Mercy got you today.' : 'Lost today.' }}
+                Replay the deal for practice. Your score stays.
+              </p>
+              <Button variant="secondary" size="md" block class="daily-play" @click="$emit('replayDaily')">
+                REPLAY THE DEAL
+              </Button>
+              <!-- One button per card: the dare is the quiet second action here. -->
+              <button v-if="authStore.profile?.share_code" class="lb-link daily-dare-link" type="button" @click="sendDailyDare">
+                <component :is="dareSent ? Check : Send" :size="14" :stroke-width="2" aria-hidden="true" />
+                {{ dareSent === 'copied' ? 'Copied. Paste it to a friend.' : dareSent === 'shared' ? 'Sent' : 'Dare a friend with these cards' }}
+              </button>
+            </template>
           </template>
         </div>
 
@@ -619,13 +617,13 @@
 
 <script setup lang="ts">
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
-import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, Copy, Flame, Hash, HelpCircle, Menu as MenuIcon, Minus, Pencil, Share2, Shield, Skull, Users, Volume1, VolumeX, X } from 'lucide-vue-next'
+import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, Copy, Flame, Hash, HelpCircle, Menu as MenuIcon, Pencil, Send, Share2, Shield, Users, Volume1, VolumeX, X } from 'lucide-vue-next'
 import { useRetentionStore } from '../stores/retentionStore'
 import {
-    getDailyRecord, fetchServerDailyRecord, dailyGridCells, buildDailyShareText, loadDailyProgress,
+    getDailyRecord, fetchServerDailyRecord, loadDailyProgress,
 } from '../utils/dailyChallenge'
+import { dareLink, dareMessage, runOf, sendText } from '../utils/dailyDare'
 import { localDateString } from '../utils/seededRng'
-import { generateDailyShareImage, shareOrDownload } from '../utils/shareImage'
 import { useLobbyBoard } from '../composables/useLeaderboard'
 import { flagEmoji } from '../utils/country'
 import { useLiveTables } from '../composables/useLiveTables'
@@ -670,6 +668,7 @@ import { siteOrigin } from '../utils/siteOrigin'
 const emit = defineEmits<{
   (e: 'playLocal', mode: StackingMode): void
   (e: 'playDaily'): void
+  (e: 'replayDaily'): void
   (e: 'showAuth'): void
 }>()
 
@@ -690,67 +689,21 @@ onMounted(async () => {
     if (remote) dailyRecord.value = remote
 })
 
-const dailyCells = computed(() => dailyGridCells(dailyRecord.value?.log))
-
 const dailyPercentile = computed(() => {
     const ctx = lb.dailyContext.value
     if (!ctx?.my_rank || !ctx.total_players) return null
     return Math.max(1, Math.ceil((ctx.my_rank / ctx.total_players) * 100))
 })
 
-const sharingDaily = ref(false)
-const dailySharedAs = ref<'shared' | 'copied' | null>(null)
-const dailyShareLabel = computed(() => {
-    if (sharingDaily.value) return 'Preparing…'
-    if (dailySharedAs.value === 'copied') return 'Copied'
-    if (dailySharedAs.value === 'shared') return 'Shared'
-    return 'Share result'
-})
-
-async function onShareDaily() {
+// The dare replaces sharing the result: the message carries the score and a
+// link that deals the friend the same cards.
+const dareSent = ref<'shared' | 'copied' | null>(null)
+async function sendDailyDare() {
     const rec = dailyRecord.value
-    if (!rec || sharingDaily.value) return
-    sharingDaily.value = true
-    try {
-        const ctx = lb.dailyContext.value
-        const rank = ctx?.my_rank && ctx.total_players
-            ? { rank: ctx.my_rank, total: ctx.total_players }
-            : undefined
-        const text = buildDailyShareText(rec, rank)
-
-        // The run is only worth an image when we still have it. A record
-        // recovered from the server has the outcome but no grid to draw.
-        if (dailyCells.value.length) {
-            const blob = await generateDailyShareImage({
-                date: rec.date,
-                result: rec.result,
-                turns: rec.turns,
-                cells: dailyCells.value,
-                percentile: dailyPercentile.value,
-                siteUrl: 'open-mercy.com',
-            })
-            if (blob) {
-                await shareOrDownload(blob, `open-mercy-daily-${rec.date}.png`)
-                dailySharedAs.value = 'shared'
-                track('share', { method: 'image', content_type: 'daily' })
-                return
-            }
-        }
-        if (navigator.share) {
-            await navigator.share({ text })
-            dailySharedAs.value = 'shared'
-            track('share', { method: 'native', content_type: 'daily' })
-            return
-        }
-        await navigator.clipboard.writeText(text)
-        dailySharedAs.value = 'copied'
-        track('share', { method: 'clipboard', content_type: 'daily' })
-    } catch {
-        // Dismissed sheet, denied clipboard, canvas refusal — leave the button
-        // unconfirmed rather than claiming a share that did not happen.
-    } finally {
-        sharingDaily.value = false
-    }
+    const code = authStore.profile?.share_code
+    if (!rec || !code) return
+    dareSent.value = await sendText(`${dareMessage(runOf(rec))}\n${dareLink(code, rec.date)}`)
+    if (dareSent.value) track('dare_sent', { from: 'lobby', method: dareSent.value })
 }
 
 const dailyDateLabel = new Date()
@@ -1633,52 +1586,6 @@ function copyLink() {
   background: rgba(255, 255, 255, 0.02);
 }
 
-/* The run, one cell per turn. Wraps naturally rather than forcing a fixed
-   column count — the card is narrower than the share image and a hard grid
-   would leave a ragged last row at some widths. */
-.daily-run {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-}
-
-.run-cell {
-  width: 11px;
-  height: 11px;
-  border-radius: 2px;
-}
-
-.run-cell--played { background: var(--color-neon-green); }
-.run-cell--drew { background: #52525b; }
-.run-cell--stacked { background: var(--color-alert); }
-
-.daily-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-3);
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-}
-
-.legend-item :deep(svg) { flex-shrink: 0; }
-.daily-legend .legend-item:nth-child(1) :deep(svg) { color: var(--color-neon-green); }
-.daily-legend .legend-item:nth-child(2) :deep(svg) { color: #8b8b93; }
-.daily-legend .legend-item:nth-child(3) :deep(svg) { color: var(--color-alert); }
-
-.daily-elsewhere {
-  font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.4);
-  margin: 0;
-}
-
 .daily-head {
   display: flex;
   align-items: center;
@@ -1712,7 +1619,7 @@ function copyLink() {
 }
 
 .daily-result {
-  color: rgba(255, 204, 0, 0.85);
+  color: var(--text-primary);
   letter-spacing: 0.06em;
 }
 
@@ -1728,6 +1635,12 @@ function copyLink() {
   font-size: var(--text-xs);
   color: rgba(255, 204, 0, 0.75);
   cursor: pointer;
+}
+
+.daily-dare-link {
+  align-self: center;
+  min-height: 44px;
+  font-size: var(--text-sm);
 }
 
 .lb-link:hover {
