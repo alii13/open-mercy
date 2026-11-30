@@ -571,6 +571,53 @@ describe('daily and ladder analytics', () => {
     })
 })
 
+describe('replaying the daily deal for practice', () => {
+    const red7: Card = { id: 'c-red-7', color: 'red', type: 'number', value: 7 }
+
+    function deal(opts: { dailySeed?: string; practiceSeed?: string }) {
+        setActivePinia(createPinia())
+        const store = useGameStore()
+        store.initializeGame(['You', 'Terminator'], 'official', opts)
+        return store
+    }
+
+    it("deals the daily's cards against the daily's opponent, without making it the daily", () => {
+        const dailyDeck = deal({ dailySeed: '2026-08-10' }).deck.map(c => c.id)
+
+        const store = deal({ practiceSeed: '2026-08-10' })
+
+        expect(store.deck.map(c => c.id)).toEqual(dailyDeck)
+        expect(store.botProfiles['p-1']?.id).toBe('terminator')
+        expect(store.dailyDate).toBeNull()
+        expect(store.practiceDate).toBe('2026-08-10')
+    })
+
+    it('saves no result and credits no ladder rung when it ends', async () => {
+        vi.useFakeTimers()
+        getSession.mockImplementation(async () => ({ data: { session: { user: { id: 'user-1' } } } }))
+        try {
+            const store = deal({ practiceSeed: '2026-08-10' })
+            const human = store.players.find(p => !p.isBot)!
+            human.hand = [red7]
+            store.discardPile = [red5]
+            store.currentColor = 'red'
+            store.currentPlayerIndex = store.players.indexOf(human)
+            store.gameState = 'PLAYING'
+            store.turnState = 'WAITING_FOR_ACTION'
+
+            store.playCard(human.id, red7)
+            await vi.advanceTimersByTimeAsync(0)
+
+            expect(store.winnerId).toBe(human.id)
+            expect(rpc).not.toHaveBeenCalled()
+            expect(track).not.toHaveBeenCalledWith('bot_defeated', expect.anything())
+            expect(track).not.toHaveBeenCalledWith('daily_finished', expect.anything())
+        } finally {
+            getSession.mockImplementation(async () => ({ data: { session: null } }))
+        }
+    })
+})
+
 describe('daily resume after a reload', () => {
     const today = '2026-08-10'
     const saved = new Map<string, string>()

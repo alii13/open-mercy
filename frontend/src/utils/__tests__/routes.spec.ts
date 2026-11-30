@@ -33,6 +33,15 @@ describe('parseRoute', () => {
         expect(routePath({ name: 'badges', badge: 'god-of-no-mercy' })).toBe('/badges/god-of-no-mercy')
     })
 
+    it('maps /d/<code>/<date> to a dare, and back to the same path', () => {
+        expect(parseRoute('/d/9f3ac21b/2026-11-30')).toEqual({ name: 'dare', code: '9f3ac21b', date: '2026-11-30' })
+        expect(routePath({ name: 'dare', code: '9f3ac21b', date: '2026-11-30' })).toBe('/d/9f3ac21b/2026-11-30')
+    })
+
+    it('sends a dare link with a broken date home', () => {
+        expect(parseRoute('/d/9f3ac21b/yesterday')).toEqual({ name: 'home' })
+    })
+
     it('maps /p/<code> to a profile', () => {
         expect(parseRoute('/p/9f3ac21b')).toEqual({ name: 'profile', code: '9f3ac21b' })
     })

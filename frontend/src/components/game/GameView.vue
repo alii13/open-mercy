@@ -168,8 +168,12 @@
       :stats="gameStats"
       :is-anonymous="authStore.isAnonymous"
       :daily="dailyNudge"
+      :replay-deal="!!store.practiceDate || (!!store.dailyDate && !isWinner)"
+      :practice="!!store.practiceDate"
+      :dare="dareCard"
       mode="sp"
       @rematch="restart"
+      @replay-deal="emit('replay-daily', (store.dailyDate ?? store.practiceDate)!)"
       @play-daily="emit('play-daily')"
       @back-to-lobby="store.returnToLobby()"
       @upgrade-account="handleUpgrade"
@@ -230,9 +234,11 @@ import FxLayer from './FxLayer.vue'
 import StackCam from './StackCam.vue'
 import BadgeUpBanner from './BadgeUpBanner.vue'
 import { useBadgeUp } from '../../composables/useBadgeUp'
-import { getDailyRecord } from '../../utils/dailyChallenge'
+import { fetchDareSender, getDailyRecord } from '../../utils/dailyChallenge'
+import { track } from '../../utils/analytics'
+import { dareInvite, dareLink, dareMessage, dareVerdict, getTakenDare, replyMessage, runOf, type DareRun, type TakenDare } from '../../utils/dailyDare'
 
-const emit = defineEmits<{ (e: 'claim-account'): void; (e: 'play-daily'): void }>()
+const emit = defineEmits<{ (e: 'claim-account'): void; (e: 'play-daily'): void; (e: 'replay-daily', date: string): void }>()
 
 const store = useGameStore()
 const fx = useGameFx()
@@ -405,7 +411,8 @@ watch(() => store.gameState, (now, prev) => {
     music.duck()
     // Record once per game end — accumulate lifetime stats + advance the streak.
     const s: any = (store as any).playerStats?.['p-0']
-    if (s) {
+    // A practice replay of the daily counts for nothing, here as in the store.
+    if (s && !store.practiceDate) {
       retention.recordGameResult({
         won: store.winnerId === 'p-0',
         cardsPlayed: s.cardsPlayedTotal || 0,
@@ -648,6 +655,50 @@ function getWinnerName() {
 // The human is always 'p-0' in single-player.
 const isWinner = computed(() => store.winnerId === 'p-0')
 
+// Today's deal just finished: the result screen offers a dare with the same
+// cards, or, when this run answered a friend's dare, the head-to-head.
+const takenDare = ref<TakenDare | null>(null)
+watch(() => (store.gameState === 'GAME_OVER' ? store.dailyDate : null), async (date) => {
+  takenDare.value = null
+  const taken = date ? getTakenDare(date) : null
+  if (!date || !taken) return
+  // The sender's score had not saved when the link was opened; ask again.
+  if (taken.run === null) {
+    const sender = await fetchDareSender(taken.code, date)
+    // REPLAY THIS DEAL may have started another game during the lookup.
+    if (!sender?.result || store.dailyDate !== date || store.gameState !== 'GAME_OVER') return
+    taken.run = runOf({ result: sender.result, turns: sender.moves })
+  }
+  takenDare.value = taken
+  track('dare_result', { cleared: typeof myRun.value === 'number', sender_cleared: typeof taken.run === 'number' })
+}, { immediate: true })
+
+const myRun = computed<DareRun | null>(() => {
+  if (store.gameState !== 'GAME_OVER' || !store.dailyDate) return null
+  const s = store.playerStats['p-0']
+  if (isWinner.value) return s ? s.cardsPlayedTotal + s.drawsTaken : 0
+  return store.players.find(p => p.id === 'p-0')?.isEliminated ? 'mercy' : 'bot'
+})
+
+const dareCard = computed(() => {
+  const mine = myRun.value
+  const date = store.dailyDate
+  if (mine === null || !date) return null
+  const code = authStore.profile?.share_code
+  const link = code ? `\n${dareLink(code, date)}` : ''
+  const taken = takenDare.value
+  if (taken?.run != null) {
+    return {
+      text: replyMessage(taken.run, mine) + link,
+      invite: '',
+      rival: { name: taken.name, uid: taken.uid, ...dareVerdict(taken.name, taken.run, mine) },
+    }
+  }
+  // A dare is its link; without a share code there is nothing to send.
+  if (!code) return null
+  return { text: dareMessage(mine) + link, invite: dareInvite(mine), rival: null }
+})
+
 // Pull the per-player stats and shape them for the modal.
 const gameStats = computed(() => {
   const s = store.playerStats['p-0']
@@ -657,6 +708,7 @@ const gameStats = computed(() => {
     biggestStack: s.biggestStackSurvived || 0,
     unosCalled: s.unoCalls || 0,
     peakHand: s.peakCards || 0,
+    moves: store.dailyDate || store.practiceDate ? s.cardsPlayedTotal + s.drawsTaken : undefined,
   }
 })
 

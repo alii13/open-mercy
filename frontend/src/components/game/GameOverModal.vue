@@ -21,7 +21,11 @@
 
         <!-- Stats grid -->
         <div class="stats-grid" v-if="hasStats">
-          <div class="stat-cell">
+          <div v-if="stats?.moves !== undefined" class="stat-cell">
+            <div class="stat-value">{{ animated.moves }}</div>
+            <div class="stat-label">MOVES</div>
+          </div>
+          <div v-else class="stat-cell">
             <div class="stat-value">{{ animated.cardsPlayed }}</div>
             <div class="stat-label">CARDS PLAYED</div>
           </div>
@@ -40,10 +44,14 @@
         </div>
 
         <!-- Primary CTA: dominant, color-matched to state -->
-        <button class="cta-primary" :class="isWinner ? 'cta-win' : 'cta-loss'" @click="$emit('rematch')">
+        <button v-if="replayDeal" class="cta-primary" :class="isWinner ? 'cta-win' : 'cta-loss'" @click="$emit('replay-deal')">
+          REPLAY THIS DEAL
+        </button>
+        <button v-else class="cta-primary" :class="isWinner ? 'cta-win' : 'cta-loss'" @click="$emit('rematch')">
           {{ atTable ? 'BACK TO THE TABLE' : mode === 'sp' || canRematch ? 'REMATCH' : 'BACK TO LOBBY' }}
         </button>
-        <p v-if="notice" class="rematch-hint rematch-notice">{{ notice }}</p>
+        <p v-if="replayDeal" class="rematch-hint">Practice run. Only your first try counts.</p>
+        <p v-else-if="notice" class="rematch-hint rematch-notice">{{ notice }}</p>
         <p v-else-if="atTable" class="rematch-hint">The next hand deals at this table in a few seconds.</p>
         <p v-else-if="mode === 'mp' && !canRematch" class="rematch-hint">The host can start a rematch — stay put.</p>
 
@@ -64,8 +72,9 @@
           </button>
         </div>
 
-        <!-- Share row (win only — sharing a loss is tone-deaf) -->
-        <div v-if="isWinner" class="share-row">
+        <!-- Share row (win only — sharing a loss is tone-deaf, and a practice
+             win is not a win anyone else can check) -->
+        <div v-if="isWinner && !practice && !dare" class="share-row">
           <button
             class="share-btn share-x"
             type="button"
@@ -105,7 +114,24 @@
              player reads, so today's deal earns its comeback pitch here.
              The parent decides eligibility (solo game, deal not yet played,
              and never after the daily itself); this just renders. -->
-        <div v-if="daily && !claimSpotlight && !reminderAsk" class="daily-nudge">
+        <!-- Today's deal, finished: dare a friend with the same cards, or, after
+             taking a friend's dare, the head-to-head. -->
+        <div v-if="dare" class="daily-nudge" :class="{ 'daily-nudge--stack': dare.rival }">
+          <Avatar v-if="dare.rival" :uid="dare.rival.uid" :name="dare.rival.name" :size="40" />
+          <div class="daily-nudge-text">
+            <span v-if="dare.rival" class="daily-nudge-title">{{ dare.rival.title }}</span>
+            <span v-else class="daily-nudge-title">
+              <Send :size="14" :stroke-width="2" aria-hidden="true" />
+              DARE A FRIEND
+            </span>
+            <span class="daily-nudge-sub">{{ dare.rival ? dare.rival.line : dare.invite }}</span>
+          </div>
+          <button class="daily-nudge-btn" type="button" @click="sendDare">
+            {{ dareSent === 'copied' ? 'COPIED' : dareSent === 'shared' ? 'SENT' : dare.rival ? 'SEND YOUR SCORE' : 'SEND DARE' }}
+          </button>
+        </div>
+
+        <div v-if="daily && !dare && !claimSpotlight && !reminderAsk" class="daily-nudge">
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
               <Flame :size="14" :stroke-width="2" aria-hidden="true" />
@@ -119,7 +145,7 @@
 
         <!-- The daily reminder, asked on a game-over and never on a first
              visit. Takes the daily strip's slot: one hazard-yellow ask at a time. -->
-        <div v-if="reminderAsk && !claimSpotlight" class="daily-nudge">
+        <div v-if="reminderAsk && !dare && !claimSpotlight" class="daily-nudge">
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
               <Bell :size="14" :stroke-width="2" aria-hidden="true" />
@@ -173,10 +199,11 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import gsap from 'gsap'
-import { ArrowRight, Bell, Flame, ImageDown, UserPlus } from 'lucide-vue-next'
+import { ArrowRight, Bell, Flame, ImageDown, Send, UserPlus } from 'lucide-vue-next'
 import { siX, siWhatsapp } from 'simple-icons'
 import { useSocialStore } from '../../stores/socialStore'
 import Avatar from '../Avatar.vue'
+import { sendText } from '../../utils/dailyDare'
 import { generateShareImage, shareOrDownload } from '../../utils/shareImage'
 import { shouldSpotlightClaim, markClaimSpotlightShown } from '../../utils/claimSpotlight'
 import { track } from '../../utils/analytics'
@@ -188,6 +215,8 @@ interface Stats {
   biggestStack: number
   unosCalled: number
   peakHand: number
+  /** Today's deal is scored in moves: cards played plus draws. */
+  moves?: number
 }
 
 const props = defineProps<{
@@ -215,10 +244,24 @@ const props = defineProps<{
   daily?: { streak: number } | null
   /** Multiplayer: the humans you just played, for one-tap friend requests. */
   opponents?: { userId: string; name: string }[]
+  /** Today's deal is done: the main button replays it for practice instead of a rematch. */
+  replayDeal?: boolean
+  /** This game was that practice replay. */
+  practice?: boolean
+  /**
+   * Today's deal just finished. `text` is the message with its link; `rival`
+   * is set when this run answered a friend's dare.
+   */
+  dare?: {
+    text: string
+    invite: string
+    rival: { name: string; uid: string | null; title: string; line: string } | null
+  } | null
 }>()
 
 defineEmits<{
   (e: 'rematch'): void
+  (e: 'replay-deal'): void
   (e: 'play-daily'): void
   (e: 'back-to-lobby'): void
   (e: 'upgrade-account'): void
@@ -245,7 +288,9 @@ onMounted(() => { if (props.mode === 'mp' && props.opponents?.length && !social.
 // Marked shown immediately - seen and ignored means quiet from then on.
 const claimSpotlight = ref(false)
 onMounted(() => {
-    claimSpotlight.value = shouldSpotlightClaim(props.isAnonymous, props.isWinner)
+    // The dare card is this screen's one ask, and a practice win is not a win
+    // to save: either way the spotlight waits for the next win, unmarked.
+    claimSpotlight.value = !props.dare && !props.practice && shouldSpotlightClaim(props.isAnonymous, props.isWinner)
     if (claimSpotlight.value) {
         markClaimSpotlightShown()
         track('claim_spotlight_shown', {})
@@ -259,13 +304,20 @@ onMounted(() => {
 const reminderAsk = ref<'ask' | 'ios' | 'busy' | 'on' | null>(null)
 onMounted(async () => {
     const kind = reminderAskKind(reminderPermission.value, reminderNeedsHomeScreen)
-    if (claimSpotlight.value || !kind) return
+    if (claimSpotlight.value || props.dare || !kind) return
     if (!(await reminderKey())) return
     reminderAsk.value = kind
     markReminderAsked()
     // Separate events, so the opt-in rate's denominator holds only real asks.
     track(kind === 'ios' ? 'reminder_ios_shown' : 'reminder_ask_shown', { mode: props.mode })
 })
+
+const dareSent = ref<'shared' | 'copied' | null>(null)
+async function sendDare() {
+    if (!props.dare) return
+    dareSent.value = await sendText(props.dare.text)
+    if (dareSent.value) track('dare_sent', { from: props.dare.rival ? 'reply' : 'result', method: dareSent.value })
+}
 
 function iosNoted() {
     markReminderAnswered()
@@ -456,7 +508,7 @@ async function onShareX() {
 }
 
 // Animated stat values — tick up from 0 to target over ~900ms.
-const animated = ref<Stats>({ cardsPlayed: 0, biggestStack: 0, unosCalled: 0, peakHand: 0 })
+const animated = ref<Required<Stats>>({ cardsPlayed: 0, biggestStack: 0, unosCalled: 0, peakHand: 0, moves: 0 })
 const hasStats = computed(() => !!props.stats)
 
 function tickUpStats() {
@@ -467,10 +519,11 @@ function tickUpStats() {
     biggestStack: target.biggestStack,
     unosCalled: target.unosCalled,
     peakHand: target.peakHand,
+    moves: target.moves ?? 0,
     duration: 0.9,
     delay: 0.3,
     ease: 'power2.out',
-    snap: { cardsPlayed: 1, biggestStack: 1, unosCalled: 1, peakHand: 1 }
+    snap: { cardsPlayed: 1, biggestStack: 1, unosCalled: 1, peakHand: 1, moves: 1 }
   })
 }
 
@@ -739,6 +792,14 @@ function confettiStyle(i: number) {
   cursor: pointer;
   transition: border-color 0.15s, color 0.15s;
   flex-shrink: 0;
+}
+/* The head-to-head: the button drops under the result so a long name never squeezes the text. */
+.daily-nudge--stack {
+  flex-wrap: wrap;
+}
+.daily-nudge--stack .daily-nudge-btn {
+  flex: 1 1 100%;
+  min-height: 44px;
 }
 .daily-nudge-btn:disabled {
   opacity: 0.6;
