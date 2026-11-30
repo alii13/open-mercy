@@ -396,7 +396,10 @@ export const useAuthStore = defineStore('auth', () => {
         void router.replace(urlWithoutEmailLink(window.location))
         const { data, error: verifyError } = await supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type })
         if (verifyError) {
-            reportLinkError({ code: verifyError.code ?? 'otp_expired', message: verifyError.message })
+            // auth-js gives a network failure no code. The token was not spent, so the email's link still works.
+            reportLinkError(verifyError.code
+                ? { code: verifyError.code, message: verifyError.message }
+                : { code: 'link_unchecked', message: "We couldn't check that link. Check your connection, then open it again from the email." })
             return
         }
         // A reset reports PASSWORD_RECOVERY, which the listener loads no profile for.

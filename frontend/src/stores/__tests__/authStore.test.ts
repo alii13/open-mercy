@@ -953,6 +953,18 @@ describe('an email link that points at the site', () => {
         expect(auth.oauthError?.code).toBe('otp_expired')
     })
 
+    // auth-js gives a network failure no code. The token was never spent, so the email's link still works.
+    it('does not call a link expired when Supabase could not be reached', async () => {
+        h.state.loc.search = '?token_hash=fresh&type=recovery'
+        h.state.verifyOtpResult = { data: { user: null, session: null }, error: { message: 'Failed to fetch' } }
+        const auth = useAuthStore()
+
+        await auth.initialize()
+
+        expect(auth.oauthError?.code).not.toBe('otp_expired')
+        expect(auth.oauthError?.message).toMatch(/open it again from the email/)
+    })
+
     it('asks for the other link after the first of an email change\'s two links', async () => {
         const user = { id: 'reg-1', is_anonymous: false, email: 'old@b.com', app_metadata: { providers: ['email'] } }
         h.state.getSession = async () => ({ data: { session: { user, access_token: 't' } } })
