@@ -35,6 +35,7 @@
           <p class="claim-copy">
             We sent a confirmation link to <strong>{{ authStore.user?.new_email }}</strong>.
             Click it and this guest account becomes permanent — stats, badges and profile link included.
+            Not there? Check spam.
           </p>
           <p v-if="successMsg" class="msg msg-success">{{ successMsg }}</p>
           <p v-if="error" class="msg msg-error">{{ error }}</p>
@@ -317,6 +318,8 @@ onMounted(() => {
     if (failed.code === 'identity_already_exists') {
       googleTaken.value = true
       error.value = 'That Google account already belongs to another player.'
+    } else if (failed.code === 'otp_expired') {
+      error.value = 'That link has expired or was already used. Sign in, or use Forgot password for a new link.'
     } else {
       error.value = failed.message
     }
@@ -438,7 +441,7 @@ async function handleSubmit() {
         // view, so the instruction has to live here. setMode clears messages,
         // so the message is set after switching to the sign-in tab.
         setMode('login')
-        successMsg.value = 'Account created. Check your email to confirm, then sign in.'
+        successMsg.value = 'Account created. Check your email to confirm, then sign in. Not there? Check spam.'
       } else {
         // Instant session (confirmations off): close before the parent's
         // signed-out branch dies, or the signed-in fallback AuthView mounts
@@ -470,7 +473,9 @@ async function handleForgotPassword() {
   try {
     const result = await authStore.sendPasswordReset(email.value)
     if (result.success) {
-      successMsg.value = 'Reset link sent. Check your email.'
+      // Supabase answers the same whether or not an account uses the address,
+      // so nobody can learn who plays from this form. The copy can't claim more.
+      successMsg.value = 'If an account uses that email, we sent a reset link. Not there? Check spam.'
     } else {
       error.value = result.error || 'Failed to send reset link'
     }

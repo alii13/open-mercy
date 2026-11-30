@@ -387,7 +387,9 @@ onMounted(async () => {
   if (authStore.oauthError) {
     if (authStore.isAuthenticated) openAccountModal('claim')
     else {
-      authMode.value = 'claim'
+      // Signed out, nobody is claiming: a guest's claim fails with the guest
+      // still signed in, above. The claim panel would read ACCOUNT CLAIMED.
+      authMode.value = 'login'
       showAuthView.value = true
     }
   }

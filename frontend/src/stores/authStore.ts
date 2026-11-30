@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { supabase, type UserProfile } from '../lib/supabase'
 import { track, setAnalyticsUser } from '../utils/analytics'
-import { isFirstEmailChangeLink, readOAuthError, rememberReturnPath, takeReturnPath, urlWithoutOAuthError, type OAuthRedirectError } from '../utils/oauthRedirect'
+import { isFirstEmailChangeLink, readEmailLink, readOAuthError, rememberReturnPath, takeReturnPath, urlWithoutEmailLink, urlWithoutOAuthError, type OAuthRedirectError } from '../utils/oauthRedirect'
 import { router } from '../utils/routes'
 import { randomHandle } from '@handles'
 import { deleteAvatarFolder } from '../composables/useAvatars'
@@ -97,6 +97,10 @@ export const useAuthStore = defineStore('auth', () => {
                 }
                 // INITIAL_SESSION is handled by initialize() directly
             })
+
+            // After the listener, so the session a link starts reaches this
+            // store, and a reset reaches App.vue as PASSWORD_RECOVERY.
+            await consumeEmailLink()
         } catch (err) {
             console.error('auth initialize failed:', err)
         } finally {
@@ -376,10 +380,32 @@ export const useAuthStore = defineStore('auth', () => {
         track('email_change_completed', {})
     }
 
+    const OTHER_LINK_NOTICE = 'Link accepted. Now click the link we sent to your other address.'
+
     function consumeEmailChangeLink() {
         if (!isFirstEmailChangeLink(window.location.hash)) return
-        authNotice.value = 'Link accepted. Now click the link we sent to your other address.'
+        authNotice.value = OTHER_LINK_NOTICE
         void router.replace(urlWithoutOAuthError(window.location))
+    }
+
+    /** Finish a link from one of our emails, which carries its token to the site. */
+    async function consumeEmailLink() {
+        const link = readEmailLink(window.location.search)
+        if (!link) return
+        // Off the URL before the token is spent, so a reload can't spend it twice.
+        void router.replace(urlWithoutEmailLink(window.location))
+        const { data, error: verifyError } = await supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type })
+        if (verifyError) {
+            // auth-js gives a network failure no code. The token was not spent, so the email's link still works.
+            reportLinkError(verifyError.code
+                ? { code: verifyError.code, message: verifyError.message }
+                : { code: 'link_unchecked', message: "We couldn't check that link. Check your connection, then open it again from the email." })
+            return
+        }
+        // A reset reports PASSWORD_RECOVERY, which the listener loads no profile for.
+        if (link.type === 'recovery' && data.session) await fetchProfile()
+        // With secure email change on, the first of the two links starts no session.
+        if (link.type === 'email_change' && !data.session) authNotice.value = OTHER_LINK_NOTICE
     }
 
     /**
@@ -456,7 +482,10 @@ export const useAuthStore = defineStore('auth', () => {
      */
     function consumeOAuthError() {
         const found = readOAuthError(window.location.search, window.location.hash)
-        if (!found) return
+        if (found) reportLinkError(found)
+    }
+
+    function reportLinkError(found: OAuthRedirectError) {
         // Every old or already-used email link comes back as otp_expired: sign-up,
         // password reset and email change alike. A signed-in account has no use
         // for the auth screen, so it gets a notice; guests and signed-out
