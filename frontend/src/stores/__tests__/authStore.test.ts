@@ -27,6 +27,8 @@ const h = vi.hoisted(() => {
         updateUserCalls: [] as { attrs: unknown; opts: unknown }[],
         updateUserResult: { data: { user: null }, error: null } as unknown,
         resendCalls: [] as unknown[],
+        verifyOtpCalls: [] as unknown[],
+        verifyOtpResult: { data: { user: null, session: null }, error: null } as unknown,
         refreshSessionCalls: 0,
         authCallback: null as ((event: string, session: unknown) => void) | null,
         linkIdentityCalls: [] as unknown[],
@@ -55,6 +57,8 @@ const h = vi.hoisted(() => {
             state.updateUserCalls = []
             state.updateUserResult = { data: { user: null }, error: null }
             state.resendCalls = []
+            state.verifyOtpCalls = []
+            state.verifyOtpResult = { data: { user: null, session: null }, error: null }
             state.refreshSessionCalls = 0
             state.authCallback = null
             state.linkIdentityCalls = []
@@ -92,6 +96,13 @@ vi.mock('../../lib/supabase', () => ({
                 return h.state.updateUserResult
             },
             resend: async (opts: unknown) => { h.state.resendCalls.push(opts); return { error: null } },
+            // Like auth-js: a session from a reset link reports PASSWORD_RECOVERY, any other SIGNED_IN.
+            verifyOtp: async (params: { type: string }) => {
+                h.state.verifyOtpCalls.push(params)
+                const result = h.state.verifyOtpResult as { data: { session: unknown } }
+                if (result.data.session) h.state.authCallback?.(params.type === 'recovery' ? 'PASSWORD_RECOVERY' : 'SIGNED_IN', result.data.session)
+                return result
+            },
             refreshSession: async () => { h.state.refreshSessionCalls++; return { data: {}, error: null } },
             linkIdentity: async (creds: unknown) => { h.state.linkIdentityCalls.push(creds); return h.state.oauthResult },
             signInWithOAuth: async (creds: unknown) => { h.state.oauthCalls.push(creds); return h.state.oauthResult },
@@ -899,6 +910,58 @@ describe('an expired email link', () => {
 
         expect(auth.oauthError?.code).toBe('otp_expired')
         expect(auth.authNotice).toBeNull()
+    })
+})
+
+// The emails link to open-mercy.com with the token in the query string. Gmail
+// files a reset from open-mercy.com that links to supabase.co as phishing.
+describe('an email link that points at the site', () => {
+    it('finishes the link from its token and takes the token off the URL', async () => {
+        h.state.loc.search = '?token_hash=abc123&type=recovery'
+        const auth = useAuthStore()
+
+        await auth.initialize()
+
+        expect(h.state.verifyOtpCalls).toEqual([{ token_hash: 'abc123', type: 'recovery' }])
+        expect(h.state.replacedUrls).toEqual(['/'])
+    })
+
+    // The old link signed in before getSession; this one signs in after it, and
+    // PASSWORD_RECOVERY is not an event the listener loads the profile for.
+    it('loads the profile of the player a reset link signs in, so the game shows their name', async () => {
+        const user = { id: 'reg-1', is_anonymous: false, email: 'a@b.com' }
+        h.state.loc.search = '?token_hash=abc123&type=recovery'
+        h.state.verifyOtpResult = { data: { user, session: { user, access_token: 't' } }, error: null }
+        h.state.profileRow = { id: 'reg-1', username: 'Ace' }
+        const auth = useAuthStore()
+
+        await auth.initialize()
+
+        expect(auth.username).toBe('Ace')
+    })
+
+    it('reads a used or expired token like an expired link from the old emails', async () => {
+        h.state.loc.search = '?token_hash=used&type=recovery'
+        h.state.verifyOtpResult = {
+            data: { user: null, session: null },
+            error: { code: 'otp_expired', message: 'Email link is invalid or has expired' },
+        }
+        const auth = useAuthStore()
+
+        await auth.initialize()
+
+        expect(auth.oauthError?.code).toBe('otp_expired')
+    })
+
+    it('asks for the other link after the first of an email change\'s two links', async () => {
+        const user = { id: 'reg-1', is_anonymous: false, email: 'old@b.com', app_metadata: { providers: ['email'] } }
+        h.state.getSession = async () => ({ data: { session: { user, access_token: 't' } } })
+        h.state.loc.search = '?token_hash=first&type=email_change'
+        const auth = useAuthStore()
+
+        await auth.initialize()
+
+        expect(auth.authNotice).toMatch(/link we sent to your other address/)
     })
 })
 

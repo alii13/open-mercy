@@ -387,7 +387,9 @@ onMounted(async () => {
   if (authStore.oauthError) {
     if (authStore.isAuthenticated) openAccountModal('claim')
     else {
-      authMode.value = 'claim'
+      // Someone signed out with a dead reset or sign-up link isn't claiming
+      // anything, and the claim screen would greet them with ACCOUNT CLAIMED.
+      authMode.value = authStore.oauthError.code === 'otp_expired' ? 'login' : 'claim'
       showAuthView.value = true
     }
   }
