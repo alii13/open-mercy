@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+/** The iOS app's MARKETING_VERSION at build time (vite.config.ts). */
+declare const __APP_VERSION__: string
+
 // Declare raw SVG imports
 declare module '*.svg?raw' {
   const content: string

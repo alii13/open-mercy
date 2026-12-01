@@ -9,3 +9,10 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: camera=(), geolocation=(), payment=()
+
+# The iPhone app reads its minimum version from here (utils/appUpdate.ts).
+# Its web view's origin is capacitor://localhost, so it needs CORS, and a
+# raised minimum should reach players within minutes.
+/app-version.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=300

@@ -50,9 +50,25 @@ function landingPrerender(): Plugin {
   }
 }
 
+/**
+ * The iOS app's own version, for the update check (utils/appUpdate.ts). The
+ * web code is built into each app release, so the Xcode project is the source.
+ * APP_VERSION overrides it, to test the update sheet on a phone.
+ */
+function iosAppVersion(): string {
+  if (process.env.APP_VERSION) return process.env.APP_VERSION
+  const project = readFileSync(path.resolve(__dirname, 'ios/App/App.xcodeproj/project.pbxproj'), 'utf8')
+  const version = project.match(/MARKETING_VERSION = ([\d.]+);/)?.[1]
+  if (!version) throw new Error('project.pbxproj has no MARKETING_VERSION')
+  return version
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue(), tailwindcss(), landingPrerender()],
+  define: {
+    __APP_VERSION__: JSON.stringify(iosAppVersion()),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
