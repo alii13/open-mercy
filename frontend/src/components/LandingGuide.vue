@@ -8,14 +8,10 @@
 
 <script setup lang="ts">
 import { Capacitor } from '@capacitor/core'
-import guideHtml from '../content/landingGuide.html?raw'
+import { APP_GUIDE_HTML, WEB_GUIDE_HTML } from '../content/landingGuide'
 
 const isNative = Capacitor.isNativePlatform()
-
-// App review is strict about another company's game name, so the store apps get a plain heading.
-const html = isNative
-  ? guideHtml.replace(/<h2 id="guide-heading"[^]*?<\/h2>/, '<h2 id="guide-heading" class="guide-heading">WHAT IS <span class="accent-yellow">OPEN MERCY?</span></h2>')
-  : guideHtml
+const html = isNative ? APP_GUIDE_HTML : WEB_GUIDE_HTML
 </script>
 
 <style scoped>

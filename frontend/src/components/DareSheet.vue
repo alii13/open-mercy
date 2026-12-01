@@ -63,7 +63,9 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Avatar from './Avatar.vue'
 import Button from './ui/Button.vue'
 import { useInertApp } from '../composables/useInertApp'
+import { Capacitor } from '@capacitor/core'
 import { dareVerdict, shoutName, type DareRun } from '../utils/dailyDare'
+import { firstTimeLine } from '../data/dareFirstTime'
 
 const props = defineProps<{
   name: string
@@ -83,7 +85,7 @@ const emit = defineEmits<{ close: []; play: []; send: [] }>()
 
 useInertApp()
 
-const FIRST_TIME = 'First time? Open Mercy plays UNO with No Mercy rules: draws stack, and 25 cards knocks you out.'
+const FIRST_TIME = firstTimeLine(Capacitor.isNativePlatform())
 
 const challenge = computed(() => {
   const { name, run } = props

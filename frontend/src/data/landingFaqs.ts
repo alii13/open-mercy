@@ -44,7 +44,10 @@ export const LANDING_FAQS: readonly { q: string; a: string; webOnly?: true }[] =
     a: 'If a player\'s hand ever reaches 25 or more cards, that player is eliminated from the game. It is the "no mercy" twist that ends runaway hands.',
   },
   {
+    webOnly: true,
     q: 'Is Open Mercy an official UNO or Mattel game?',
     a: "No. Open Mercy is an independent game. Its ruleset was popularized by Mattel's UNO Show 'Em No Mercy® card game, but this project is not affiliated with, endorsed by, or associated with Mattel or the official UNO brand.",
   },
 ]
+
+export const APP_FAQS = LANDING_FAQS.filter((f) => !f.webOnly)
