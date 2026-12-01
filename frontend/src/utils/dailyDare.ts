@@ -83,13 +83,6 @@ export function dareTiming(linkDate: string, today: string): 'today' | 'ended' |
     return linkDate < today ? 'ended' : 'ahead'
 }
 
-/** What a newcomer reads on a dare. The store apps never name another company's game. */
-export function firstTimeLine(native: boolean): string {
-    return native
-        ? 'First time? Draws stack, and holding 25 cards knocks you out.'
-        : 'First time? Open Mercy plays UNO with No Mercy rules: draws stack, and 25 cards knocks you out.'
-}
-
 export function dareLink(shareCode: string, date: string): string {
     return `https://open-mercy.com/d/${shareCode}/${date}`
 }

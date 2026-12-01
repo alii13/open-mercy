@@ -64,7 +64,8 @@ import Avatar from './Avatar.vue'
 import Button from './ui/Button.vue'
 import { useInertApp } from '../composables/useInertApp'
 import { Capacitor } from '@capacitor/core'
-import { dareVerdict, firstTimeLine, shoutName, type DareRun } from '../utils/dailyDare'
+import { dareVerdict, shoutName, type DareRun } from '../utils/dailyDare'
+import { firstTimeLine } from '../data/dareFirstTime'
 
 const props = defineProps<{
   name: string

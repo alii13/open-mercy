@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { APP_FAQS } from '../data/landingFaqs'
 import { APP_GUIDE_HTML } from '../content/landingGuide'
-import { firstTimeLine } from '../utils/dailyDare'
+import { firstTimeLine } from '../data/dareFirstTime'
 import { CHANGELOG } from '../data/changelog'
 
 const OTHER_BRAND = /\bUNO\b|\bMattel\b/
@@ -41,7 +41,7 @@ const WEB_ONLY_COPY = new Set([
     '/src/data/landingFaqs.ts', // webOnly FAQs
     '/src/content/landingGuide.html', // .guide-web elements
     '/src/data/landingTagline.ts', // LandingPage shows it only on the website
-    '/src/utils/dailyDare.ts', // firstTimeLine(false)
+    '/src/data/dareFirstTime.ts', // firstTimeLine(false)
 ])
 
 const sources = import.meta.glob<string>(['/src/**/*.{ts,vue,html}', '!/src/**/__tests__/**', '!/src/**/*.{spec,test}.ts'], {
