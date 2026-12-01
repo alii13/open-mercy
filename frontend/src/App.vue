@@ -156,6 +156,15 @@
       @send="sendDareReply"
     />
 
+    <!-- iPhone app: a newer version on the App Store. -->
+    <AppUpdateSheet
+      v-if="appUpdate && !dare && localGameStore.gameState === 'LOBBY' && !inMpMatch"
+      :kind="appUpdate.kind"
+      :version="appUpdate.version"
+      @update="openAppStore"
+      @close="closeAppUpdate"
+    />
+
 
     <!-- Guest sign-in failure toast. Top-center: the landing page owns the
          bottom edge with its sticky mobile CTA. -->
@@ -216,6 +225,8 @@
 import { X } from 'lucide-vue-next'
 import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent, type AsyncComponentLoader } from 'vue'
 import { track, trackScreen } from './utils/analytics'
+import { Capacitor } from '@capacitor/core'
+import { APP_STORE_URL, checkForUpdate, dismissUpdate, type UpdateNeed } from './utils/appUpdate'
 import { syncReminders } from './composables/useReminders'
 import { localDateString } from './utils/seededRng'
 import { fetchDareSender, fetchServerDailyRecord, getDailyRecord } from './utils/dailyChallenge'
@@ -250,6 +261,7 @@ const ProfileGamesPage = defineAsyncComponent(() => import('./components/Profile
 const ChangelogPage = defineAsyncComponent(() => import('./components/ChangelogPage.vue'))
 const PhotoSheet = defineAsyncComponent(() => import('./components/PhotoSheet.vue'))
 const DareSheet = defineAsyncComponent(() => import('./components/DareSheet.vue'))
+const AppUpdateSheet = defineAsyncComponent(() => import('./components/AppUpdateSheet.vue'))
 const AccountModal = defineAsyncComponent(() => import('./components/account/AccountModal.vue'))
 // A game screen that fails to download must never leave a blank page: in a
 // multiplayer room the turns keep running and time the player out. The
@@ -567,6 +579,29 @@ function startDailyGame(entry_point: 'lobby' | 'game_over' | 'reminder' | 'dare'
 function replayDailyGame(entry_point: 'lobby' | 'game_over', date: string) {
   track('daily_replay_started', { entry_point })
   localGameStore.initializeGame(['You', 'Terminator'], 'official', { practiceSeed: date })
+}
+
+// --- App Store updates (iPhone app only) ---
+// The app carries the web code it shipped with, so it says when the store
+// has a newer one. Checked once per launch.
+const appUpdate = ref<UpdateNeed>(null)
+if (Capacitor.getPlatform() === 'ios') {
+  void checkForUpdate(__APP_VERSION__).then((need) => {
+    appUpdate.value = need
+    if (need) track('app_update_found', { kind: need.kind })
+  })
+}
+
+function openAppStore() {
+  track('app_update_opened', { kind: appUpdate.value?.kind ?? 'available' })
+  window.open(APP_STORE_URL, '_blank')
+  // A required update stays up: the app cannot join games until it is installed.
+  if (appUpdate.value?.kind === 'available') appUpdate.value = null
+}
+
+function closeAppUpdate() {
+  if (appUpdate.value) dismissUpdate(appUpdate.value.version)
+  appUpdate.value = null
 }
 
 // --- Dares (/d/<share code>/<date>) ---

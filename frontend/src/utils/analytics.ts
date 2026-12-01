@@ -37,6 +37,8 @@
  *   dare_opened        { timing: today|ended|ahead, played } — a friend opened a dare link
  *   dare_played        { sender_cleared } — they started the deal from it
  *   dare_result        { cleared, sender_cleared } — their daily ended on the head-to-head
+ *   app_update_found   { kind: available|required } — iPhone app: the App Store has a newer version
+ *   app_update_opened  { kind: available|required } — they tapped UPDATE
  *   bot_defeated       { bot_id, rung: 1..8 }
  *   play_clicked       { method: guest }
  *   rename_suggestions_shown { count }  — a rename was refused and free names
