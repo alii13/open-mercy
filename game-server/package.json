@@ -8,9 +8,9 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261021.1",
+    "@cloudflare/workers-types": "^5.20261124.1",
     "typescript": "^5.7.0",
-    "wrangler": "~4.151.3"
+    "wrangler": "~4.167.0"
   },
   "dependencies": {
     "@block65/webcrypto-web-push": "2.0.0"
