@@ -288,7 +288,7 @@ export const CHANGELOG: ChangelogEntry[] = [
         level: 'quiet',
         tag: 'IMPROVED',
         title: "Discard-all applies the top card's effect",
-        body: 'Dumping a whole hand of one colour fires the last card you drop, so a discard-all can skip, reverse, or stack a draw. Calling UNO late now costs you a penalty.',
+        body: 'Dumping a whole hand of one colour fires the last card you drop, so a discard-all can skip, reverse, or stack a draw. Calling MERCY! late now costs you a penalty.',
     },
     {
         id: '2026-08-14',

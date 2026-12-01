@@ -43,9 +43,9 @@ import gsap from 'gsap'
 import type { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { onFirstScroll } from '../composables/onFirstScroll'
 import { Capacitor } from '@capacitor/core'
-import { LANDING_FAQS } from '../data/landingFaqs'
+import { APP_FAQS, LANDING_FAQS } from '../data/landingFaqs'
 
-const faqs = Capacitor.isNativePlatform() ? LANDING_FAQS.filter((f) => !f.webOnly) : LANDING_FAQS
+const faqs = Capacitor.isNativePlatform() ? APP_FAQS : LANDING_FAQS
 
 const faqSection = ref<HTMLElement>()
 const faqHeading = ref<HTMLElement>()
