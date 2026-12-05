@@ -35,7 +35,7 @@
       "description": "The mercy rule in UNO No Mercy: a hand that reaches 25 cards is eliminated. When the count is checked, what happens to the cards and the turn, and how the game ends with 2, 3 or more players.",
       "image": "https://open-mercy.com/og-image.png",
       "url": "https://open-mercy.com/rules/mercy-rule/",
-      "dateModified": "2026-10-19",
+      "dateModified": "2026-12-05",
       "author": { "@type": "Person", "name": "alii13", "url": "https://github.com/alii13" },
       "publisher": {
         "@type": "Organization",
@@ -158,7 +158,7 @@
         <div class="callout">
           UNO&reg; and UNO Show 'Em No Mercy&reg; are trademarks of Mattel, Inc. This is an independent rules explainer. <a href="/">Open Mercy</a> is our free browser game built on this ruleset, not affiliated with or endorsed by Mattel.
         </div>
-        <p class="byline">By <a href="/about/">alii13</a> &middot; Last updated 19 October 2026 &middot; Checked against the game engine</p>
+        <p class="byline">By <a href="/about/">alii13</a> &middot; Last updated 5 December 2026 &middot; Checked against the game engine</p>
       </div>
 
       <div class="toc">
@@ -168,6 +168,7 @@
           <li><a href="#when">Exactly when you are out</a></li>
           <li><a href="#after">What happens to your cards and the turn</a></li>
           <li><a href="#players">How the game ends with 2, 3 and more players</a></li>
+          <li><a href="#real-games">How often it knocks players out</a></li>
           <li><a href="#mistake">The mistake people make</a></li>
           <li><a href="#stay-under">How to stay under 25</a></li>
           <li><a href="#faq">Mercy rule questions</a></li>
@@ -250,6 +251,31 @@
         </p>
         <p>
           <strong>With 3 or more</strong>, an elimination happens mid-game and the round carries on. A player on 20 cards can still win if the others knock each other out first. The last player standing wins, however many cards they hold.
+        </p>
+      </section>
+
+      <section id="real-games">
+        <h2>How often does the mercy rule knock players out?</h2>
+        <p>
+          About half of all players. In 5,267 online games on <a href="/">Open Mercy</a> between 28 November and 4 December 2026, 48% of players were knocked out by the mercy rule before the game ended. Big tables knock out the most: 42% of players with two, 64% with five or more.
+        </p>
+        <table class="card-table">
+          <thead>
+            <tr><th>Players</th><th>Games</th><th>Knocked out at 25</th><th>Reached 20 cards</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>2</td><td>2,085</td><td>42%</td><td>62%</td></tr>
+            <tr><td>3</td><td>624</td><td>52%</td><td>73%</td></tr>
+            <tr><td>4</td><td>2,425</td><td>50%</td><td>74%</td></tr>
+            <tr><td>5 or more</td><td>133</td><td>64%</td><td>82%</td></tr>
+          </tbody>
+        </table>
+        <p>
+          Against a bot the rate is close: 43% of players were knocked out across 6,227 games in the same week.
+        </p>
+        <p>How we counted: one row per player per finished game, as the game saves it. Games where every opponent left before five cards were played are left out. Only games from 28 November on are counted, because earlier games did not save knockouts reliably.</p>
+        <p>
+          The <a href="/rules/">full UNO No Mercy rules</a> cover every card that pushes a hand toward 25.
         </p>
       </section>
 
