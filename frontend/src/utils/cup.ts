@@ -115,6 +115,18 @@ export function medalTitle(cupId: number, place: number): string {
     return place === 1 ? `Mercy Cup #${cupId} champion` : place === 2 ? `Mercy Cup #${cupId}, 2nd` : `Mercy Cup #${cupId}, 3rd`
 }
 
+/** The medal a player shows beside their name: best place, then the latest cup. Same order as cup_medals_for. */
+export function bestMedal<T extends { cup_id: number; place: number; show?: boolean }>(medals: T[]): T | null {
+    return medals
+        .filter(m => m.show !== false)
+        .reduce<T | null>((best, m) => (!best || m.place < best.place || (m.place === best.place && m.cup_id > best.cup_id) ? m : best), null)
+}
+
+/** The final's winner, or null until the final has a result. */
+export function cupChampion(board: KnockoutBoard): string | null {
+    return board.tables.find(t => t.round === 3)?.players.find(p => p.place === 1)?.username ?? null
+}
+
 /** "Fri 9:30 PM" in the viewer's own time zone. */
 export function cupTime(iso: string): string {
     return new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))

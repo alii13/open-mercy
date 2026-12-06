@@ -63,7 +63,8 @@
     </span>
 
     <span class="cup-foot">
-      <span class="cup-footnote">{{ card.footnote }}</span>
+      <span v-if="champion && !card.closed && !cup.bar_live" class="cup-footnote">Mercy Cup #{{ cup.id - 1 }} champion: <span class="cup-champion">{{ champion }}</span></span>
+      <span v-else class="cup-footnote">{{ card.footnote }}</span>
       <span class="cup-link">Standings <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></span>
     </span>
   </button>
@@ -80,7 +81,7 @@ import { useAuthStore } from '../stores/authStore'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
-const { cup, knockout, knockoutBoard, live } = useCup()
+const { cup, knockout, knockoutBoard, live, champion } = useCup()
 
 const ROUND_NAMES = { 1: 'ROUND 1', 2: 'SEMI-FINAL', 3: 'FINAL' } as const
 /** A round being played this weekend, for players outside the knockout. */
@@ -430,6 +431,11 @@ onUnmounted(() => {
   line-height: 1.4;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.cup-champion {
+  color: var(--color-cup);
+  font-weight: 600;
 }
 
 .cup-link {
