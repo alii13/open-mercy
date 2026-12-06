@@ -3,10 +3,10 @@
     <div class="cr-panel">
       <img v-if="medal" :src="medal" alt="" class="cr-medal" width="160" height="160" />
       <span class="cr-eyebrow">{{ eyebrow }}</span>
-      <h2 id="cr-stamp" class="cr-stamp" :class="{ through }">{{ stamp }}</h2>
+      <h2 id="cr-stamp" class="cr-stamp" :class="{ through, podium: !!medal }">{{ stamp }}</h2>
       <p class="cr-line">{{ line }}</p>
 
-      <ol class="cr-table">
+      <ol v-if="!medal" class="cr-table">
         <li v-for="(row, i) in ranked" :key="row.userId" :class="{ me: row.userId === myUserId, advances: i < advance }">
           <span class="cr-place">{{ i + 1 }}</span>
           <span class="cr-name">{{ row.userId === myUserId ? 'You' : nameOf(row.userId) }}</span>
@@ -19,7 +19,11 @@
         <button v-else type="button" class="cr-start" :disabled="starting" @click="startBoost">
           {{ starting ? 'STARTING…' : `START MY ${prizeHours} HOURS OF 2X` }}
         </button>
-        <p v-if="!boostEndsAt" class="cr-small">{{ startNote || 'Or start it later from your profile, any time in the next 14 days.' }}</p>
+        <p v-if="!boostEndsAt" class="cr-small">{{ startNote || 'Or start it any time in the next 14 days, from your inbox or your profile.' }}</p>
+        <label class="cr-show">
+          <span>Show it on my profile</span>
+          <input type="checkbox" role="switch" :checked="showMedal" @change="toggleShow(($event.target as HTMLInputElement).checked)" />
+        </label>
       </template>
       <button type="button" class="cr-primary" @click="$emit('leave')">BACK TO LOBBY</button>
       <button type="button" class="cr-link" @click="$emit('see-cup')">See the cup</button>
@@ -30,8 +34,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { rankTable } from '@cupScoring'
-import { cupMedal, cupTime, medalTitle, TIER_BY_PLACE } from '../../utils/cup'
-import { startCupBoost } from '../../composables/useCupPrizes'
+import { cupMedal, cupTime, TIER_BY_PLACE } from '../../utils/cup'
+import { myPrizes, setMedalVisible, startCupBoost } from '../../composables/useCupPrizes'
+import { useCup } from '../../composables/useCup'
 import { track } from '../../utils/analytics'
 
 const props = defineProps<{
@@ -70,6 +75,10 @@ function nameOf(id: string): string {
 const podium = computed(() => (props.round === 3 && !props.viewer && myIndex.value >= 0 && myIndex.value < 3 ? myIndex.value + 1 : 0))
 const medal = computed(() => (podium.value && props.cupId ? cupMedal(props.cupId, TIER_BY_PLACE[podium.value]!, true) : null))
 const prizeHours = computed(() => (podium.value && props.cupId ? [0, 24, 12, 6][podium.value] : 0))
+const { cup } = useCup()
+/** Everyone in the qualifier race, for "You beat 1,434 players". */
+const players = computed(() => (cup.value && cup.value.id === props.cupId ? cup.value.players : 0))
+const showMedal = ref(true)
 const starting = ref(false)
 const boostEndsAt = ref('')
 const startNote = ref('')
@@ -92,14 +101,35 @@ async function startBoost() {
   starting.value = false
 }
 
-const eyebrow = computed(() => (podium.value && props.cupId ? medalTitle(props.cupId, podium.value).toUpperCase() : `${ROUND[props.round]} · TABLE ${props.table}`))
+/** The medal lands with the table's result, a moment after this screen: retry until it exists. */
+async function toggleShow(show: boolean) {
+  if (!props.cupId) return
+  showMedal.value = show
+  track('cup_medal_shown', { cup: props.cupId, show })
+  for (let i = 0; i < 4; i++) {
+    await setMedalVisible(props.cupId, show)
+    if (myPrizes.value.some(p => p.cup_id === props.cupId)) break
+    await new Promise(r => setTimeout(r, 3000))
+  }
+}
+
+const PODIUM = ['', 'CHAMPION', '2ND PLACE', '3RD PLACE']
+const eyebrow = computed(() => (medal.value ? PODIUM[podium.value]! : `${ROUND[props.round]} · TABLE ${props.table}`))
 const stamp = computed(() => {
+  if (medal.value) return `MERCY CUP #${props.cupId}`
   if (props.viewer || myIndex.value < 0) return 'DONE'
   if (props.round === 3) return ordinal(myIndex.value + 1).toUpperCase()
   if (firstReserve.value) return 'RESERVE'
   return through.value ? 'THROUGH' : 'OUT'
 })
 const line = computed(() => {
+  if (medal.value) {
+    const n = players.value
+    const result = podium.value === 1
+      ? (n > 1 ? `You beat ${(n - 1).toLocaleString('en-US')} players to win it.` : 'You won it.')
+      : `You finished ${ordinal(podium.value)}${n > 1 ? ` of ${n.toLocaleString('en-US')} players` : ''}.`
+    return `${result} The medal stays on your profile.`
+  }
   if (props.viewer || !mine.value) {
     const names = ranked.value.slice(0, Math.max(1, advance.value)).map(r => nameOf(r.userId))
     return props.round === 3 ? `${names[0]} wins the final.` : `Through: ${names.join(' and ')}.`
@@ -161,6 +191,61 @@ const line = computed(() => {
   line-height: 1;
   letter-spacing: 0.02em;
   color: var(--text-primary);
+}
+
+.cr-stamp.podium {
+  font-size: var(--text-3xl);
+}
+
+.cr-show {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 52px;
+  padding-top: var(--spacing-2);
+  border-top: 1px solid var(--bg-concrete-light);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.cr-show input {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-metal);
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+
+.cr-show input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  transition: translate 150ms ease-out;
+}
+
+.cr-show input:checked {
+  background: var(--color-cup-dim);
+}
+
+.cr-show input:checked::after {
+  translate: 18px 0;
+}
+
+.cr-show input:focus-visible {
+  outline: 2px solid var(--color-cup);
+  outline-offset: 2px;
 }
 
 .cr-stamp.through {

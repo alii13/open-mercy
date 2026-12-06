@@ -120,7 +120,7 @@
                 {{ row.is_me ? 'YOU' : row.username }}
                 <template v-if="flagEmoji(row.country)"> {{ flagEmoji(row.country) }}</template>
               </span>
-              <img v-if="medalFor(row)" :src="medalFor(row)!.src" :alt="medalFor(row)!.title" :title="medalFor(row)!.title" class="lb-medal" width="16" height="16" />
+              <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="lb-medal" width="16" height="16" />
             </span>
             <span class="lb-pod-metric" :class="{ out: metric(row).out }">{{ metric(row).main }}</span>
             <span class="lb-pod-sub">{{ metric(row).sub }}</span>
@@ -154,7 +154,7 @@
             >
               <span class="lb-name">{{ row.is_me ? 'YOU' : row.username }}</span>
             </BadgedName>
-            <img v-if="medalFor(row)" :src="medalFor(row)!.src" :alt="medalFor(row)!.title" :title="medalFor(row)!.title" class="lb-medal" width="16" height="16" />
+            <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="lb-medal" width="16" height="16" />
             <span v-if="flagEmoji(row.country)" class="lb-flag" :title="row.country ?? ''">{{ flagEmoji(row.country) }}</span>
             <span class="lb-score" :class="{ out: metric(row).out }">
               {{ metric(row).main }}<template v-if="metric(row).sub"> · {{ metric(row).sub }}</template>
@@ -215,8 +215,8 @@ import BadgedName from './BadgedName.vue'
 import CupSheet from './CupSheet.vue'
 import CupKnockout from './CupKnockout.vue'
 import { loadCup, loadCupBoard, useCup } from '../composables/useCup'
-import { CUP_SPOTS, cupMedal, cupTime, medalTitle, shortCountdown, TIER_BY_PLACE, type CupBoardRow } from '../utils/cup'
-import { fetchListMedals, listMedals } from '../composables/useCupPrizes'
+import { CUP_SPOTS, cupMedal, cupTime, shortCountdown, type CupBoardRow } from '../utils/cup'
+import { fetchListMedals, listMedal } from '../composables/useCupPrizes'
 
 defineEmits<{ (e: 'back'): void }>()
 
@@ -266,13 +266,6 @@ watch(rows, (rs) => {
         void fetchListMedals(ids)
     }
 }, { immediate: true })
-
-/** The player's best shown Mercy Cup medal, beside their name. */
-function medalFor(row: Row): { src: string; title: string } | null {
-    const m = row.user_id ? listMedals.value[row.user_id] : undefined
-    const src = m ? cupMedal(m.cup_id, TIER_BY_PLACE[m.place] ?? 'gold') : null
-    return m && src ? { src, title: medalTitle(m.cup_id, m.place) } : null
-}
 
 function badgeInfoFor(row: Row) {
     return row.user_id ? badges.value[row.user_id] : undefined

@@ -5,9 +5,13 @@
 -- 24, 12 or 6 hours of 2x points, which they start themselves within 14
 -- days. Everyone gets the result in their inbox. A rehearsal awards nothing.
 --
+-- When the final ends it also adds next week's cup, so the "starts Monday"
+-- in the result message holds. Delete that row to pause the cup.
+--
 -- This file replaces stamp_points_multiplier from announcements.sql so an
--- active prize boost doubles new games. Re-running announcements.sql would
--- drop the boost again: re-run this file after it.
+-- active prize boost doubles new games, and cup_finish_round from
+-- mercy-cup-knockout.sql so the final awards the prizes. Re-running either
+-- of those files drops the change again: re-run this file after it.
 
 begin;
 
@@ -81,6 +85,18 @@ begin
                 format('Mercy Cup #%s starts Monday, and everyone starts at zero.', p_cup + 1)),
             'cup', 'SEE THE RESULTS', '/leaderboard/cup', null, interval '7 days');
     end if;
+
+    -- Each of the three: where to start the 2x (the button on their profile).
+    perform send_inbox_message(
+        format('Your %s hours of 2x points are waiting', case e.place when 1 then 24 when 2 then 12 else 6 end),
+        'Start them any time in the next 14 days. While they run, every game you play counts double.',
+        'cup', 'START MY 2X', '/p/' || p.share_code, array[e.user_id], interval '14 days')
+    from cup_entries e join profiles p on p.id = e.user_id
+    where e.cup_id = p_cup and e.round = 3 and e.place between 1 and 3 and p.share_code is not null;
+
+    insert into cups (id, starts_at, closes_at, start_bar)
+    values (p_cup + 1, c.starts_at + interval '7 days', c.closes_at + interval '7 days', c.start_bar)
+    on conflict (id) do nothing;
 
     update cups set results_sent_at = now() where id = p_cup;
 end;

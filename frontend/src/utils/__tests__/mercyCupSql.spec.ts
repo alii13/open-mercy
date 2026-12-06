@@ -54,6 +54,13 @@ describe('the Mercy Cup prizes SQL', () => {
         expect(announcementRule(stamp(prizesSql))).toBe(announcementRule(stamp(announcementsSql)))
     })
 
+    it('changes nothing in cup_finish_round but awarding the prizes after the final', () => {
+        const finishRound = (sql: string) => (withoutComments(sql).match(/create or replace function public\.cup_finish_round[\s\S]*?\$\$;/)?.[0] ?? '').replace(/\s+/g, ' ')
+        const prizes = finishRound(prizesSql)
+        expect(prizes).toContain('else perform cup_award_prizes(p_cup);')
+        expect(prizes.replace(' else perform cup_award_prizes(p_cup);', '')).toBe(finishRound(knockoutSql))
+    })
+
     it('takes the bigger of a 2x day and a prize boost, never both', () => {
         expect(stamp(prizesSql)).toMatch(/new\.points_multiplier := greatest\(/)
     })
