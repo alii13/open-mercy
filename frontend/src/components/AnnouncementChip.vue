@@ -58,6 +58,12 @@ onUnmounted(() => { if (tick) clearInterval(tick) })
   color: color-mix(in srgb, var(--color-alert) 55%, white);
 }
 
+/* Under 380px the countdown would push the lobby bar onto two rows; the chip
+   keeps its label, and the title and screen-reader text keep the time. */
+@media (max-width: 380px) {
+  .ann-chip-time { display: none; }
+}
+
 .ann-chip-sr {
   position: absolute;
   width: 1px;

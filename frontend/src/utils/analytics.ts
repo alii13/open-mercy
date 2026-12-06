@@ -82,6 +82,11 @@
  *   release_card_taken     { entry_id }      — its CTA was pressed
  *   release_card_dismissed { entry_id }      — X or "not now"
  *
+ * Inbox (supabase/inbox.sql). message_id is the inbox_messages uuid.
+ *   inbox_opened          { unread }        — envelope tapped, unread at that moment
+ *   inbox_message_opened  { message_id }    — a message was opened
+ *   inbox_button_clicked  { message_id }    — a message's button was taken
+ *
  * The same card asking a question. `poll_shown` is the denominator: an answer
  * rate is the only way to tell a poll people ignored from one nobody was
  * shown, and the vote table cannot tell them apart on its own.

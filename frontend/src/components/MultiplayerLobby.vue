@@ -1,7 +1,7 @@
 <template>
   <div class="lobby-container">
     <!-- Top bar — slim, brand left, identity + auth controls right. No scan-line. -->
-    <header v-if="!(atTable && loungeLoaded)" class="lobby-top-bar" :class="{ 'menu-open': accountOpen }">
+    <header v-if="!(atTable && loungeLoaded)" class="lobby-top-bar" :class="{ 'menu-open': accountOpen || inboxOpen }">
       <a class="brand-mark" href="#" @click.prevent>
         <span class="brand-mark-uno">OPEN</span>
         <span class="brand-mark-nomercy">MERCY</span>
@@ -9,6 +9,7 @@
 
       <div class="top-bar-cta">
         <AnnouncementChip />
+        <Inbox @open-change="inboxOpen = $event" />
         <WhatsNew ref="whatsNewRef" class="bar-whatsnew" />
         <!-- One account surface for guests and signed-in users alike: the name
              is the control, and everything about "you" hangs off it. Stats used
@@ -632,6 +633,7 @@ import { useSocialStore } from '../stores/socialStore'
 import { usePresence } from '../composables/usePresence'
 import InviteFriends from './InviteFriends.vue'
 import WhatsNew from './WhatsNew.vue'
+import Inbox from './Inbox.vue'
 import AnnouncementChip from './AnnouncementChip.vue'
 import PublicTableCard from './PublicTableCard.vue'
 // The 3D table is its own chunk: three.js loads only when a room opens.
@@ -1025,6 +1027,7 @@ const accountRef = ref<HTMLElement | null>(null)
 function closeAccount() { accountOpen.value = false }
 
 const whatsNewRef = ref<InstanceType<typeof WhatsNew> | null>(null)
+const inboxOpen = ref(false)
 const { unread: whatsNewUnread } = useWhatsNew()
 // The burger is the only route to friends on a phone, so a waiting request lights it too.
 const burgerLabel = computed(() => {
@@ -2887,9 +2890,11 @@ function copyLink() {
     white-space: normal;
   }
 
-  /* Brand and burger share one row; the burger sits on the right. */
+  /* Brand and burger share one row; the burger sits on the right. The 8px gap
+     keeps the 2X chip, the inbox and the burger on that row at 390px. */
   .top-bar-cta {
     margin-left: auto;
+    gap: var(--spacing-2);
   }
 
   .lobby-content {
