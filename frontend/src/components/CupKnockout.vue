@@ -75,7 +75,7 @@
 import { computed, onUnmounted, ref, watch as watchEffect } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
 import BadgedName from './BadgedName.vue'
-import { pollCupLive, useCup } from '../composables/useCup'
+import { loadKnockoutBoard, pollCupLive, useCup } from '../composables/useCup'
 import { useBadges } from '../composables/useBadges'
 import { flagEmoji } from '../utils/country'
 import { liveRound, type KnockoutBoard } from '../utils/cup'
@@ -91,7 +91,7 @@ const stage = ref<1 | 2 | 3>(liveRound(props.board))
 const advance = computed(() => (stage.value === 1 ? 2 : stage.value === 2 ? 1 : 0))
 
 const NAMES = { 1: 'Round 1', 2: 'Semi-final', 3: 'Final' } as const
-const COUNTS = { 1: '50 → 20', 2: '20 → 4', 3: '4 → 1' } as const
+const COUNTS = { 1: '50 to 20', 2: '20 to 4', 3: '4 to 1' } as const
 const stages = computed(() => ([1, 2, 3] as const).map(round => {
     const r = props.board.rounds.find(x => x.round === round)
     const time = r ? new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(r.starts_at)) : ''
@@ -136,7 +136,15 @@ watchEffect(() => props.board.tables.flatMap(t => t.players.map(p => p.user_id))
 
 // Only the tables still playing need the game server.
 const stopLive = pollCupLive(() => props.board.tables.filter(t => !t.finished).map(t => t.room_code).slice(0, 10))
-onUnmounted(stopLive)
+// New rounds, finished tables and who went through come from Supabase:
+// re-read the board every minute until the final is over.
+const boardTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible' && props.board.rounds.some(r => !r.finished)) void loadKnockoutBoard()
+}, 60_000)
+onUnmounted(() => {
+    stopLive()
+    clearInterval(boardTimer)
+})
 
 function openProfile(code: string | null) {
     if (code) void navigate({ name: 'profile', code })

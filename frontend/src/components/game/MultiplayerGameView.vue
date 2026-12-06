@@ -153,7 +153,7 @@
 
     <!-- Watching a cup table: back a player while voting is open. -->
     <CupVoteSheet
-      v-if="mpStore.isViewer && cup && cup.votes && gameStatus !== 'finished'"
+      v-if="mpStore.isViewer && cup && cup.votes && gameStatus !== 'finished' && !showLeaveConfirm"
       :table="cup.table"
       :votes="cup.votes"
       :names="presenceNames"

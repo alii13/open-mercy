@@ -1024,6 +1024,8 @@ export class GameRoomDO {
                         out[code] = hit?.status ?? null
                     }
                 }))
+                // Codes come from the request: drop stale entries so the map stays small.
+                for (const [code, entry] of this.cupLive) if (now - entry.at > 60_000) this.cupLive.delete(code)
                 return Response.json(out)
             }
 

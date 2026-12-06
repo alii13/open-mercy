@@ -91,9 +91,11 @@ const liveBoard = computed(() => {
 })
 const liveWatching = computed(() => (liveBoard.value?.codes ?? []).reduce((n, code) => n + (live.value[code]?.watching ?? 0), 0))
 let stopLive: (() => void) | null = null
-watch(() => liveBoard.value?.codes.join(','), (codes) => {
+// Only the live section reads the game server: not for knockout players,
+// whose card shows their own state, and not for tables that are done.
+watch(() => (knockout.value && knockout.value.status !== 'removed' ? '' : liveBoard.value?.codes.join(',')), (codes) => {
     stopLive?.()
-    stopLive = codes ? pollCupLive(() => liveBoard.value?.codes.slice(0, 10) ?? []) : null
+    stopLive = codes ? pollCupLive(() => liveBoard.value?.codes.filter(code => !live.value[code]?.done).slice(0, 10) ?? []) : null
 }, { immediate: true })
 const authStore = useAuthStore()
 

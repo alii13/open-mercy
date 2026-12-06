@@ -113,7 +113,7 @@ const rows = computed(() => Object.entries(props.votes)
   align-items: center;
   justify-content: center;
   width: 64px;
-  height: 24px;
+  height: 44px;
   padding: 0;
   border: none;
   background: none;
