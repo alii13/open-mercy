@@ -826,6 +826,7 @@ export class GameRoomDO {
         const sockets = this.roomSockets()
         const msg: ServerMsg = {
             t: 'cup',
+            cupId: cup.cupId,
             round: cup.round,
             table: cup.table,
             game: Math.min(series.played + 1, CUP_GAMES),

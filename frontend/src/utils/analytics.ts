@@ -97,6 +97,8 @@
  *   cup_vote_cast         { round }         — a viewer backed a player at a cup table
  *   cup_followed          { cup, answer }   — FOLLOW THE KNOCKOUT tapped; answer is the SQL's reply
  *   cup_follow_register_opened { cup }      — a guest tapped REGISTER TO FOLLOW
+ *   cup_boost_started     { cup, place, from: result|card|profile } — a podium player started their 2x
+ *   cup_medal_shown       { cup, show }     — the show-on-profile switch was flipped
  *
  * The same card asking a question. `poll_shown` is the denominator: an answer
  * rate is the only way to tell a poll people ignored from one nobody was

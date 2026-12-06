@@ -147,5 +147,5 @@ export type ServerMsg =
     // so clock skew cannot bend it. watching: viewers at the table right now.
     // votes: viewers backing each seated player; votingOpen until everyone has
     // had a first turn in game 1.
-    | { t: 'cup'; round: number; table: number; game: number; games: number; totals: { userId: string; points: number; wins: number }[]; done: boolean; startsInMs?: number; watching: number; votes?: Record<string, number>; votingOpen?: boolean }
+    | { t: 'cup'; cupId?: number; round: number; table: number; game: number; games: number; totals: { userId: string; points: number; wins: number }[]; done: boolean; startsInMs?: number; watching: number; votes?: Record<string, number>; votingOpen?: boolean }
     | { t: 'error'; code: 'unauthorized' | 'bad-message' | 'room-not-found' | 'room-full' | 'not-host' | 'not-started' | 'already-started' | 'need-players' | 'not-in-lobby' | 'invalid-intent' | 'voice-unavailable'; intentId?: string }

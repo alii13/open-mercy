@@ -100,11 +100,19 @@ export function cupCard(cup: CupRow, now: number): CupCard {
     }
 }
 
-const medals = import.meta.glob('../assets/cup-medals/mercy-cup-*-gold.png', { eager: true, import: 'default' }) as Record<string, string>
+const medals = import.meta.glob('../assets/cup-medals/mercy-cup-*.png', { eager: true, import: 'default' }) as Record<string, string>
 
-/** The gold medal render for a cup, or null until that cup's medal is rendered. */
-export function cupMedal(id: number): string | null {
-    return medals[`../assets/cup-medals/mercy-cup-${id}-gold.png`] ?? null
+export type MedalTier = 'gold' | 'silver' | 'bronze'
+export const TIER_BY_PLACE: Record<number, MedalTier> = { 1: 'gold', 2: 'silver', 3: 'bronze' }
+
+/** A cup's medal render (192 px, or 512 for the reveal), or null until that cup's medal is rendered. */
+export function cupMedal(id: number, tier: MedalTier = 'gold', big = false): string | null {
+    return medals[`../assets/cup-medals/mercy-cup-${id}-${tier}${big ? '@512' : ''}.png`] ?? null
+}
+
+/** "Mercy Cup #1 champion", the line a medal stands for. */
+export function medalTitle(cupId: number, place: number): string {
+    return place === 1 ? `Mercy Cup #${cupId} champion` : place === 2 ? `Mercy Cup #${cupId}, 2nd` : `Mercy Cup #${cupId}, 3rd`
 }
 
 /** "Fri 9:30 PM" in the viewer's own time zone. */
@@ -165,6 +173,10 @@ export function knockoutCard(k: KnockoutRow, now: number): KnockoutCard {
     }
     if (k.status === 'out' && k.place === null) {
         return { ...base, eyebrow: round, title: "You weren't dealt in at your table", line: `Only players at the table when it deals take a place. Mercy Cup #${k.cup_id + 1} starts Monday.` }
+    }
+    if (k.status === 'out' && k.round === 3 && k.place !== null && k.place <= 3) {
+        const hours = [0, 24, 12, 6][k.place]
+        return { ...base, eyebrow: 'FINAL', title: k.place === 1 ? `You won Mercy Cup #${k.cup_id}` : `You finished ${ordinal(k.place)} in the final`, line: `Your prize is ${hours} hours of 2x points. Start it any time in the 14 days after the final.` }
     }
     if (k.status === 'out') {
         return { ...base, eyebrow: round, title: k.round === 3 ? `You finished ${ordinal(k.place ?? 4)} in the final` : `Out, ${ordinal(k.place ?? 0)} at your table`, line: `${num(k.points ?? 0)} points in three games. Mercy Cup #${k.cup_id + 1} starts Monday.` }

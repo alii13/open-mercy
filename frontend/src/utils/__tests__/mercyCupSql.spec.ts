@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import cupSql from '../../../../supabase/mercy-cup.sql?raw'
 import knockoutSql from '../../../../supabase/mercy-cup-knockout.sql?raw'
+import prizesSql from '../../../../supabase/mercy-cup-prizes.sql?raw'
+import announcementsSql from '../../../../supabase/announcements.sql?raw'
 
 const withoutComments = (sql: string) => sql.replace(/--.*$/gm, '')
 const body = withoutComments(cupSql)
@@ -40,5 +42,19 @@ describe('the Mercy Cup knockout SQL', () => {
             expect(ko).toMatch(new RegExp(`revoke execute on function public\\.${fn} from public, anon, authenticated;`))
             expect(ko).not.toMatch(new RegExp(`grant execute on function public\\.${fn} to (anon|authenticated)`))
         }
+    })
+})
+
+describe('the Mercy Cup prizes SQL', () => {
+    const stamp = (sql: string) => withoutComments(sql).match(/create or replace function public\.stamp_points_multiplier\(\)[\s\S]*?\$\$;/)?.[0] ?? ''
+    const announcementRule = (fn: string) => fn.match(/select max\(a\.points_multiplier\)[\s\S]*?ap\.joined_at <= new\.played_at/)?.[0].replace(/\s+/g, ' ')
+
+    it('keeps the 2x-day rule from announcements.sql when it adds the prize boost', () => {
+        expect(announcementRule(stamp(prizesSql))).toBeTruthy()
+        expect(announcementRule(stamp(prizesSql))).toBe(announcementRule(stamp(announcementsSql)))
+    })
+
+    it('takes the bigger of a 2x day and a prize boost, never both', () => {
+        expect(stamp(prizesSql)).toMatch(/new\.points_multiplier := greatest\(/)
     })
 })

@@ -115,9 +115,12 @@
               class="lb-pod-emblem"
             />
             <span class="lb-pod-badge" :class="medalClass(row.rank)">{{ row.rank }}</span>
-            <span class="lb-pod-name">
-              {{ row.is_me ? 'YOU' : row.username }}
-              <template v-if="flagEmoji(row.country)"> {{ flagEmoji(row.country) }}</template>
+            <span class="lb-pod-who">
+              <span class="lb-pod-name">
+                {{ row.is_me ? 'YOU' : row.username }}
+                <template v-if="flagEmoji(row.country)"> {{ flagEmoji(row.country) }}</template>
+              </span>
+              <img v-if="medalFor(row)" :src="medalFor(row)!.src" :alt="medalFor(row)!.title" :title="medalFor(row)!.title" class="lb-medal" width="16" height="16" />
             </span>
             <span class="lb-pod-metric" :class="{ out: metric(row).out }">{{ metric(row).main }}</span>
             <span class="lb-pod-sub">{{ metric(row).sub }}</span>
@@ -151,6 +154,7 @@
             >
               <span class="lb-name">{{ row.is_me ? 'YOU' : row.username }}</span>
             </BadgedName>
+            <img v-if="medalFor(row)" :src="medalFor(row)!.src" :alt="medalFor(row)!.title" :title="medalFor(row)!.title" class="lb-medal" width="16" height="16" />
             <span v-if="flagEmoji(row.country)" class="lb-flag" :title="row.country ?? ''">{{ flagEmoji(row.country) }}</span>
             <span class="lb-score" :class="{ out: metric(row).out }">
               {{ metric(row).main }}<template v-if="metric(row).sub"> · {{ metric(row).sub }}</template>
@@ -211,7 +215,8 @@ import BadgedName from './BadgedName.vue'
 import CupSheet from './CupSheet.vue'
 import CupKnockout from './CupKnockout.vue'
 import { loadCup, loadCupBoard, useCup } from '../composables/useCup'
-import { CUP_SPOTS, cupMedal, cupTime, shortCountdown, type CupBoardRow } from '../utils/cup'
+import { CUP_SPOTS, cupMedal, cupTime, medalTitle, shortCountdown, TIER_BY_PLACE, type CupBoardRow } from '../utils/cup'
+import { fetchListMedals, listMedals } from '../composables/useCupPrizes'
 
 defineEmits<{ (e: 'back'): void }>()
 
@@ -258,8 +263,16 @@ watch(rows, (rs) => {
     if (ids.length) {
         void fetchBadges(ids)
         void fetchPresence(ids)
+        void fetchListMedals(ids)
     }
 }, { immediate: true })
+
+/** The player's best shown Mercy Cup medal, beside their name. */
+function medalFor(row: Row): { src: string; title: string } | null {
+    const m = row.user_id ? listMedals.value[row.user_id] : undefined
+    const src = m ? cupMedal(m.cup_id, TIER_BY_PLACE[m.place] ?? 'gold') : null
+    return m && src ? { src, title: medalTitle(m.cup_id, m.place) } : null
+}
 
 function badgeInfoFor(row: Row) {
     return row.user_id ? badges.value[row.user_id] : undefined
@@ -602,7 +615,16 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
 .lb-pod-badge.silver { background: #c9ced6; }
 .lb-pod-badge.bronze { background: #cd7f32; }
 
+.lb-pod-who {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  max-width: 100%;
+  margin-top: var(--spacing-1);
+}
+
 .lb-pod-name {
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -611,7 +633,6 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
   font-size: var(--text-xs);
   letter-spacing: 0.06em;
   color: var(--text-primary);
-  margin-top: var(--spacing-1);
 }
 
 .lb-pod.me .lb-pod-name { color: var(--color-neon-blue); }
@@ -690,6 +711,14 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
 
 .lb-row.me .lb-name {
   color: var(--color-neon-blue);
+}
+
+.lb-medal {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  vertical-align: -2px;
 }
 
 .lb-flag {

@@ -74,6 +74,13 @@ describe('the knockout card', () => {
         expect(card.title).toBe("You weren't dealt in at your table")
     })
 
+    it('tells the podium about their 2x prize after the final', () => {
+        const won = knockoutCard(entry({ round: 3, status: 'out', place: 1, points: 900 }), at('2026-12-27T17:00:00Z'))
+        expect(won.title).toBe('You won Mercy Cup #1')
+        expect(won.line).toContain('24 hours of 2x points')
+        expect(knockoutCard(entry({ round: 3, status: 'out', place: 4 }), at('2026-12-27T17:00:00Z')).title).toBe('You finished 4th in the final')
+    })
+
     it('tells a reserve who checked in that every seat was filled', () => {
         const card = knockoutCard(entry({ role: 'reserve', seed: 51, status: 'no_show', checked_in: true, round_seated: true }), at(SAT_START))
         expect(card.title).toBe('All the qualifiers showed up. Thanks for standing by.')

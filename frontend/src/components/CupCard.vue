@@ -13,8 +13,9 @@
       <span class="cup-hero-value">{{ ko.hero }}</span>
       <span class="cup-hero-label">{{ ko.heroLabel }}</span>
     </span>
-    <p class="cup-line">{{ notice || ko.line }}</p>
+    <p class="cup-line">{{ notice || prizeLine || ko.line }}</p>
     <button v-if="ko.action" type="button" class="cup-action" :disabled="busy" @click="act">{{ ko.actionLabel }}</button>
+    <button v-else-if="prize && !prize.started_at && now < Date.parse(prize.start_by ?? '')" type="button" class="cup-action" :disabled="busy" @click="startPrize">START MY {{ prize.hours }} HOURS OF 2X</button>
     <button type="button" class="cup-link cup-link--quiet" @click="openBoard">Standings <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
   </section>
 
@@ -72,7 +73,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronRight, Trophy } from 'lucide-vue-next'
 import { checkInCup, loadCup, pollCupLive, useCup } from '../composables/useCup'
-import { cupCard, cupMedal, cupTime, knockoutCard } from '../utils/cup'
+import { cupCard, cupMedal, cupTime, knockoutCard, TIER_BY_PLACE } from '../utils/cup'
+import { loadMyPrizes, myPrizes, startCupBoost } from '../composables/useCupPrizes'
 import { openAccountModal } from '../composables/useAccountModal'
 import { useAuthStore } from '../stores/authStore'
 import { navigate } from '../utils/routes'
@@ -106,7 +108,19 @@ const card = computed(() => (cup.value ? cupCard(cup.value, now.value) : null))
 // A removed entry shows the race card, like anyone outside the knockout.
 const koRow = computed(() => (knockout.value && knockout.value.status !== 'removed' ? knockout.value : null))
 const ko = computed(() => (koRow.value ? knockoutCard(koRow.value, now.value) : null))
-const medal = computed(() => cupMedal(koRow.value?.cup_id ?? cup.value?.id ?? 0))
+/** 1st, 2nd or 3rd in the final. */
+const podium = computed(() => {
+    const k = koRow.value
+    return k && k.round === 3 && k.status === 'out' && k.place !== null && k.place <= 3 ? k.place : 0
+})
+const medal = computed(() => cupMedal(koRow.value?.cup_id ?? cup.value?.id ?? 0, TIER_BY_PLACE[podium.value] ?? 'gold'))
+watch(podium, (p) => { if (p) void loadMyPrizes() }, { immediate: true })
+const prize = computed(() => (podium.value ? myPrizes.value.find(p => p.cup_id === koRow.value?.cup_id) ?? null : null))
+const prizeLine = computed(() => {
+    const ends = prize.value?.ends_at
+    if (!ends) return ''
+    return now.value < Date.parse(ends) ? `2x points on until ${cupTime(ends)}.` : 'Your 2x prize has been used. Mercy Cup starts again Monday.'
+})
 const busy = ref(false)
 /** One line of feedback after a check-in that did not go through. */
 const notice = ref('')
@@ -116,6 +130,17 @@ const NOTICES: Record<string, string> = {
     closed: 'Check-in has closed.',
     not_invited: 'This seat is no longer yours.',
     error: "Couldn't check in. Check your connection and try again.",
+}
+
+async function startPrize() {
+    const k = koRow.value
+    if (!k) return
+    busy.value = true
+    notice.value = ''
+    const ends = await startCupBoost(k.cup_id)
+    busy.value = false
+    if (ends) track('cup_boost_started', { cup: k.cup_id, place: podium.value, from: 'card' })
+    else notice.value = "Couldn't start it. Check your connection and try again."
 }
 
 async function act() {

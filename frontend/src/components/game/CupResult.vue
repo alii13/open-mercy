@@ -1,6 +1,7 @@
 <template>
-  <div class="cr-overlay" role="dialog" aria-modal="true" aria-labelledby="cr-stamp">
+  <div class="cr-overlay" :class="{ podium: !!medal }" role="dialog" aria-modal="true" aria-labelledby="cr-stamp">
     <div class="cr-panel">
+      <img v-if="medal" :src="medal" alt="" class="cr-medal" width="160" height="160" />
       <span class="cr-eyebrow">{{ eyebrow }}</span>
       <h2 id="cr-stamp" class="cr-stamp" :class="{ through }">{{ stamp }}</h2>
       <p class="cr-line">{{ line }}</p>
@@ -13,6 +14,13 @@
         </li>
       </ol>
 
+      <template v-if="prizeHours">
+        <p v-if="boostEndsAt" class="cr-boost">2x points on until {{ boostEndsAt }}</p>
+        <button v-else type="button" class="cr-start" :disabled="starting" @click="startBoost">
+          {{ starting ? 'STARTING…' : `START MY ${prizeHours} HOURS OF 2X` }}
+        </button>
+        <p v-if="!boostEndsAt" class="cr-small">{{ startNote || 'Or start it later from your profile, any time in the next 14 days.' }}</p>
+      </template>
       <button type="button" class="cr-primary" @click="$emit('leave')">BACK TO LOBBY</button>
       <button type="button" class="cr-link" @click="$emit('see-cup')">See the cup</button>
     </div>
@@ -20,10 +28,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { rankTable } from '@cupScoring'
+import { cupMedal, cupTime, medalTitle, TIER_BY_PLACE } from '../../utils/cup'
+import { startCupBoost } from '../../composables/useCupPrizes'
+import { track } from '../../utils/analytics'
 
 const props = defineProps<{
+  /** Absent from a Worker older than the prizes. */
+  cupId?: number
   round: number
   table: number
   totals: { userId: string; points: number; wins: number }[]
@@ -53,7 +66,33 @@ function nameOf(id: string): string {
   return props.names[id] ?? 'Player'
 }
 
-const eyebrow = computed(() => `${ROUND[props.round]} · TABLE ${props.table}`)
+/** 1, 2 or 3 in the final: the medal and the 2x prize. */
+const podium = computed(() => (props.round === 3 && !props.viewer && myIndex.value >= 0 && myIndex.value < 3 ? myIndex.value + 1 : 0))
+const medal = computed(() => (podium.value && props.cupId ? cupMedal(props.cupId, TIER_BY_PLACE[podium.value]!, true) : null))
+const prizeHours = computed(() => (podium.value && props.cupId ? [0, 24, 12, 6][podium.value] : 0))
+const starting = ref(false)
+const boostEndsAt = ref('')
+const startNote = ref('')
+
+/** The table saves its result a moment after the last game, so the prize can lag the screen: try a few times. */
+async function startBoost() {
+  if (!props.cupId) return
+  starting.value = true
+  startNote.value = ''
+  for (let i = 0; i < 4; i++) {
+    const ends = await startCupBoost(props.cupId)
+    if (ends) {
+      boostEndsAt.value = cupTime(ends)
+      track('cup_boost_started', { cup: props.cupId, place: podium.value, from: 'result' })
+      break
+    }
+    await new Promise(r => setTimeout(r, 3000))
+  }
+  if (!boostEndsAt.value) startNote.value = "Couldn't start it yet. Try again from your profile in a minute."
+  starting.value = false
+}
+
+const eyebrow = computed(() => (podium.value && props.cupId ? medalTitle(props.cupId, podium.value).toUpperCase() : `${ROUND[props.round]} · TABLE ${props.table}`))
 const stamp = computed(() => {
   if (props.viewer || myIndex.value < 0) return 'DONE'
   if (props.round === 3) return ordinal(myIndex.value + 1).toUpperCase()
@@ -66,7 +105,7 @@ const line = computed(() => {
     return props.round === 3 ? `${names[0]} wins the final.` : `Through: ${names.join(' and ')}.`
   }
   const where = `${ordinal(myIndex.value + 1)} at table ${props.table} with ${mine.value.points.toLocaleString('en-US')} points.`
-  if (props.round === 3) return `${where} That's the final.`
+  if (props.round === 3) return podium.value ? where : `${where} You made the final.`
   if (firstReserve.value) return `${where} You're a reserve for the semi-finals: check in on the cup card tomorrow and take any seat a winner leaves empty.`
   if (!through.value) return where
   return props.round === 2 ? `${where} Your seat in the final is held.` : `${where} ${left.value} players left. Check in for the semi-finals on the cup card tomorrow.`
@@ -80,10 +119,17 @@ const line = computed(() => {
   /* Above the table's own layers (the quick-chat button sits at 2150-2500). */
   z-index: 2600;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--spacing-4);
   background: linear-gradient(180deg, rgba(10, 10, 11, 0.4) 0%, rgba(10, 10, 11, 0.94) 45%, var(--bg-concrete) 100%);
+}
+
+/* The medal reaches the top of the screen: cover the table bar behind it. */
+.cr-overlay.podium {
+  background: color-mix(in srgb, var(--bg-concrete) 96%, transparent);
 }
 
 .cr-panel {
@@ -93,6 +139,8 @@ const line = computed(() => {
   gap: var(--spacing-3);
   width: 100%;
   max-width: 420px;
+  /* Sits at the bottom when it fits, scrolls from the top when it doesn't. */
+  margin-top: auto;
   padding-bottom: calc(var(--spacing-6) + env(safe-area-inset-bottom));
   font-family: var(--font-body);
   color: var(--text-primary);
@@ -193,6 +241,62 @@ const line = computed(() => {
   color: var(--color-cup);
 }
 
+.cr-medal {
+  width: 160px;
+  height: 160px;
+  object-fit: contain;
+}
+
+@media (max-height: 740px) {
+  .cr-medal {
+    width: 112px;
+    height: 112px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cr-medal {
+    animation: cr-medal 700ms var(--ease-strut) both;
+  }
+}
+
+@keyframes cr-medal {
+  from { opacity: 0; transform: translateY(12px) scale(0.8); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+.cr-start {
+  width: 100%;
+  min-height: 52px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--color-cup);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  letter-spacing: 0.06em;
+  color: var(--bg-concrete);
+  cursor: pointer;
+}
+
+.cr-start:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.cr-boost {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--color-cup);
+}
+
+.cr-small {
+  margin: 0;
+  font-size: var(--text-xs);
+  text-align: center;
+  color: var(--text-muted);
+}
+
 .cr-primary {
   width: 100%;
   min-height: 48px;
@@ -218,6 +322,7 @@ const line = computed(() => {
   cursor: pointer;
 }
 
+.cr-start:focus-visible,
 .cr-primary:focus-visible,
 .cr-link:focus-visible {
   outline: 2px solid var(--color-cup);

@@ -71,6 +71,7 @@
 
         <div class="pp-who">
           <p v-if="badgeInfo" class="pp-tier">{{ badgeInfo.badge.title }} · Tier {{ badgeInfo.badge.tier }} of {{ BADGES.length }}</p>
+          <p v-if="bestTrophy" class="pp-cup-chip">{{ medalTitle(bestTrophy.cup_id, bestTrophy.place) }}</p>
 
           <form v-if="editing" class="pp-rename" @submit.prevent="saveName">
             <input
@@ -290,6 +291,25 @@
         </div>
 
         <div class="pp-side">
+          <section v-if="trophies.length" class="pp-section">
+            <h2 class="pp-section-title">TROPHIES</h2>
+            <ul class="pp-card pp-trophies">
+              <li v-for="t in trophies" :key="t.cup_id" class="pp-trophy" :class="{ hidden: t.show === false }">
+                <img v-if="cupMedal(t.cup_id, TIER_BY_PLACE[t.place])" :src="cupMedal(t.cup_id, TIER_BY_PLACE[t.place])!" alt="" class="pp-trophy-medal" width="56" height="56" />
+                <Trophy v-else :size="20" :stroke-width="2" class="pp-trophy-icon" aria-hidden="true" />
+                <span class="pp-trophy-body">
+                  <span class="pp-trophy-title">{{ medalTitle(t.cup_id, t.place) }}</span>
+                  <span class="pp-trophy-sub">Out of {{ t.players.toLocaleString('en-US') }} players · {{ trophyDate(t.awarded_at) }}</span>
+                  <span v-if="isOwn && boostLine(t)" class="pp-trophy-boost">{{ boostLine(t) }}</span>
+                  <button v-if="isOwn && canStart(t)" type="button" class="pp-trophy-start" :disabled="startingCup === t.cup_id" @click="startTrophyBoost(t)">START MY 2X</button>
+                </span>
+                <label v-if="isOwn" class="pp-trophy-show">
+                  <input type="checkbox" :checked="t.show" @change="toggleTrophy(t, ($event.target as HTMLInputElement).checked)" />
+                  <span>Show</span>
+                </label>
+              </li>
+            </ul>
+          </section>
           <!-- With no games there is nothing to climb from yet, so the empty
                state stands alone in the middle of the page. -->
           <section v-if="badgeInfo && p.games > 0" class="pp-section pp-section--ladder">
@@ -370,7 +390,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
-import { ArrowRight, Camera, Check, ChevronLeft, Pencil, Plus, Share, UserPlus, X } from 'lucide-vue-next'
+import { ArrowRight, Camera, Check, ChevronLeft, Pencil, Plus, Share, Trophy, UserPlus, X } from 'lucide-vue-next'
 import { siInstagram, siX } from 'simple-icons'
 import gsap from 'gsap'
 import { useProfile, type ProfileSocials } from '../composables/useProfile'
@@ -402,6 +422,8 @@ import { openPhotoSheet } from '../composables/usePhotoSheet'
 import { avatarsAvailable } from '../composables/useAvatars'
 import ShareStatsCard from './ShareStatsCard.vue'
 import { siteOrigin } from '../utils/siteOrigin'
+import { cupMedal, cupTime, medalTitle, TIER_BY_PLACE } from '../utils/cup'
+import { loadTrophies, myPrizes, setMedalVisible, startCupBoost, type Trophy as CupTrophy } from '../composables/useCupPrizes'
 
 const props = defineProps<{ code: string }>()
 defineEmits<{ (e: 'back'): void; (e: 'home'): void }>()
@@ -459,6 +481,35 @@ async function saveName() {
 const { badges, fetchBadges } = useBadges()
 watch(() => p.value?.user_id, (id) => { if (id) void fetchBadges([id]) }, { immediate: true })
 const badgeInfo = computed(() => (p.value?.user_id ? badges.value[p.value.user_id] : undefined))
+
+// Mercy Cup medals: your own include hidden ones and the 2x prize.
+const otherTrophies = ref<CupTrophy[]>([])
+const trophies = computed(() => (isOwn.value ? myPrizes.value : otherTrophies.value))
+const bestTrophy = computed(() => [...trophies.value].filter(t => t.show !== false).sort((a, b) => a.place - b.place || b.cup_id - a.cup_id)[0] ?? null)
+watch(() => [p.value?.user_id, isOwn.value] as const, async ([id, own]) => {
+  otherTrophies.value = []
+  if (!id) return
+  const rows = await loadTrophies(id, own)
+  if (!isOwn.value && p.value?.user_id === id) otherTrophies.value = rows
+}, { immediate: true })
+const startingCup = ref<number | null>(null)
+const trophyDate = (iso: string) => new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso))
+const canStart = (t: CupTrophy) => !!t.hours && !t.started_at && !!t.start_by && Date.now() < Date.parse(t.start_by)
+function boostLine(t: CupTrophy): string {
+  if (t.ends_at && Date.now() < Date.parse(t.ends_at)) return `2x points on until ${cupTime(t.ends_at)}`
+  if (canStart(t)) return `${t.hours} hours of 2x points. Start by ${new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(new Date(t.start_by!))}`
+  return ''
+}
+async function startTrophyBoost(t: CupTrophy) {
+  startingCup.value = t.cup_id
+  const ends = await startCupBoost(t.cup_id)
+  startingCup.value = null
+  if (ends) track('cup_boost_started', { cup: t.cup_id, place: t.place, from: 'profile' })
+}
+function toggleTrophy(t: CupTrophy, show: boolean) {
+  track('cup_medal_shown', { cup: t.cup_id, show })
+  void setMedalVisible(t.cup_id, show)
+}
 const next = computed(() => badgeInfo.value?.progress.next ?? null)
 const tierStyle = computed(() => (badgeInfo.value ? { '--tier': badgeInfo.value.badge.color } : undefined))
 
@@ -1377,6 +1428,115 @@ watch(() => props.code, (code) => {
 
 @media (min-width: 1024px) {
   .pp-empty-play { width: 240px; height: 52px; }
+}
+
+.pp-cup-chip {
+  margin: var(--spacing-1) 0 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-cup);
+}
+
+.pp-trophies {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pp-trophy {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4);
+  border-bottom: 1px solid var(--surface-metal);
+}
+
+.pp-trophy:last-child {
+  border-bottom: none;
+}
+
+.pp-trophy.hidden .pp-trophy-medal {
+  opacity: 0.4;
+}
+
+.pp-trophy-medal {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+}
+
+.pp-trophy-icon {
+  flex-shrink: 0;
+  color: var(--color-cup);
+}
+
+.pp-trophy-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.pp-trophy-title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.pp-trophy-sub {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.pp-trophy-boost {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-cup);
+}
+
+.pp-trophy-start {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: var(--spacing-1);
+  padding: 0 var(--spacing-4);
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--color-cup);
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  letter-spacing: 0.06em;
+  color: var(--bg-concrete);
+  cursor: pointer;
+}
+
+.pp-trophy-start:disabled {
+  opacity: 0.6;
+}
+
+.pp-trophy-show {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-height: 44px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.pp-trophy-show input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-cup);
+}
+
+.pp-trophy-start:focus-visible,
+.pp-trophy-show input:focus-visible {
+  outline: 2px solid var(--color-cup);
+  outline-offset: 2px;
 }
 
 .pp-card {

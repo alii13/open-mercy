@@ -247,6 +247,7 @@
 
     <CupResult
       v-if="cup?.done && gameStatus !== 'playing' && !showKO"
+      :cup-id="cup.cupId"
       :round="cup.round"
       :table="cup.table"
       :totals="cup.totals"
