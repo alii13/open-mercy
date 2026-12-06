@@ -17,7 +17,7 @@
               <img v-if="gold" :src="gold" alt="" class="ca-medal" width="512" height="512" decoding="async" />
             </div>
             <div class="ca-copy">
-              <p class="ca-eyebrow">FREE · EVERY WEEK</p>
+              <p class="ca-eyebrow">{{ started ? 'FREE · EVERY WEEK' : `FREE · STARTS ${startDay}` }}</p>
               <h2 id="ca-title" class="ca-headline">
                 <span class="ca-hero">#{{ cup.id }}</span>
                 <span class="ca-hero-side">
@@ -80,9 +80,16 @@
               <p class="ca-body ca-body--quiet">Medals stay on your profile and next to your name on every leaderboard.</p>
               <div class="ca-actions">
                 <span class="ca-dots" aria-hidden="true"><i /><i /><i class="on" /></span>
-                <button :ref="el => (goEls[2] = el as HTMLButtonElement)" type="button" class="ca-go" @click="play">PLAY NOW</button>
-                <p class="ca-fine">Free to enter. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
-                <button type="button" class="ca-skip" @click="close(2, 'not_now')">Not now</button>
+                <template v-if="started">
+                  <button :ref="el => (goEls[2] = el as HTMLButtonElement)" type="button" class="ca-go" @click="play">PLAY NOW</button>
+                  <p class="ca-fine">Free to enter. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
+                  <button type="button" class="ca-skip" @click="close(2, 'not_now')">Not now</button>
+                </template>
+                <!-- Before the start a game earns no cup points yet, so there is nothing to play for. -->
+                <template v-else>
+                  <button :ref="el => (goEls[2] = el as HTMLButtonElement)" type="button" class="ca-go" @click="close(2, 'got_it')">GOT IT</button>
+                  <p class="ca-fine">Cup points count from {{ startDayLower }}. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
+                </template>
               </div>
             </div>
           </section>
@@ -95,14 +102,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import { cupMedal, cupWeekLabel, type CupRow, type MedalTier } from '../utils/cup'
+import { cupMedal, cupWeekLabel, type MedalTier, type UpcomingCup } from '../utils/cup'
 import { useInertApp } from '../composables/useInertApp'
 import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { PUBLIC_TABLE_RULES } from '../utils/publicTable'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
-const props = defineProps<{ cup: CupRow }>()
+const props = defineProps<{ cup: UpcomingCup }>()
 const emit = defineEmits<{ close: [] }>()
 
 // First, so the page behind is awake before focus goes back to the opener.
@@ -116,6 +123,11 @@ const onWideChange = (e: MediaQueryListEvent) => { wide.value = e.matches }
 
 const ios = Capacitor.getPlatform() === 'ios'
 const week = computed(() => cupWeekLabel(props.cup.starts_at))
+const started = Date.now() >= Date.parse(props.cup.starts_at)
+// "Mon 14 Dec", in UTC like the cup itself.
+const startDayLower = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  .format(new Date(props.cup.starts_at)).replace(',', '')
+const startDay = startDayLower.toUpperCase()
 // A cup whose medal is not rendered yet borrows cup #1's.
 const medal = (tier: MedalTier, big = false) => cupMedal(props.cup.id, tier, big) ?? cupMedal(1, tier, big)
 const gold = medal('gold', true)
@@ -141,7 +153,7 @@ function go(slide: number) {
   void nextTick(() => goEls[slide]?.focus({ preventScroll: true }))
 }
 
-function close(slide: number, how: 'not_now' | 'backdrop' | 'escape') {
+function close(slide: number, how: 'not_now' | 'got_it' | 'backdrop' | 'escape') {
   track('cup_announce_closed', { cup: props.cup.id, slide: slide + 1, how })
   emit('close')
 }

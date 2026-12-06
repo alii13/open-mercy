@@ -107,10 +107,16 @@ describe('cup champion and best medal', () => {
 
 describe('cup launch announcement', () => {
     it('shows on two different days, then never again', () => {
-        expect(cupAnnounceDue(null, '2026-12-14')).toBe(true)
-        expect(cupAnnounceDue({ count: 1, day: '2026-12-14' }, '2026-12-14')).toBe(false)
-        expect(cupAnnounceDue({ count: 1, day: '2026-12-14' }, '2026-12-15')).toBe(true)
-        expect(cupAnnounceDue({ count: 2, day: '2026-12-15' }, '2026-12-17')).toBe(false)
+        expect(cupAnnounceDue(null, '2026-12-14', true)).toBe(true)
+        expect(cupAnnounceDue({ count: 1, day: '2026-12-14' }, '2026-12-14', true)).toBe(false)
+        expect(cupAnnounceDue({ count: 1, day: '2026-12-14' }, '2026-12-15', true)).toBe(true)
+        expect(cupAnnounceDue({ count: 2, day: '2026-12-15' }, '2026-12-17', true)).toBe(false)
+    })
+
+    it('shows once before the cup starts and saves the second showing for when it opens', () => {
+        expect(cupAnnounceDue(null, '2026-12-07', false)).toBe(true)
+        expect(cupAnnounceDue({ count: 1, day: '2026-12-07' }, '2026-12-09', false)).toBe(false)
+        expect(cupAnnounceDue({ count: 1, day: '2026-12-07' }, '2026-12-14', true)).toBe(true)
     })
 
     it('names the cup week from Monday to Sunday, with the year', () => {

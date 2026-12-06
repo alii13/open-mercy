@@ -72,11 +72,11 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
-        id: '2026-12-14',
+        id: '2026-12-07',
         level: 'quiet',
         tag: 'NEW',
         title: 'Play the Mercy Cup, free every week',
-        body: 'Every game you finish from Monday to Friday earns cup points. The top 50 play a live knockout on the weekend for medals and 2x points.',
+        body: 'The first cup starts Mon 14 Dec. Every game you finish from Monday to Friday earns cup points, and the top 50 play a live knockout on the weekend for medals and 2x points.',
         cta: { label: 'SEE HOW IT WORKS', cupAnnouncement: true },
     },
     {

@@ -101,7 +101,7 @@
  *   cup_medal_shown       { cup, show }     — the show-on-profile switch was flipped
  *   cup_announce_shown    { cup }           — the cup announcement opened in the lobby
  *   cup_announce_play     { cup }           — PLAY NOW on its last slide
- *   cup_announce_closed   { cup, slide, how: not_now|backdrop|escape } — closed on slide 1, 2 or 3
+ *   cup_announce_closed   { cup, slide, how: not_now|got_it|backdrop|escape } — closed on slide 1, 2 or 3
  *
  * The same card asking a question. `poll_shown` is the denominator: an answer
  * rate is the only way to tell a poll people ignored from one nobody was

@@ -211,7 +211,7 @@
          It waits for the announcement check, and a visit that showed an
          announcement leaves the card for the next visit. -->
     <ReleaseCard
-      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementChecked && !announcementOffered && !announcementTookVisit && cupProbed && !cupAnnounceTookVisit"
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementChecked && !announcementOffered && !announcementTookVisit && upcomingProbed && !cupAnnounceTookVisit"
     />
 
     <!-- The live announcement (supabase/announcements.sql), same rules as the card. -->
@@ -219,10 +219,10 @@
       v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementOffered && !cupAnnounceOpen"
     />
 
-    <!-- The Mercy Cup, while a race is open: twice per device, on two different days. -->
+    <!-- The next Mercy Cup, until its race closes: twice per device, on two different days. -->
     <CupAnnouncement
-      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && cupAnnounceOpen && cup"
-      :cup="cup"
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && cupAnnounceOpen && upcoming"
+      :cup="upcoming"
       @close="cupAnnounceOpen = false"
     />
   </div>
@@ -294,7 +294,7 @@ const MultiplayerGameView = gameScreen(() => import('./components/game/Multiplay
 import { vFocusRing } from './directives/focusRing'
 import { useAuthStore } from './stores/authStore'
 import { loadAnnouncement, refreshAnnouncement, useAnnouncement } from './composables/useAnnouncement'
-import { loadCup, useCup } from './composables/useCup'
+import { loadUpcomingCup, useCup } from './composables/useCup'
 import { cupAnnounceDue, type CupAnnounceSeen } from './utils/cup'
 import { supabase } from './lib/supabase'
 import { useMultiplayerStore } from './stores/multiplayerStore'
@@ -324,21 +324,21 @@ onMounted(() => document.addEventListener('visibilitychange', onAnnouncementVisi
 onUnmounted(() => document.removeEventListener('visibilitychange', onAnnouncementVisible))
 
 // The Mercy Cup announcement goes after a live announcement and before the
-// release card. It takes a visit only while a race is open, twice per device
-// on two different days. The same read the lobby card makes, cached for a minute.
-const { cup, probed: cupProbed, announceOpen: cupAnnounceOpen } = useCup()
-watch(() => authStore.user?.id, (id) => { if (id) void loadCup(id) }, { immediate: true })
+// release card. It announces the next cup from before it opens until its race
+// closes, twice per device on two different days.
+const { upcoming, upcomingProbed, announceOpen: cupAnnounceOpen } = useCup()
+watch(() => authStore.user?.id, (id) => { if (id) void loadUpcomingCup() }, { immediate: true })
 const CUP_ANNOUNCE_KEY = 'cupAnnounceSeen'
 const cupAnnounceTookVisit = ref(false)
 watch(
-  () => announcementChecked.value && cupProbed.value && !announcementOffered.value && !announcementTookVisit.value,
+  () => announcementChecked.value && upcomingProbed.value && !announcementOffered.value && !announcementTookVisit.value,
   (ready) => {
-    const c = cup.value
+    const c = upcoming.value
     if (!ready || cupAnnounceTookVisit.value || !c || Date.now() >= Date.parse(c.closes_at)) return
     let seen: CupAnnounceSeen | null = null
     try { seen = JSON.parse(localStorage.getItem(CUP_ANNOUNCE_KEY) ?? 'null') as CupAnnounceSeen | null } catch { /* Blocked storage: treat as never seen. */ }
     const today = localDateString()
-    if (!cupAnnounceDue(seen, today)) return
+    if (!cupAnnounceDue(seen, today, Date.now() >= Date.parse(c.starts_at))) return
     try { localStorage.setItem(CUP_ANNOUNCE_KEY, JSON.stringify({ count: (seen?.count ?? 0) + 1, day: today })) } catch { /* It shows again next visit. */ }
     cupAnnounceTookVisit.value = true
     cupAnnounceOpen.value = true

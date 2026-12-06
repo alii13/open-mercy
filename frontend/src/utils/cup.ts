@@ -128,9 +128,16 @@ export interface CupAnnounceSeen {
     day: string
 }
 
-/** The cup announcement shows twice, on two different days, then never again. */
-export function cupAnnounceDue(seen: CupAnnounceSeen | null, today: string): boolean {
-    return !seen || (seen.count < 2 && seen.day !== today)
+/** The cup the lobby announces: the next one, from before it opens until its race closes (upcoming_cup). */
+export type UpcomingCup = Pick<CupRow, 'id' | 'starts_at' | 'closes_at' | 'start_bar'>
+
+/**
+ * The cup announcement shows twice, on two different days, then never again.
+ * The second showing waits until the race has started, so a player who first
+ * saw it before the start is reminded when they can play.
+ */
+export function cupAnnounceDue(seen: CupAnnounceSeen | null, today: string, started: boolean): boolean {
+    return !seen || (seen.count < 2 && seen.day !== today && started)
 }
 
 const UTC_MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' })
