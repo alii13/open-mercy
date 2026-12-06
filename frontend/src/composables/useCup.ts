@@ -8,10 +8,12 @@
 
 import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
-import type { CupBoardRow, CupRow } from '../utils/cup'
+import type { CupBoardRow, CupRow, KnockoutRow } from '../utils/cup'
 
 const cup = ref<CupRow | null>(null)
 const board = ref<CupBoardRow[]>([])
+/** The signed-in player's place in this week's knockout, or null. */
+const knockout = ref<KnockoutRow | null>(null)
 /** True once the first read has answered, so a deep link knows whether the tab exists. */
 const probed = ref(false)
 let loadedFor: string | null | undefined
@@ -23,9 +25,13 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
     loadedFor = userId
     lastRead = Date.now()
     try {
-        const { data, error } = await supabase.rpc('current_cup')
+        const [c, k] = await Promise.all([
+            supabase.rpc('current_cup'),
+            userId ? supabase.rpc('my_cup_knockout') : Promise.resolve({ data: [], error: null }),
+        ])
         if (loadedFor !== userId) return
-        cup.value = error ? null : (((data ?? []) as CupRow[])[0] ?? null)
+        cup.value = c.error ? null : (((c.data ?? []) as CupRow[])[0] ?? null)
+        knockout.value = k.error ? null : (((k.data ?? []) as KnockoutRow[])[0] ?? null)
     } catch {
         // Offline: keep whatever the last good read showed.
     } finally {
@@ -43,6 +49,18 @@ export async function loadCupBoard(): Promise<void> {
     }
 }
 
+/** Check in for a round. The answer is the SQL's: checked_in, register_first, not_open, closed, not_invited. */
+export async function checkInCup(round: number, userId: string): Promise<string> {
+    try {
+        const { data, error } = await supabase.rpc('cup_check_in', { p_round: round })
+        if (error) return 'error'
+        await loadCup(userId, true)
+        return String(data)
+    } catch {
+        return 'error'
+    }
+}
+
 export function useCup() {
-    return { cup, board, probed }
+    return { cup, board, probed, knockout }
 }

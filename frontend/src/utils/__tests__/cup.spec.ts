@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cupCard, type CupRow } from '../cup'
+import { cupCard, knockoutCard, type CupRow, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -43,5 +43,34 @@ describe('the cup card', () => {
         const card = cupCard(cup({ my_rank: 44, my_points: 5230 }), Date.parse('2026-12-25T16:30:00Z'))
         expect(card.closed).toBe(true)
         expect(card.heroLabel).toBe('You made the top 50. The knockout is this weekend')
+    })
+})
+
+describe('the knockout card', () => {
+    const SAT_CHECKIN = '2026-12-26T14:30:00Z'
+    const SAT_START = '2026-12-26T15:00:00Z'
+    const entry = (over: Partial<KnockoutRow> = {}): KnockoutRow => ({
+        cup_id: 1, round: 1, role: 'qualifier', seed: 44, status: 'invited', checked_in: false,
+        checkin_opens_at: SAT_CHECKIN, starts_at: SAT_START, round_seated: false,
+        table_no: null, room_code: null, points: null, wins: null, place: null, registered: true,
+        ...over,
+    })
+    const at = (iso: string) => Date.parse(iso)
+
+    it('offers check-in only while it is open, and asks a guest to register instead', () => {
+        expect(knockoutCard(entry(), at('2026-12-26T10:00:00Z')).action).toBeNull()
+        const open = knockoutCard(entry(), at('2026-12-26T14:31:46Z'))
+        expect(open).toMatchObject({ action: 'check-in', hero: '28:14', heroLabel: 'left to check in' })
+        expect(knockoutCard(entry({ registered: false }), at('2026-12-26T14:31:46Z')).action).toBe('register')
+    })
+
+    it('sends a seated player to their table', () => {
+        const card = knockoutCard(entry({ status: 'seated', checked_in: true, round_seated: true, table_no: 3, room_code: 'XK7P2M' }), at(SAT_START))
+        expect(card).toMatchObject({ action: 'go-to-table', eyebrow: 'ROUND 1 · TABLE 3' })
+    })
+
+    it('tells a reserve who checked in that every seat was filled', () => {
+        const card = knockoutCard(entry({ role: 'reserve', seed: 51, status: 'no_show', checked_in: true, round_seated: true }), at(SAT_START))
+        expect(card.title).toBe('All the qualifiers showed up. Thanks for standing by.')
     })
 })

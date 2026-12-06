@@ -90,6 +90,9 @@
  * Mercy Cup (supabase/mercy-cup.sql). cup is the cup number.
  *   cup_card_opened       { cup, state: open|in|chasing|closed } — lobby card tapped
  *   cup_rules_opened      { cup }           — How it works opened on the cup board
+ *   cup_checked_in        { cup, round, answer } — CHECK IN tapped; answer is the SQL's reply
+ *   cup_register_opened   { cup }           — a guest in the knockout opened the register step
+ *   cup_table_opened      { cup, round }    — GO TO MY TABLE tapped
  *
  * The same card asking a question. `poll_shown` is the denominator: an answer
  * rate is the only way to tell a poll people ignored from one nobody was

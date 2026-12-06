@@ -349,6 +349,22 @@ function toast(text: string) {
     setTimeout(() => { toasts.value = toasts.value.filter((t) => t.id !== id) }, 3300)
 }
 
+// ---- A Mercy Cup table: when it deals, ticking to the second.
+const cupNow = ref(Date.now())
+const cupTick = setInterval(() => { if (mp.cupTable) cupNow.value = Date.now() }, 1000)
+onUnmounted(() => clearInterval(cupTick))
+const cupWait = computed(() => {
+    const c = mp.cupTable
+    if (!c || c.done) return ''
+    if (c.game > 1) return `Game ${c.game} of ${c.games} deals in a few seconds`
+    const left = c.startsAt ? c.startsAt - cupNow.value : 0
+    if (left > 0) {
+        const total = Math.floor(left / 1000)
+        return `Table ${c.table} deals in ${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+    }
+    return `Table ${c.table} deals when all ${c.totals.length} are here, or in 3 minutes`
+})
+
 // ---- The start. Seconds to the deal, null while the room has no clock running.
 const secs = ref<number | null>(null)
 const slam = ref(0)
@@ -665,7 +681,9 @@ onUnmounted(() => {
         </template>
         <!-- One big button, only in a private room: the host's START, or
              INVITE FRIENDS for someone alone. -->
-        <button v-if="canStart" class="ptl-primary ptl-cta" type="button" :disabled="secs !== null" @click="start">
+        <!-- A Mercy Cup table deals itself: no START, no invites. -->
+        <p v-if="cupWait" class="ptl-primary ptl-status" role="status">{{ cupWait }}</p>
+        <button v-else-if="canStart" class="ptl-primary ptl-cta" type="button" :disabled="secs !== null" @click="start">
           START GAME ({{ here.length }})
         </button>
         <button v-else-if="alone" class="ptl-primary ptl-cta ptl-share-trigger" type="button" :aria-expanded="!!shareAt" @click="share">

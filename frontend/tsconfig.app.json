@@ -10,6 +10,7 @@
       "@engine/*": ["../shared/engine/*"],
       "@protocol": ["../shared/protocol.ts"],
       "@roomCode": ["../shared/roomCode.ts"],
+      "@cupScoring": ["../shared/cupScoring.ts"],
       "@quickChat": ["../shared/quickChat.ts"],
       "@lounge": ["../shared/lounge.ts"],
       "@handles": ["../shared/handles.ts"],

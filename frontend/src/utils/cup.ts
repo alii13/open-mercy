@@ -111,3 +111,90 @@ export function cupMedal(id: number): string | null {
 export function cupTime(iso: string): string {
     return new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
 }
+
+/** One row of my_cup_knockout(): the player's latest round this week. */
+export interface KnockoutRow {
+    cup_id: number
+    round: 1 | 2 | 3
+    role: 'qualifier' | 'reserve'
+    seed: number
+    status: 'invited' | 'removed' | 'seated' | 'no_show' | 'through' | 'out'
+    checked_in: boolean
+    checkin_opens_at: string
+    starts_at: string
+    round_seated: boolean
+    table_no: number | null
+    room_code: string | null
+    points: number | null
+    wins: number | null
+    place: number | null
+    registered: boolean
+}
+
+export interface KnockoutCard {
+    eyebrow: string
+    title: string
+    /** A big number with its label, when there is one: the check-in clock. */
+    hero: string | null
+    heroLabel: string
+    line: string
+    action: 'check-in' | 'register' | 'go-to-table' | null
+    actionLabel: string
+}
+
+const ROUND_NAME: Record<1 | 2 | 3, string> = { 1: 'ROUND 1', 2: 'SEMI-FINAL', 3: 'FINAL' }
+const NEXT_STAGE: Record<1 | 2 | 3, string> = { 1: 'the knockout', 2: 'the semi-final', 3: 'the final' }
+
+function ordinal(n: number): string {
+    const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
+    return `${n}${s}`
+}
+
+/** What the lobby's cup card says once the player has a place in the knockout. */
+export function knockoutCard(k: KnockoutRow, now: number): KnockoutCard {
+    const round = ROUND_NAME[k.round]
+    const reserve = k.role === 'reserve'
+    const base = { hero: null, heroLabel: '', action: null, actionLabel: '' } as const
+    const reserveNo = k.round === 1 ? k.seed - 50 : k.seed
+
+    if (k.status === 'seated') {
+        if (k.place !== null) {
+            return { ...base, eyebrow: `${round} · TABLE ${k.table_no}`, title: `${ordinal(k.place)} at your table with ${num(k.points ?? 0)} points`, line: 'Waiting for the other tables to finish.' }
+        }
+        return { ...base, eyebrow: `${round} · TABLE ${k.table_no}`, title: 'Your table is ready', line: 'Five players, three games. Total points decide it.', action: 'go-to-table', actionLabel: 'GO TO MY TABLE' }
+    }
+    if (k.status === 'out') {
+        return { ...base, eyebrow: round, title: k.round === 3 ? `You finished ${ordinal(k.place ?? 4)} in the final` : `Out, ${ordinal(k.place ?? 0)} at your table`, line: `${num(k.points ?? 0)} points in three games. Mercy Cup #${k.cup_id + 1} starts Monday.` }
+    }
+    if (k.status === 'no_show') {
+        return reserve && k.checked_in
+            ? { ...base, eyebrow: round, title: 'All the qualifiers showed up. Thanks for standing by.', line: `Mercy Cup #${k.cup_id + 1} starts Monday.` }
+            : { ...base, eyebrow: `${round} · CHECK-IN CLOSED`, title: 'You missed check-in', line: reserve ? 'The seats went to the reserves who checked in.' : 'Your seat went to a reserve.' }
+    }
+
+    // Invited: waiting for check-in, checking in, or checked in.
+    const opens = Date.parse(k.checkin_opens_at)
+    const starts = Date.parse(k.starts_at)
+    const title = reserve ? `You're reserve #${reserveNo} for ${NEXT_STAGE[k.round]}` : `You're in ${NEXT_STAGE[k.round]}`
+    if (k.round === 3) {
+        return { ...base, eyebrow: `${round} · ${cupTime(k.starts_at)}`, title, line: 'Your seat is held. No check-in for the final.' }
+    }
+    if (!k.registered) {
+        return { ...base, eyebrow: `${round} · ${cupTime(k.starts_at)}`, title, line: 'Cup tables are for registered players. Register before check-in closes to keep your seat.', action: 'register', actionLabel: 'REGISTER' }
+    }
+    if (k.checked_in) {
+        return { ...base, eyebrow: `${round} · ${cupTime(k.starts_at)}`, title: "You're checked in", line: reserve ? "If a qualifier doesn't show, the seat is yours." : `Your table is set at ${cupTime(k.starts_at)}.` }
+    }
+    if (now < opens) {
+        return { ...base, eyebrow: `${round} · ${cupTime(k.starts_at)}`, title, line: `Check-in opens ${cupTime(k.checkin_opens_at)}. Miss it and your seat goes to a reserve.` }
+    }
+    return {
+        eyebrow: `${round} · ${cupTime(k.starts_at)}`,
+        title,
+        hero: shortCountdown(starts - now),
+        heroLabel: 'left to check in',
+        line: reserve ? 'Empty seats go to reserves in order.' : 'Miss it and your seat goes to a reserve.',
+        action: 'check-in',
+        actionLabel: reserve ? 'CHECK IN AS RESERVE' : 'CHECK IN',
+    }
+}

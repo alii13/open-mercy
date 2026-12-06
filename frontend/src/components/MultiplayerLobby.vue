@@ -100,7 +100,7 @@
       </div>
 
       <!-- No active game — focused entry view with one primary CTA -->
-      <div v-if="!mpStore.currentGame" class="lobby-entry" :class="{ 'has-cup': !!cup }">
+      <div v-if="!mpStore.currentGame" class="lobby-entry" :class="{ 'has-cup': !!cup || !!knockout }">
         <h1 class="entry-heading">HOW DO YOU WANT TO PLAY?</h1>
 
         <!-- The weekly Mercy Cup. Renders nothing outside a cup week. -->
@@ -682,7 +682,7 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const mpStore = useMultiplayerStore()
 const retention = useRetentionStore()
-const { cup } = useCup()
+const { cup, knockout } = useCup()
 
 // Re-read on every mount: the lobby unmounts while the daily game plays, so
 // returning from it always shows the fresh done state.

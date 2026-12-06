@@ -75,6 +75,7 @@ export default defineConfig({
       '@engine': path.resolve(__dirname, '../shared/engine'),
       '@protocol': path.resolve(__dirname, '../shared/protocol.ts'),
       '@roomCode': path.resolve(__dirname, '../shared/roomCode.ts'),
+      '@cupScoring': path.resolve(__dirname, '../shared/cupScoring.ts'),
       '@quickChat': path.resolve(__dirname, '../shared/quickChat.ts'),
       '@lounge': path.resolve(__dirname, '../shared/lounge.ts'),
       '@handles': path.resolve(__dirname, '../shared/handles.ts'),

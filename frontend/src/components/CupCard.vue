@@ -1,6 +1,25 @@
 <template>
+  <!-- In the knockout: one state, one real action. -->
+  <section v-if="ko" class="cup-card cup-card--ko" :aria-label="`Mercy Cup #${koRow!.cup_id}`">
+    <span class="cup-head">
+      <img v-if="medal" :src="medal" alt="" class="cup-medal" width="48" height="48" />
+      <Trophy v-else :size="20" :stroke-width="2" class="cup-medal-icon" aria-hidden="true" />
+      <span class="cup-titles">
+        <span class="cup-eyebrow">{{ ko.eyebrow }}</span>
+        <span class="cup-title">{{ ko.title }}</span>
+      </span>
+    </span>
+    <span v-if="ko.hero" class="cup-hero">
+      <span class="cup-hero-value">{{ ko.hero }}</span>
+      <span class="cup-hero-label">{{ ko.heroLabel }}</span>
+    </span>
+    <p class="cup-line">{{ notice || ko.line }}</p>
+    <button v-if="ko.action" type="button" class="cup-action" :disabled="busy" @click="act">{{ ko.actionLabel }}</button>
+    <button type="button" class="cup-link cup-link--quiet" @click="openBoard">Standings <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
+  </section>
+
   <button
-    v-if="cup && card"
+    v-else-if="cup && card"
     type="button"
     class="cup-card"
     :aria-label="`Mercy Cup #${cup.id}. ${card.hero} ${card.heroLabel}. Open the cup standings`"
@@ -38,20 +57,61 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ChevronRight, Trophy } from 'lucide-vue-next'
-import { loadCup, useCup } from '../composables/useCup'
-import { cupCard, cupMedal, cupTime } from '../utils/cup'
+import { checkInCup, loadCup, useCup } from '../composables/useCup'
+import { cupCard, cupMedal, cupTime, knockoutCard } from '../utils/cup'
+import { openAccountModal } from '../composables/useAccountModal'
 import { useAuthStore } from '../stores/authStore'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
-const { cup } = useCup()
+const { cup, knockout } = useCup()
 const authStore = useAuthStore()
 
 const now = ref(Date.now())
 let ticker: number | undefined
 
 const card = computed(() => (cup.value ? cupCard(cup.value, now.value) : null))
-const medal = computed(() => (cup.value ? cupMedal(cup.value.id) : null))
+// A removed entry shows the race card, like anyone outside the knockout.
+const koRow = computed(() => (knockout.value && knockout.value.status !== 'removed' ? knockout.value : null))
+const ko = computed(() => (koRow.value ? knockoutCard(koRow.value, now.value) : null))
+const medal = computed(() => cupMedal(koRow.value?.cup_id ?? cup.value?.id ?? 0))
+const busy = ref(false)
+/** One line of feedback after a check-in that did not go through. */
+const notice = ref('')
+
+const NOTICES: Record<string, string> = {
+    not_open: 'Check-in is not open yet.',
+    closed: 'Check-in has closed.',
+    not_invited: 'This seat is no longer yours.',
+    error: "Couldn't check in. Check your connection and try again.",
+}
+
+async function act() {
+    const k = koRow.value
+    const action = ko.value?.action
+    if (!k || !action) return
+    if (action === 'go-to-table' && k.room_code) {
+        track('cup_table_opened', { cup: k.cup_id, round: k.round })
+        void navigate({ name: 'room', code: k.room_code })
+        return
+    }
+    if (action === 'register') {
+        track('cup_register_opened', { cup: k.cup_id })
+        openAccountModal('claim')
+        return
+    }
+    busy.value = true
+    notice.value = ''
+    const answer = await checkInCup(k.round, authStore.user?.id ?? '')
+    busy.value = false
+    track('cup_checked_in', { cup: k.cup_id, round: k.round, answer })
+    if (answer === 'register_first') openAccountModal('claim')
+    else if (answer !== 'checked_in') notice.value = NOTICES[answer] ?? NOTICES.error!
+}
+
+function openBoard() {
+    void navigate({ name: 'leaderboard', tab: 'cup' })
+}
 const fill = computed(() => {
     const p = card.value?.progress
     return p ? `${Math.min(100, Math.round((p.mine / p.target) * 100))}%` : '0%'
@@ -76,6 +136,59 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
 </script>
 
 <style scoped>
+.cup-card--ko {
+  cursor: default;
+}
+
+.cup-eyebrow {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--color-cup);
+}
+
+.cup-line {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.cup-action {
+  min-height: 48px;
+  padding: 0 var(--spacing-4);
+  border: none;
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--color-cup), var(--color-cup-dim));
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  letter-spacing: 0.06em;
+  color: var(--bg-concrete);
+  cursor: pointer;
+}
+
+.cup-action:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.cup-action:focus-visible,
+.cup-link--quiet:focus-visible {
+  outline: 2px solid var(--color-cup);
+  outline-offset: 2px;
+}
+
+.cup-link--quiet {
+  align-self: flex-end;
+  min-height: 44px;
+  margin: calc(-1 * var(--spacing-3)) 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  cursor: pointer;
+}
+
 .cup-card {
   display: flex;
   flex-direction: column;
