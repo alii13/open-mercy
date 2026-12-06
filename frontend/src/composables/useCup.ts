@@ -8,7 +8,7 @@
 
 import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
-import { cupChampion, type CupBoardRow, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable } from '../utils/cup'
+import { cupChampion, type CupBoardRow, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable, type UpcomingCup } from '../utils/cup'
 
 const GAME_SERVER = (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || 'https://uno-game-server.shekhaliul44.workers.dev'
 
@@ -25,6 +25,12 @@ const following = ref(false)
 /** Last week's champion, named on the race card until the bar starts to rise. */
 const champion = ref<string | null>(null)
 let championFor = 0
+/** The cup announcement is open; App.vue renders it over the lobby. */
+const announceOpen = ref(false)
+/** The cup to announce, from before it opens until its race closes. */
+const upcoming = ref<UpcomingCup | null>(null)
+/** True once that read has answered, so the release card knows whether to wait. */
+const upcomingProbed = ref(false)
 /** True once the first read has answered, so a deep link knows whether the tab exists. */
 const probed = ref(false)
 let loadedFor: string | null | undefined
@@ -146,6 +152,26 @@ export async function checkInCup(round: number, userId: string): Promise<string>
     }
 }
 
+/** Once per visit: the next cup, for the announcement. A project without upcoming_cup announces nothing. */
+export async function loadUpcomingCup(): Promise<void> {
+    if (upcomingProbed.value) return
+    try {
+        const { data, error } = await supabase.rpc('upcoming_cup')
+        upcoming.value = error ? null : (((data ?? []) as UpcomingCup[])[0] ?? null)
+    } catch {
+        // Offline: no announcement this visit.
+    } finally {
+        upcomingProbed.value = true
+    }
+}
+
+/** Opens the cup announcement, as What's New does. False when no cup is coming up. */
+export function openCupAnnouncement(): boolean {
+    if (!upcoming.value) return false
+    announceOpen.value = true
+    return true
+}
+
 export function useCup() {
-    return { cup, board, probed, knockout, knockoutBoard, live, following, champion }
+    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, upcoming, upcomingProbed }
 }

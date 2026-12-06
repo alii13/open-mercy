@@ -68,6 +68,7 @@ import { PUBLIC_TABLE_RULES } from '../utils/publicTable'
 import { useAuthStore } from '../stores/authStore'
 import { track } from '../utils/analytics'
 import type { ChangelogEntry } from '../data/changelog'
+import { openCupAnnouncement } from '../composables/useCup'
 
 const authStore = useAuthStore()
 // A changelog button can sit the reader at the public table, as TAKE A SEAT does.
@@ -121,7 +122,7 @@ function goEntry(entry: ChangelogEntry) {
     if (!entry.cta) return
     track('whatsnew_entry_clicked', { entry_id: entry.id })
     close()
-    followCta(entry.cta, go, undefined, authStore.profile?.share_code, takeSeat)
+    followCta(entry.cta, go, undefined, authStore.profile?.share_code, takeSeat, openCupAnnouncement)
 }
 
 function goChangelog() {

@@ -211,3 +211,14 @@ describe('followCta to the public table', () => {
         expect(nav).toHaveBeenCalledWith({ name: 'home' })
     })
 })
+
+describe('followCta to the cup announcement', () => {
+    it('opens the announcement over the lobby, or the cup board when no cup runs this week', () => {
+        const nav = vi.fn()
+        followCta({ label: 'SEE HOW IT WORKS', cupAnnouncement: true }, nav, vi.fn(), undefined, undefined, () => true)
+        expect(nav).toHaveBeenCalledWith({ name: 'home' })
+        nav.mockClear()
+        followCta({ label: 'SEE HOW IT WORKS', cupAnnouncement: true }, nav, vi.fn(), undefined, undefined, () => false)
+        expect(nav).toHaveBeenCalledWith({ name: 'leaderboard', tab: 'cup' })
+    })
+})
