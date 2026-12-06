@@ -32,6 +32,8 @@ export type ChangelogCta =
     | { label: string; scrollTo: string }
     /** Sits the reader at the public table, the same as its TAKE A SEAT. */
     | { label: string; takeSeat: true }
+    /** Opens the Mercy Cup announcement again; with no cup this week, the cup board. */
+    | { label: string; cupAnnouncement: true }
 
 export interface ChangelogEntry {
     /** ISO date, sortable. */
@@ -69,6 +71,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+    {
+        id: '2026-12-14',
+        level: 'quiet',
+        tag: 'NEW',
+        title: 'Play the Mercy Cup, free every week',
+        body: 'Every game you finish from Monday to Friday earns cup points. The top 50 play a live knockout on the weekend for medals and 2x points.',
+        cta: { label: 'SEE HOW IT WORKS', cupAnnouncement: true },
+    },
     {
         id: '2026-12-06',
         level: 'quiet',

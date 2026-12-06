@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestMedal, cupCard, cupChampion, knockoutCard, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
+import { bestMedal, cupAnnounceDue, cupCard, cupChampion, cupWeekLabel, knockoutCard, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -102,5 +102,19 @@ describe('cup champion and best medal', () => {
         expect(bestMedal([t(1, 2), t(3, 2), t(2, 3)])).toMatchObject({ cup_id: 3, place: 2 })
         expect(bestMedal([t(1, 1, false), t(2, 3, true)])).toMatchObject({ cup_id: 2, place: 3 })
         expect(bestMedal([t(1, 1, false)])).toBeNull()
+    })
+})
+
+describe('cup launch announcement', () => {
+    it('shows on two different days, then never again', () => {
+        expect(cupAnnounceDue(null, '2026-12-14')).toBe(true)
+        expect(cupAnnounceDue({ count: 1, day: '2026-12-14' }, '2026-12-14')).toBe(false)
+        expect(cupAnnounceDue({ count: 1, day: '2026-12-14' }, '2026-12-15')).toBe(true)
+        expect(cupAnnounceDue({ count: 2, day: '2026-12-15' }, '2026-12-17')).toBe(false)
+    })
+
+    it('names the cup week from Monday to Sunday, with the year', () => {
+        expect(cupWeekLabel('2026-12-14T00:00:00Z')).toBe('14 TO 20 DEC 2026')
+        expect(cupWeekLabel('2026-12-28T00:00:00Z')).toBe('28 DEC TO 3 JAN 2027')
     })
 })

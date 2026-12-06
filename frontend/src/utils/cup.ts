@@ -122,6 +122,28 @@ export function bestMedal<T extends { cup_id: number; place: number; show?: bool
         .reduce<T | null>((best, m) => (!best || m.place < best.place || (m.place === best.place && m.cup_id > best.cup_id) ? m : best), null)
 }
 
+/** How many times this device has shown the cup announcement, and the last day it did. */
+export interface CupAnnounceSeen {
+    count: number
+    day: string
+}
+
+/** The cup announcement shows twice, on two different days, then never again. */
+export function cupAnnounceDue(seen: CupAnnounceSeen | null, today: string): boolean {
+    return !seen || (seen.count < 2 && seen.day !== today)
+}
+
+const UTC_MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' })
+
+/** "14 TO 20 DEC 2026": the cup's week, Monday to the final on Sunday, in UTC like the cup itself. */
+export function cupWeekLabel(startsAt: string): string {
+    const start = new Date(startsAt)
+    const end = new Date(start.getTime() + 6 * 86_400_000)
+    const month = (d: Date) => UTC_MONTH.format(d).toUpperCase()
+    const from = start.getUTCMonth() === end.getUTCMonth() ? `${start.getUTCDate()}` : `${start.getUTCDate()} ${month(start)}`
+    return `${from} TO ${end.getUTCDate()} ${month(end)} ${end.getUTCFullYear()}`
+}
+
 /** The final's winner, or null until the final has a result. */
 export function cupChampion(board: KnockoutBoard): string | null {
     return board.tables.find(t => t.round === 3)?.players.find(p => p.place === 1)?.username ?? null

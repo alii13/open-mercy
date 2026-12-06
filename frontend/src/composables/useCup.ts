@@ -25,6 +25,8 @@ const following = ref(false)
 /** Last week's champion, named on the race card until the bar starts to rise. */
 const champion = ref<string | null>(null)
 let championFor = 0
+/** The cup announcement is open; App.vue renders it over the lobby. */
+const announceOpen = ref(false)
 /** True once the first read has answered, so a deep link knows whether the tab exists. */
 const probed = ref(false)
 let loadedFor: string | null | undefined
@@ -146,6 +148,13 @@ export async function checkInCup(round: number, userId: string): Promise<string>
     }
 }
 
+/** Opens the cup announcement, as What's New does. False when no cup runs this week. */
+export function openCupAnnouncement(): boolean {
+    if (!cup.value) return false
+    announceOpen.value = true
+    return true
+}
+
 export function useCup() {
-    return { cup, board, probed, knockout, knockoutBoard, live, following, champion }
+    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen }
 }

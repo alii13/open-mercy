@@ -111,7 +111,8 @@ export function pendingLoud(
 /**
  * Follow an entry's button: an app route in place, an outside link in a new
  * tab. `takeSeat` sits the reader at the public table; where nobody can sit
- * down (signed out) the button only goes home.
+ * down (signed out) the button only goes home. `openCup` opens the cup
+ * announcement and says whether there was a cup to announce.
  */
 export function followCta(
     cta: ChangelogCta,
@@ -119,9 +120,11 @@ export function followCta(
     open: (url: string, target: string, features: string) => unknown = (u, t, f) => window.open(u, t, f),
     ownCode?: string | null,
     takeSeat?: () => void,
+    openCup?: () => boolean,
 ): void {
     if ('href' in cta) open(cta.href, '_blank', 'noopener,noreferrer')
     else if ('takeSeat' in cta) { nav({ name: 'home' }); takeSeat?.() }
+    else if ('cupAnnouncement' in cta) nav(openCup?.() ? { name: 'home' } : { name: 'leaderboard', tab: 'cup' })
     else if ('ownProfile' in cta) { if (ownCode) nav({ name: 'profile', code: ownCode }) }
     else if ('scrollTo' in cta) {
         const el = document.getElementById(cta.scrollTo)
