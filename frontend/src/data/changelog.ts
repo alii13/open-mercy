@@ -70,6 +70,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2026-12-06',
+        level: 'quiet',
+        tag: 'NEW',
+        title: 'Get cup invites and news in your inbox',
+        body: 'Tap the envelope at the top of the lobby. Cup invites, results and news from Open Mercy show up there.',
+    },
+    {
         id: '2026-12-01',
         level: 'loud',
         tag: 'NEW',
