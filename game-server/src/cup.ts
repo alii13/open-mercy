@@ -119,6 +119,23 @@ export interface CupSeries {
     results?: { user_id: string; points: number; wins: number }[]
     /** Everyone dealt into at least one game: only they take a place. */
     dealt?: string[]
+    /** Players dealt into game 1 and the turns played in it: voting closes once each has had a turn. */
+    firstDealt?: number
+    firstTurns?: number
+}
+
+/** Viewers vote until every player dealt into game 1 has had a turn. */
+export function votingOpen(series: CupSeries): boolean {
+    if (series.played > 0) return false
+    if (series.firstDealt === undefined) return true
+    return (series.firstTurns ?? 0) < series.firstDealt
+}
+
+/** Viewers backing each seated player. */
+export function tallyVotes(votes: Record<string, string>, roster: string[]): Record<string, number> {
+    const out: Record<string, number> = Object.fromEntries(roster.map(id => [id, 0]))
+    for (const pick of Object.values(votes)) if (pick in out) out[pick]!++
+    return out
 }
 
 export function newSeries(roster: string[]): CupSeries {

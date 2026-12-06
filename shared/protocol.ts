@@ -50,6 +50,8 @@ export type ClientMsg =
     // The 3D table: a move, flick or draw, relayed to the rest of the table
     // while the room is in its lobby. See shared/lounge.ts.
     | { t: 'lounge'; act: LoungeAct }
+    // A viewer at a Mercy Cup table backs one seated player to win it.
+    | { t: 'cup-vote'; pick: string }
 
 // --- Game events: animation-grade facts, personalized per viewer ---
 
@@ -143,5 +145,7 @@ export type ServerMsg =
     // which game of `games` is next, the running totals in seat order, and
     // whether the table is done. startsInMs: time to the first deal, a duration
     // so clock skew cannot bend it. watching: viewers at the table right now.
-    | { t: 'cup'; round: number; table: number; game: number; games: number; totals: { userId: string; points: number; wins: number }[]; done: boolean; startsInMs?: number; watching: number }
+    // votes: viewers backing each seated player; votingOpen until everyone has
+    // had a first turn in game 1.
+    | { t: 'cup'; round: number; table: number; game: number; games: number; totals: { userId: string; points: number; wins: number }[]; done: boolean; startsInMs?: number; watching: number; votes?: Record<string, number>; votingOpen?: boolean }
     | { t: 'error'; code: 'unauthorized' | 'bad-message' | 'room-not-found' | 'room-full' | 'not-host' | 'not-started' | 'already-started' | 'need-players' | 'not-in-lobby' | 'invalid-intent' | 'voice-unavailable'; intentId?: string }

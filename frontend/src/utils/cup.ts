@@ -201,3 +201,32 @@ export function knockoutCard(k: KnockoutRow, now: number): KnockoutCard {
         actionLabel: reserve ? 'CHECK IN AS RESERVE' : 'CHECK IN',
     }
 }
+
+/** cup_knockout_board(): the weekend's rounds and tables. */
+export interface KnockoutBoard {
+    rounds: { round: 1 | 2 | 3; starts_at: string; seated: boolean; finished: boolean }[]
+    tables: {
+        round: 1 | 2 | 3
+        table_no: number
+        room_code: string
+        finished: boolean
+        players: { user_id: string; username: string; share_code: string | null; country: string | null; seed: number; points: number | null; wins: number | null; place: number | null }[]
+    }[]
+}
+
+/** A cup table right now, from the game server's /cup/live. */
+export interface LiveTable {
+    done: boolean
+    game: number
+    playing: boolean
+    totals: { userId: string; points: number; wins: number }[]
+    watching: number
+    votes: Record<string, number>
+    votingOpen: boolean
+}
+
+/** The round being played or about to be: the latest one seated, else round 1. */
+export function liveRound(board: KnockoutBoard): 1 | 2 | 3 {
+    const seated = board.rounds.filter(r => r.seated)
+    return (seated.length ? seated[seated.length - 1]!.round : 1)
+}

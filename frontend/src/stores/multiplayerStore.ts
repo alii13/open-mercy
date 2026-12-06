@@ -313,6 +313,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                 hostUserId.value = msg.hostUserId
                 isPublicRoom.value = msg.isPublic === true
                 isViewer.value = msg.viewer === true
+                try { cupVote.value = localStorage.getItem(`cupVote:${msg.roomCode}`) } catch { cupVote.value = null }
                 realtimeStatus.value = 'SUBSCRIBED'
                 reconnectAttempts = 0
                 break
@@ -656,6 +657,16 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
             const ok = await connect(roomCodeRef.value)
             if (ok === false && !closedByUs && roomCodeRef.value) scheduleReconnect()
         }, delay)
+    }
+
+    /** A viewer backs a seated player at a cup table; remembered here so the sheet can show the pick. */
+    const cupVote = ref<string | null>(null)
+    function voteCup(pick: string) {
+        if (!isViewer.value || !cupTable.value?.votingOpen) return
+        cupVote.value = pick
+        try { localStorage.setItem(`cupVote:${roomCodeRef.value}`, pick) } catch { /* private mode */ }
+        sendMsg({ t: 'cup-vote', pick })
+        track('cup_vote_cast', { round: cupTable.value.round })
     }
 
     function sendMsg(msg: ClientMsg) {
@@ -1098,6 +1109,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         isPublicRoom,
         cupTable,
         isViewer,
+        cupVote,
+        voteCup,
         loungeSpots,
         sendLounge,
         onLounge,

@@ -8,12 +8,18 @@
 
 import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
-import type { CupBoardRow, CupRow, KnockoutRow } from '../utils/cup'
+import type { CupBoardRow, CupRow, KnockoutBoard, KnockoutRow, LiveTable } from '../utils/cup'
+
+const GAME_SERVER = (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || 'https://uno-game-server.shekhaliul44.workers.dev'
 
 const cup = ref<CupRow | null>(null)
 const board = ref<CupBoardRow[]>([])
 /** The signed-in player's place in this week's knockout, or null. */
 const knockout = ref<KnockoutRow | null>(null)
+/** The weekend's rounds and tables, once the race has closed. */
+const knockoutBoard = ref<KnockoutBoard | null>(null)
+/** Running totals, viewers and votes per cup table, by room code. */
+const live = ref<Record<string, LiveTable | null>>({})
 /** True once the first read has answered, so a deep link knows whether the tab exists. */
 const probed = ref(false)
 let loadedFor: string | null | undefined
@@ -34,6 +40,8 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
         const k = userId && !raceOpen ? await supabase.rpc('my_cup_knockout') : { data: [], error: null }
         if (loadedFor !== userId) return
         knockout.value = k.error ? null : (((k.data ?? []) as KnockoutRow[])[0] ?? null)
+        // After the close the board is the weekend: one more read, only then.
+        if (cup.value && Date.now() >= Date.parse(cup.value.closes_at)) await loadKnockoutBoard()
     } catch {
         // Offline: keep whatever the last good read showed.
     } finally {
@@ -51,6 +59,44 @@ export async function loadCupBoard(): Promise<void> {
     }
 }
 
+export async function loadKnockoutBoard(): Promise<void> {
+    if (!cup.value) return
+    try {
+        const { data, error } = await supabase.rpc('cup_knockout_board', { p_cup: cup.value.id })
+        if (!error) knockoutBoard.value = data as KnockoutBoard
+    } catch {
+        // Keep the last board.
+    }
+}
+
+/**
+ * Polls the live state of these cup tables every 15 s while the page is
+ * visible. Returns the stop function. The game server caches each table for
+ * 10 s, so a crowd watching costs one look per table, not one per viewer.
+ */
+export function pollCupLive(codes: () => string[]): () => void {
+    let stopped = false
+    let timer: number | undefined
+    async function tick() {
+        if (stopped) return
+        const list = codes()
+        if (list.length && document.visibilityState === 'visible') {
+            try {
+                const res = await fetch(`${GAME_SERVER}/cup/live?codes=${list.join(',')}`)
+                if (res.ok && (res.headers.get('content-type') ?? '').includes('json')) live.value = { ...live.value, ...(await res.json()) }
+            } catch {
+                // The next tick tries again.
+            }
+        }
+        if (!stopped) timer = window.setTimeout(tick, 15_000)
+    }
+    void tick()
+    return () => {
+        stopped = true
+        if (timer) clearTimeout(timer)
+    }
+}
+
 /** Check in for a round. The answer is the SQL's: checked_in, register_first, not_open, closed, not_invited. */
 export async function checkInCup(round: number, userId: string): Promise<string> {
     try {
@@ -64,5 +110,5 @@ export async function checkInCup(round: number, userId: string): Promise<string>
 }
 
 export function useCup() {
-    return { cup, board, probed, knockout }
+    return { cup, board, probed, knockout, knockoutBoard, live }
 }

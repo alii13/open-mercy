@@ -66,9 +66,14 @@
           <span class="lb-cup-bar-label">{{ cupBarLabel }}</span>
         </span>
       </section>
+      <button v-if="tab === 'cup' && hasKnockout" type="button" class="lb-cup-toggle" @click="cupView = cupView === 'knockout' ? 'race' : 'knockout'">
+        {{ cupView === 'knockout' ? 'See the final race standings' : 'Back to the knockout' }}
+      </button>
+
+      <CupKnockout v-if="tab === 'cup' && hasKnockout && cupView === 'knockout'" :board="knockoutBoard!" />
 
       <AllTimeBoard
-        v-if="tab === 'alltime'"
+        v-else-if="tab === 'alltime'"
         :rows="lb.alltime.value"
         :context="lb.alltimeContext.value"
         :champion="lb.champion.value"
@@ -204,6 +209,7 @@ import { track } from '../utils/analytics'
 import Avatar from './Avatar.vue'
 import BadgedName from './BadgedName.vue'
 import CupSheet from './CupSheet.vue'
+import CupKnockout from './CupKnockout.vue'
 import { loadCup, loadCupBoard, useCup } from '../composables/useCup'
 import { CUP_SPOTS, cupMedal, cupTime, shortCountdown, type CupBoardRow } from '../utils/cup'
 
@@ -225,7 +231,10 @@ const listEl = ref<HTMLElement | null>(null)
 const motion = useMotion()
 
 // The all-time board renders itself, so `rows` only ever feeds the podium.
-const { cup, board: cupBoard, probed: cupProbed } = useCup()
+const { cup, board: cupBoard, probed: cupProbed, knockoutBoard } = useCup()
+/** After the close the cup tab shows the knockout, with the race one tap away. */
+const hasKnockout = computed(() => !!knockoutBoard.value?.rounds.length)
+const cupView = ref<'knockout' | 'race'>('knockout')
 const cupLoading = ref(false)
 const cupRulesOpen = ref(false)
 const rows = computed<Row[]>(() =>
@@ -894,6 +903,21 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
 
 .lb-row.below {
   opacity: 0.55;
+}
+
+.lb-cup-toggle {
+  align-self: flex-end;
+  min-height: 44px;
+  margin: calc(-1 * var(--spacing-3)) 0 var(--spacing-1);
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  color: var(--color-cup);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .lb-list--cup .lb-score {

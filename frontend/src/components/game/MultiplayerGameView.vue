@@ -148,7 +148,19 @@
     <BadgeUpBanner />
 
     <!-- Quick chat: preset phrases relayed by the room, bubbles over seats -->
-    <QuickChat />
+    <!-- Viewers at a cup table can't talk to the players, so no quick chat. -->
+    <QuickChat v-if="!mpStore.isViewer" />
+
+    <!-- Watching a cup table: back a player while voting is open. -->
+    <CupVoteSheet
+      v-if="mpStore.isViewer && cup && cup.votes && gameStatus !== 'finished'"
+      :table="cup.table"
+      :votes="cup.votes"
+      :names="presenceNames"
+      :open="!!cup.votingOpen"
+      :pick="mpStore.cupVote"
+      @vote="mpStore.voteCup"
+    />
 
     <!-- Color Picker Modal (for regular Wild cards) -->
     <ColorPickerModal 
@@ -323,6 +335,7 @@ import StatusPanel from './StatusPanel.vue'
 import PlayerConsoleBar from './PlayerConsoleBar.vue'
 import GameOverModal from './GameOverModal.vue'
 import CupResult from './CupResult.vue'
+import CupVoteSheet from './CupVoteSheet.vue'
 import { rankTable } from '@cupScoring'
 import { navigate } from '../../utils/routes'
 import ConfirmDialog from '../ConfirmDialog.vue'

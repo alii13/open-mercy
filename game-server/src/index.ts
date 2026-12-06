@@ -21,7 +21,7 @@ import { deleteSubscription, pushConfigured, saveSubscription, sendNudges, type 
 import { appleRevokeConfigured, revokeAppleTokens, type AppleEnv } from './appleRevoke'
 import { quickChatPhrase } from '../../shared/quickChat'
 import type { StackingMode } from '../../shared/engine'
-import { CUP_BETWEEN_GAMES_MS, CUP_GAMES, CUP_RULES, CUP_SEAT_WAIT_MS, addGame, newSeries, seriesResults, type CupSeries } from './cup'
+import { CUP_BETWEEN_GAMES_MS, CUP_GAMES, CUP_RULES, CUP_SEAT_WAIT_MS, addGame, newSeries, seriesResults, tallyVotes, votingOpen, type CupSeries } from './cup'
 import { directorTick, type CupTableInfo, type TableStatus } from './cupDirector'
 
 interface Env extends AuthEnv, VoiceEnv, PushEnv, AppleEnv {
@@ -261,6 +261,14 @@ export default {
             return withCors(new Response(await res.text(), { status: res.status }), req)
         }
 
+        // The live knockout page: each cup table's running totals, viewers and
+        // votes, for up to 10 room codes, cached briefly by the director.
+        if (url.pathname === '/cup/live') {
+            const codes = (url.searchParams.get('codes') ?? '').split(',').map(normalizeRoomCode).filter(isRoomCode).slice(0, 10)
+            const res = await cupDirectorStub(env).fetch(`https://do/cup-live?codes=${codes.join(',')}`)
+            return withCors(Response.json(await res.json()), req)
+        }
+
         // Join a room over WebSocket: /room/CODE/ws
         // Deliberately loose: match any code shape here and judge it below. The
         // pattern used to be [A-Za-z2-9]+, so a code containing 0 or 1 missed the
@@ -370,6 +378,8 @@ export class GameRoomDO {
     private lastCupTick = 0
     private cupPass: Promise<void> | null = null
     private cupAgain = false
+    // Cup tables' live state for /cup/live, by room code; only '!cup' uses this.
+    private cupLive = new Map<string, { at: number; status: unknown }>()
 
     constructor(private ctx: DurableObjectState, private env: Env) {}
 
@@ -740,6 +750,7 @@ export class GameRoomDO {
         this.seq++
         await this.processCatchWindows(events)
         if (this.game) updateStats(this.game, events)
+        if (actor) await this.countCupTurn()
         // Before the snapshots, so they carry the new turn's time.
         await this.armTurnClock(actor)
         const { turnAt } = await this.getTimers()
@@ -797,8 +808,21 @@ export class GameRoomDO {
             done: series.done,
             ...(series.played === 0 && this.roomStatus() === 'lobby' ? { startsInMs: Math.max(0, cup.startsAt - Date.now()) } : {}),
             watching: new Set(sockets.filter(x => x.viewer).map(x => x.userId)).size,
+            votes: tallyVotes((await this.ctx.storage.get<Record<string, string>>('cupVotes')) ?? {}, cup.roster),
+            votingOpen: votingOpen(series),
         }
         for (const { ws } of sockets) this.send(ws, msg)
+    }
+
+    /** A turn move in game 1 of a cup table: voting closes once everyone has had one. */
+    private async countCupTurn(): Promise<void> {
+        const room = await this.ctx.storage.get<RoomRecord>('room')
+        if (!room?.cup) return
+        const series = await this.cupSeries(room.cup)
+        if (!votingOpen(series) || series.firstDealt === undefined) return
+        const next = { ...series, firstTurns: (series.firstTurns ?? 0) + 1 }
+        await this.ctx.storage.put('cupSeries', next)
+        if (!votingOpen(next)) await this.broadcastCup(room)
     }
 
     /** A seated player arrived: the table may be complete and due. */
@@ -835,6 +859,7 @@ export class GameRoomDO {
         const seated = (await this.rosterList()).filter(r => present.includes(r.userId))
         const { game, events } = startGame(seated, CUP_RULES)
         this.game = game
+        if (series.played === 0) await this.ctx.storage.put('cupSeries', { ...series, firstDealt: seated.length, firstTurns: 0 })
         const t = await this.getTimers()
         if (t.startAt !== undefined) {
             delete t.startAt
@@ -920,11 +945,8 @@ export class GameRoomDO {
                     if (!res.ok) throw new Error(`cup table ${info.round}/${info.table} did not open: ${res.status}`)
                     return code
                 },
-                tableStatus: async (code) => {
-                    const stub = await locateRoom(this.env, code)
-                    if (!stub) return null
-                    return (await stub.fetch('https://do/cup-status')).json<TableStatus | null>()
-                },
+                // The director opens every cup table on candidate 0, so no lottery probe is needed.
+                tableStatus: async (code) => (await candidateStub(this.env, code, 0).fetch('https://do/cup-status')).json<TableStatus | null>(),
                 now: () => Date.now(),
             })
             await this.ctx.storage.setAlarm(wake ?? Date.now() + 30 * 60_000)
@@ -984,12 +1006,44 @@ export class GameRoomDO {
                 await this.runCupDirector()
                 return new Response('ok')
             }
-            // --- On a cup table: what the director reads when it looks in ---
+            case '/cup-live': {
+                const codes = (url.searchParams.get('codes') ?? '').split(',').filter(isRoomCode).slice(0, 10)
+                const now = Date.now()
+                const out: Record<string, unknown> = {}
+                await Promise.all(codes.map(async (code) => {
+                    const hit = this.cupLive.get(code)
+                    if (hit && now - hit.at < 10_000) {
+                        out[code] = hit.status
+                        return
+                    }
+                    try {
+                        const status = await (await candidateStub(this.env, code, 0).fetch('https://do/cup-status')).json()
+                        this.cupLive.set(code, { at: now, status })
+                        out[code] = status
+                    } catch {
+                        out[code] = hit?.status ?? null
+                    }
+                }))
+                return Response.json(out)
+            }
+
+            // --- On a cup table: what the director and the live page read ---
             case '/cup-status': {
                 const room = await this.ctx.storage.get<RoomRecord>('room')
                 if (!room?.cup) return Response.json(null)
+                await this.loadGame()
                 const series = await this.cupSeries(room.cup)
-                const status: TableStatus = { done: series.done, results: series.results ?? [] }
+                const votes = (await this.ctx.storage.get<Record<string, string>>('cupVotes')) ?? {}
+                const status: TableStatus & Record<string, unknown> = {
+                    done: series.done,
+                    results: series.results ?? [],
+                    game: Math.min(series.played + 1, CUP_GAMES),
+                    playing: this.roomStatus() === 'playing',
+                    totals: room.cup.roster.map(id => ({ userId: id, ...(series.totals[id] ?? { points: 0, wins: 0 }) })),
+                    watching: new Set(this.roomSockets().filter(x => x.viewer).map(x => x.userId)).size,
+                    votes: tallyVotes(votes, room.cup.roster),
+                    votingOpen: votingOpen(series),
+                }
                 return Response.json(status)
             }
 
@@ -1139,13 +1193,25 @@ export class GameRoomDO {
             return
         }
 
-        // Viewers watch. Nothing they send changes the table.
-        if (tag.viewer && msg.t !== 'ping') return
+        // Viewers watch and vote. Nothing else they send changes the table.
+        if (tag.viewer && msg.t !== 'ping' && msg.t !== 'cup-vote') return
 
         switch (msg.t) {
             case 'ping':
                 this.send(ws, { t: 'pong', now: msg.now })
                 return
+
+            case 'cup-vote': {
+                // One vote per viewer per table, for a seated player, while voting is open.
+                const room = await this.ctx.storage.get<RoomRecord>('room')
+                if (!room?.cup || !tag.viewer || !room.cup.roster.includes(msg.pick)) return
+                if (!votingOpen(await this.cupSeries(room.cup))) return
+                const votes = (await this.ctx.storage.get<Record<string, string>>('cupVotes')) ?? {}
+                votes[tag.userId] = msg.pick
+                await this.ctx.storage.put('cupVotes', votes)
+                await this.broadcastCup(room)
+                return
+            }
 
             case 'leave': {
                 // Leaving the lobby removes the seat; leaving a running game

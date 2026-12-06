@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cupGamePoints, rankTable } from '../../shared/cupScoring'
-import { addGame, cupSchedule, dueSteps, newSeries, seatTables, seriesResults } from './cup'
+import { addGame, cupSchedule, dueSteps, newSeries, seatTables, seriesResults, tallyVotes, votingOpen } from './cup'
 
 describe('cup table scoring', () => {
     it('scores a game like the race, without the daily bonus', () => {
@@ -98,5 +98,18 @@ describe('a cup table series', () => {
         expect(seriesResults(newSeries(['a', 'b', 'c']), ['a', 'b', 'c'], ['c']).map(r => r.user_id)).toEqual(['c'])
         const s = addGame(newSeries(['a', 'b', 'c']), { a: line(false), b: line(true) })
         expect(seriesResults(s, ['a', 'b', 'c']).map(r => r.user_id)).toEqual(['b', 'a'])
+    })
+})
+
+describe('cup table votes', () => {
+    it('stays open until everyone dealt into game 1 has had a turn', () => {
+        expect(votingOpen(newSeries(['a', 'b', 'c']))).toBe(true)
+        expect(votingOpen({ ...newSeries(['a', 'b', 'c']), firstDealt: 3, firstTurns: 2 })).toBe(true)
+        expect(votingOpen({ ...newSeries(['a', 'b', 'c']), firstDealt: 3, firstTurns: 3 })).toBe(false)
+        expect(votingOpen({ ...newSeries(['a', 'b']), played: 1 })).toBe(false)
+    })
+
+    it('counts one vote per viewer for seated players only', () => {
+        expect(tallyVotes({ v1: 'a', v2: 'a', v3: 'b', v4: 'stranger' }, ['a', 'b', 'c'])).toEqual({ a: 2, b: 1, c: 0 })
     })
 })

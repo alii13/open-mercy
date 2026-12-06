@@ -18,6 +18,20 @@
     <button type="button" class="cup-link cup-link--quiet" @click="openBoard">Standings <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
   </section>
 
+  <!-- The weekend, for everyone outside the knockout: watch it. -->
+  <section v-else-if="liveBoard" class="cup-card cup-card--ko" :aria-label="`Mercy Cup #${cup!.id}, live`">
+    <span class="cup-head">
+      <img v-if="medal" :src="medal" alt="" class="cup-medal" width="48" height="48" />
+      <Trophy v-else :size="20" :stroke-width="2" class="cup-medal-icon" aria-hidden="true" />
+      <span class="cup-titles">
+        <span class="cup-eyebrow cup-eyebrow--live"><span class="cup-live-dot" aria-hidden="true"></span>LIVE · {{ ROUND_NAMES[liveBoard.round] }}</span>
+        <span class="cup-title">The knockout is on: {{ liveBoard.players }} players, {{ liveBoard.tables }} tables</span>
+      </span>
+    </span>
+    <span v-if="liveWatching > 0" class="cup-watching"><span class="cup-watching-dot" aria-hidden="true"></span>{{ liveWatching.toLocaleString('en-US') }} watching</span>
+    <button type="button" class="cup-action" @click="openBoard">WATCH AND VOTE</button>
+  </section>
+
   <button
     v-else-if="cup && card"
     type="button"
@@ -57,14 +71,30 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronRight, Trophy } from 'lucide-vue-next'
-import { checkInCup, loadCup, useCup } from '../composables/useCup'
+import { checkInCup, loadCup, pollCupLive, useCup } from '../composables/useCup'
 import { cupCard, cupMedal, cupTime, knockoutCard } from '../utils/cup'
 import { openAccountModal } from '../composables/useAccountModal'
 import { useAuthStore } from '../stores/authStore'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
-const { cup, knockout } = useCup()
+const { cup, knockout, knockoutBoard, live } = useCup()
+
+const ROUND_NAMES = { 1: 'ROUND 1', 2: 'SEMI-FINAL', 3: 'FINAL' } as const
+/** A round being played this weekend, for players outside the knockout. */
+const liveBoard = computed(() => {
+    const b = knockoutBoard.value
+    const r = b?.rounds.find(x => x.seated && !x.finished)
+    if (!b || !r) return null
+    const tables = b.tables.filter(t => t.round === r.round)
+    return { round: r.round, tables: tables.length, players: tables.reduce((n, t) => n + t.players.length, 0), codes: tables.map(t => t.room_code) }
+})
+const liveWatching = computed(() => (liveBoard.value?.codes ?? []).reduce((n, code) => n + (live.value[code]?.watching ?? 0), 0))
+let stopLive: (() => void) | null = null
+watch(() => liveBoard.value?.codes.join(','), (codes) => {
+    stopLive?.()
+    stopLive = codes ? pollCupLive(() => liveBoard.value?.codes.slice(0, 10) ?? []) : null
+}, { immediate: true })
 const authStore = useAuthStore()
 
 const now = ref(Date.now())
@@ -145,7 +175,10 @@ onMounted(() => {
     // The bar countdown is shown to the second.
     ticker = window.setInterval(() => { now.value = Date.now() }, 1000)
 })
-onUnmounted(() => { if (ticker) clearInterval(ticker) })
+onUnmounted(() => {
+    if (ticker) clearInterval(ticker)
+    stopLive?.()
+})
 </script>
 
 <style scoped>
@@ -158,6 +191,41 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
   font-weight: 600;
   letter-spacing: 0.12em;
   color: var(--color-cup);
+}
+
+.cup-eyebrow--live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
+.cup-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-alert);
+}
+
+.cup-watching {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  padding: 2px var(--spacing-2);
+  border: 1px solid color-mix(in srgb, var(--color-neon-green) 35%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-neon-green) 10%, transparent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-neon-green);
+  font-variant-numeric: tabular-nums;
+}
+
+.cup-watching-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-neon-green);
 }
 
 .cup-line {

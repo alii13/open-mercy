@@ -93,6 +93,8 @@
  *   cup_checked_in        { cup, round, answer } — CHECK IN tapped; answer is the SQL's reply
  *   cup_register_opened   { cup }           — a guest in the knockout opened the register step
  *   cup_table_opened      { cup, round }    — GO TO MY TABLE tapped
+ *   cup_table_watched     { cup, round }    — a cup table opened from the knockout board
+ *   cup_vote_cast         { round }         — a viewer backed a player at a cup table
  *
  * The same card asking a question. `poll_shown` is the denominator: an answer
  * rate is the only way to tell a poll people ignored from one nobody was
