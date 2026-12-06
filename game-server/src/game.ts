@@ -3,6 +3,7 @@ import type { Card, EngineEvent, EngineState, StackingMode } from '../../shared/
 import { chooseCard, chooseDiscardAllTop, chooseSwapTarget, chooseWildColor, wantsSwap, type BotProfile } from '../../shared/engine/bot'
 import { MAX_TURN_TIMEOUTS, type GameEvent, type IntentAction, type PersonalView, type SnapshotPlayer } from './protocol'
 import { isWildColor } from './validate'
+import type { CupGameLine } from '../../shared/cupScoring'
 
 export interface PlayerGameStats {
     cardsPlayedTotal: number
@@ -593,6 +594,22 @@ async function postResults(rows: Record<string, unknown>[], env: ResultsEnv): Pr
         console.log('game_results insert failed', String(err))
         return 'retry'
     }
+}
+
+/** Each dealt player's line for Mercy Cup table scoring (shared/cupScoring.ts). */
+export function cupLinesFor(game: GameRecord): Record<string, CupGameLine> {
+    const s = game.engine
+    return Object.fromEntries(s.players.map(p => {
+        const st = statsFor(game, p.id)
+        return [p.id, {
+            won: s.winnerId === p.id,
+            eliminated: p.isEliminated,
+            cardsPlayed: st.cardsPlayedTotal,
+            drawCardsPlayed: st.drawCardsPlayed,
+            biggestStack: st.biggestStackSurvived,
+            mercyCalls: st.unoCalls,
+        }]
+    }))
 }
 
 /** Draw-10 penalty for a caught UNO miss. Window validation is the room's job. */

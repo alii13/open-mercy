@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import cupSql from '../../../../supabase/mercy-cup.sql?raw'
+import knockoutSql from '../../../../supabase/mercy-cup-knockout.sql?raw'
 
 const withoutComments = (sql: string) => sql.replace(/--.*$/gm, '')
 const body = withoutComments(cupSql)
@@ -23,5 +24,21 @@ describe('the Mercy Cup SQL', () => {
         expect(body).toMatch(/revoke execute on function public\.add_game_to_cup_points\(\) from public, anon, authenticated;/)
         expect(body).toMatch(/revoke execute on function public\.rebuild_cup_points\(int\) from public, anon, authenticated;/)
         expect(body).toMatch(/revoke execute on function public\.cup_bar\(int\) from public, anon, authenticated;/)
+    })
+})
+
+describe('the Mercy Cup knockout SQL', () => {
+    const ko = withoutComments(knockoutSql)
+
+    it('refuses guests at check-in in the database, not only in the app', () => {
+        const checkIn = ko.match(/create or replace function public\.cup_check_in[\s\S]*?\$\$;/)?.[0] ?? ''
+        expect(checkIn).toMatch(/is_anonymous[\s\S]*return 'register_first'/)
+    })
+
+    it('lets only the game server run the weekend', () => {
+        for (const fn of ['cup_close\\(int\\)', 'cup_send_invites\\(int\\)', 'cup_save_tables\\(int, smallint, jsonb\\)', 'cup_save_table_result\\(int, smallint, int, jsonb\\)']) {
+            expect(ko).toMatch(new RegExp(`revoke execute on function public\\.${fn} from public, anon, authenticated;`))
+            expect(ko).not.toMatch(new RegExp(`grant execute on function public\\.${fn} to (anon|authenticated)`))
+        }
     })
 })

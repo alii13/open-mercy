@@ -121,7 +121,9 @@ export interface PersonalView {
 export type ServerMsg =
     // isPublic: a quick-match room, which the client shows as the 3D table.
     // Older servers omit isPublic, and the client treats the room as private.
-    | { t: 'hello'; roomCode: string; userId: string; hostUserId: string | null; isPublic?: boolean }
+    // viewer: a Mercy Cup table opened by someone not seated at it. They see
+    // the table and are never dealt in.
+    | { t: 'hello'; roomCode: string; userId: string; hostUserId: string | null; isPublic?: boolean; viewer?: boolean }
     // autoStartInMs: time to the deal (a public table's clock, or the 3-2-1
     // after a private room's START), sent as a duration so client clock skew
     // cannot bend it; absent = no countdown.
@@ -137,4 +139,9 @@ export type ServerMsg =
     // The outcome of one invite, back to whoever asked. Every value is a
     // normal answer, including the refusals.
     | { t: 'invite-result'; userId: string; result: string }
+    // A Mercy Cup table (game-server/src/cup.ts), on join and after each game:
+    // which game of `games` is next, the running totals in seat order, and
+    // whether the table is done. startsInMs: time to the first deal, a duration
+    // so clock skew cannot bend it. watching: viewers at the table right now.
+    | { t: 'cup'; round: number; table: number; game: number; games: number; totals: { userId: string; points: number; wins: number }[]; done: boolean; startsInMs?: number; watching: number }
     | { t: 'error'; code: 'unauthorized' | 'bad-message' | 'room-not-found' | 'room-full' | 'not-host' | 'not-started' | 'already-started' | 'need-players' | 'not-in-lobby' | 'invalid-intent' | 'voice-unavailable'; intentId?: string }
