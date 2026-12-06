@@ -8,6 +8,10 @@
 -- Qualifier emails are about a seat the player won; follower emails go only
 -- to players who tapped Follow. Every email carries a one-click unsubscribe
 -- that turns cup emails off for that player (profiles.cup_emails).
+--
+-- This file replaces cup_director_state from mercy-cup-knockout.sql so the
+-- director sees which emails are due. Re-running mercy-cup-knockout.sql
+-- drops that again (no emails go out): re-run this file after it.
 
 begin;
 
@@ -94,7 +98,7 @@ as $$
     select u.id, u.email::text, coalesce(p.username, 'there'), x.role, x.seed
     from (
         select ce.user_id, ce.role, ce.seed from cup_entries ce
-        where p_kind = 'invite' and ce.cup_id = p_cup and ce.round = 1
+        where p_kind = 'invite' and ce.cup_id = p_cup and ce.round = 1 and ce.status <> 'removed'
         union all
         select ce.user_id, ce.role, ce.seed from cup_entries ce
         where p_kind = 'checkin' and ce.cup_id = p_cup and ce.round = p_round and ce.status = 'invited'

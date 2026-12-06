@@ -265,21 +265,26 @@ export default {
             return withCors(new Response(await res.text(), { status: res.status }), req)
         }
 
-        // The one-click "Stop cup emails" link (cupEmail.ts). GET from the email,
-        // POST from a mail app's unsubscribe button. Either way, one player's
-        // cup emails go off, and only with a valid signature.
+        // The "Stop cup emails" link (cupEmail.ts). Opening it (GET) only asks;
+        // mail scanners open links, so a GET must change nothing. The button
+        // on that page, and a mail app's one-click unsubscribe, POST, which
+        // turns one player's cup emails off, only with a valid signature.
         if (url.pathname === '/cup/unsubscribe') {
             const userId = url.searchParams.get('u') ?? ''
             const token = url.searchParams.get('t') ?? ''
             const ok = !!env.CUP_EMAIL_SECRET && /^[0-9a-f-]{36}$/i.test(userId) && await verifyUser(userId, token, env.CUP_EMAIL_SECRET)
-            if (ok) await serviceRpc(env, 'cup_unsubscribe', { p_user: userId }).catch(() => undefined)
-            const body = ok
-                ? 'You won\u2019t get Mercy Cup emails anymore. You can still follow the cup in the game.'
-                : 'This link didn\u2019t work. Open the game and try again from your next cup email.'
-            return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Mercy</title><body style="margin:0;padding:48px 24px;background:#0a0a0b;color:#e6e6e6;font-family:Helvetica,Arial,sans-serif;text-align:center"><p style="font-size:18px">${body}</p><p><a href="https://open-mercy.com/" style="color:#e2b04f">Back to Open Mercy</a></p></body>`, {
-                status: ok ? 200 : 400,
+            const page = (body: string, status: number) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Mercy</title><body style="margin:0;padding:48px 24px;background:#0a0a0b;color:#e6e6e6;font-family:Helvetica,Arial,sans-serif;text-align:center">${body}<p><a href="https://open-mercy.com/" style="color:#e2b04f">Back to Open Mercy</a></p></body>`, {
+                status,
                 headers: { 'content-type': 'text/html; charset=utf-8' },
             })
+            if (!ok) return page('<p style="font-size:18px">This link didn\u2019t work. Open the game and try again from your next cup email.</p>', 400)
+            if (req.method !== 'POST') {
+                return page('<p style="font-size:18px">Stop Mercy Cup emails?</p><form method="post"><button type="submit" style="min-height:48px;padding:0 24px;border:none;border-radius:12px;background:#e2b04f;color:#1a1408;font-size:16px;font-weight:700;cursor:pointer">Stop cup emails</button></form>', 200)
+            }
+            const done = await serviceRpc(env, 'cup_unsubscribe', { p_user: userId }).then(() => true, () => false)
+            return done
+                ? page('<p style="font-size:18px">You won\u2019t get Mercy Cup emails anymore. You can still follow the cup in the game.</p>', 200)
+                : page('<p style="font-size:18px">That didn\u2019t go through. Try the button again in a minute.</p>', 502)
         }
 
         // The live knockout page: each cup table's running totals, viewers and

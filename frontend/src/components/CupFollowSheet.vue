@@ -31,7 +31,7 @@ import { cupMedal } from '../utils/cup'
 import { track } from '../utils/analytics'
 
 const props = defineProps<{ cupId: number; startsAt: string; guest: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; register: [] }>()
 
 useInertApp()
 
@@ -44,7 +44,8 @@ const notice = ref('')
 async function follow() {
     if (props.guest) {
         track('cup_follow_register_opened', { cup: props.cupId })
-        emit('close')
+        // Not "seen": once registered, they get the sheet again on their next visit and can follow.
+        emit('register')
         openAccountModal('claim')
         return
     }

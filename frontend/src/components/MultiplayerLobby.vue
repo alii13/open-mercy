@@ -112,6 +112,7 @@
           :starts-at="cupFollow.startsAt"
           :guest="authStore.isAnonymous"
           @close="closeCupFollow"
+          @register="cupFollowClosed = true"
         />
 
         <!-- The daily loop: the deal is the reason to play today, the board is

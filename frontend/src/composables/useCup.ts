@@ -44,11 +44,12 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
         knockout.value = k.error ? null : (((k.data ?? []) as KnockoutRow[])[0] ?? null)
         // After the close the board is the weekend: one more read, only then.
         if (cup.value && Date.now() >= Date.parse(cup.value.closes_at)) {
-            await loadKnockoutBoard()
+            // Following first: the board arriving first would open the follow sheet for a follower.
             if (userId) {
                 const f = await supabase.rpc('cup_is_following')
                 following.value = !f.error && f.data === true
             }
+            await loadKnockoutBoard()
         }
     } catch {
         // Offline: keep whatever the last good read showed.
