@@ -1,7 +1,7 @@
 <template>
   <div class="lobby-container">
     <!-- Top bar — slim, brand left, identity + auth controls right. No scan-line. -->
-    <header v-if="!(atTable && loungeLoaded)" class="lobby-top-bar" :class="{ 'menu-open': accountOpen }">
+    <header v-if="!(atTable && loungeLoaded)" class="lobby-top-bar" :class="{ 'menu-open': accountOpen || inboxOpen }">
       <a class="brand-mark" href="#" @click.prevent>
         <span class="brand-mark-uno">OPEN</span>
         <span class="brand-mark-nomercy">MERCY</span>
@@ -9,7 +9,7 @@
 
       <div class="top-bar-cta">
         <AnnouncementChip />
-        <Inbox />
+        <Inbox @open-change="inboxOpen = $event" />
         <WhatsNew ref="whatsNewRef" class="bar-whatsnew" />
         <!-- One account surface for guests and signed-in users alike: the name
              is the control, and everything about "you" hangs off it. Stats used
@@ -1027,6 +1027,7 @@ const accountRef = ref<HTMLElement | null>(null)
 function closeAccount() { accountOpen.value = false }
 
 const whatsNewRef = ref<InstanceType<typeof WhatsNew> | null>(null)
+const inboxOpen = ref(false)
 const { unread: whatsNewUnread } = useWhatsNew()
 // The burger is the only route to friends on a phone, so a waiting request lights it too.
 const burgerLabel = computed(() => {

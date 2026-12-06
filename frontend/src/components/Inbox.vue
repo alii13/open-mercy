@@ -1,6 +1,7 @@
 <template>
   <div v-if="available" class="ib" ref="rootEl">
     <button
+      ref="triggerEl"
       class="ib-trigger"
       type="button"
       :aria-label="unread ? `Inbox, ${unread} unread` : 'Inbox'"
@@ -16,10 +17,10 @@
     <Teleport to="body" :disabled="!sheetMode">
       <div v-if="open" class="ib-scrim" @click="close"></div>
 
-      <div v-if="open" ref="panelEl" class="ib-panel" role="dialog" aria-label="Inbox">
+      <div v-if="open" ref="panelEl" class="ib-panel" role="dialog" aria-label="Inbox" :aria-modal="sheetMode ? 'true' : undefined">
         <span class="ib-grabber" aria-hidden="true"></span>
         <header class="ib-head">
-          <button v-if="selected" class="ib-back" type="button" aria-label="Back to inbox" @click="selected = null">
+          <button v-if="selected" ref="backEl" class="ib-back" type="button" aria-label="Back to inbox" @click="backToList">
             <ChevronLeft :size="20" :stroke-width="2" aria-hidden="true" />
             <span>INBOX</span>
           </button>
@@ -27,7 +28,7 @@
             INBOX
             <span v-if="unread" class="ib-new">{{ unread }} NEW</span>
           </h2>
-          <button class="ib-close" type="button" aria-label="Close inbox" @click="close">
+          <button ref="closeEl" class="ib-close" type="button" aria-label="Close inbox" @click="close">
             <X :size="20" :stroke-width="2" aria-hidden="true" />
           </button>
         </header>
@@ -76,7 +77,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { ChevronLeft, Mail, Megaphone, Trophy, X } from 'lucide-vue-next'
 import { loadInbox, markInboxRead, useInbox } from '../composables/useInbox'
 import { useAuthStore } from '../stores/authStore'
@@ -93,10 +94,15 @@ const { messages, available, unread } = useInbox()
 // Must match the max-width in the media query below, as in WhatsNew.
 const SHEET_BREAKPOINT = '(max-width: 640px)'
 
+const emit = defineEmits<{ openChange: [open: boolean] }>()
+
 const open = ref(false)
 const selected = ref<InboxMessage | null>(null)
 const rootEl = ref<HTMLElement | null>(null)
 const panelEl = ref<HTMLElement | null>(null)
+const triggerEl = ref<HTMLButtonElement | null>(null)
+const closeEl = ref<HTMLButtonElement | null>(null)
+const backEl = ref<HTMLButtonElement | null>(null)
 const sheetMode = ref(
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         ? window.matchMedia(SHEET_BREAKPOINT).matches
@@ -114,17 +120,26 @@ function toggle() {
     track('inbox_opened', { unread: unread.value })
     open.value = true
     refresh()
+    void nextTick(() => closeEl.value?.focus())
 }
 
 function close() {
+    if (!open.value) return
     open.value = false
     selected.value = null
+    triggerEl.value?.focus()
 }
 
 function openMessage(m: InboxMessage) {
     track('inbox_message_opened', { message_id: m.id })
     selected.value = m
     void markInboxRead(m.id)
+    void nextTick(() => backEl.value?.focus())
+}
+
+function backToList() {
+    selected.value = null
+    void nextTick(() => closeEl.value?.focus())
 }
 
 function follow(m: InboxMessage) {
@@ -154,6 +169,8 @@ function onSheetChange(e: MediaQueryListEvent) {
 }
 
 watch(() => authStore.user?.id, refresh)
+// The lobby lifts its top bar above the release card while the inbox is open.
+watch(open, v => emit('openChange', v))
 
 onMounted(() => {
     refresh()
@@ -173,8 +190,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* Static, so the desktop panel anchors to the top bar's right edge: anchored
+   to the envelope, it ran off the left of a 768px screen for guests. */
 .ib {
-  position: relative;
+  position: static;
   display: inline-flex;
 }
 
@@ -230,9 +249,9 @@ onUnmounted(() => {
 .ib-panel {
   position: absolute;
   top: calc(100% + var(--spacing-2));
-  right: 0;
-  z-index: 50;
+  right: var(--spacing-4);
   width: 420px;
+  max-width: calc(100vw - var(--spacing-8));
   max-height: 70vh;
   display: flex;
   flex-direction: column;
@@ -306,7 +325,7 @@ onUnmounted(() => {
   padding: 0 var(--spacing-2) var(--spacing-2);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--spacing-1);
 }
 
 .ib-row {
@@ -378,7 +397,7 @@ onUnmounted(() => {
   flex: none;
   font-family: var(--font-body);
   font-size: var(--text-xs);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
@@ -401,7 +420,7 @@ onUnmounted(() => {
   width: 8px;
   height: 8px;
   margin-top: var(--spacing-2);
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
 }
 
 .ib-row.unread .ib-dot { background: var(--color-alert); }
@@ -447,13 +466,13 @@ onUnmounted(() => {
   margin-top: var(--spacing-2);
   min-height: 48px;
   padding: 0 var(--spacing-4);
-  background: rgba(255, 204, 0, 0.08);
-  border: 2px solid var(--color-hazard);
+  background: var(--surface-metal);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--radius-md);
   font-family: var(--font-display);
   font-size: var(--text-lg);
   letter-spacing: 0.06em;
-  color: var(--color-hazard);
+  color: var(--text-primary);
   cursor: pointer;
   transition: scale var(--duration-snap) var(--ease-snap);
 }
@@ -507,17 +526,19 @@ onUnmounted(() => {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 49;
+    z-index: calc(var(--z-modal) - 1);
     background: rgba(0, 0, 0, 0.6);
   }
 
   .ib-panel {
     position: fixed;
+    z-index: var(--z-modal);
     top: auto;
     right: 0;
     bottom: 0;
     left: 0;
     width: auto;
+    max-width: none;
     max-height: 85vh;
     /* Matches PhotoSheet's phone sheet. */
     border-radius: 20px 20px 0 0;

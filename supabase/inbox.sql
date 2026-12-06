@@ -93,8 +93,9 @@ $$;
 revoke execute on function public.my_inbox() from public, anon;
 grant execute on function public.my_inbox() to authenticated;
 
--- Marks messages read for the signed-in player. Ids of messages that do not
--- exist are skipped; at most 30 per call, the length of the list.
+-- Marks messages read for the signed-in player. Only messages that player can
+-- see count, so the "opened" numbers stay honest; at most 30 per call, the
+-- length of the list.
 create or replace function public.mark_inbox_read(p_ids uuid[])
 returns void
 language sql
@@ -106,6 +107,9 @@ as $$
     from inbox_messages m
     where auth.uid() is not null
       and m.id = any (p_ids[1:30])
+      and (m.to_everyone or exists (
+          select 1 from inbox_recipients x where x.message_id = m.id and x.user_id = auth.uid()
+      ))
     on conflict do nothing;
 $$;
 

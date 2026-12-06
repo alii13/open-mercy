@@ -13,6 +13,8 @@ import { toMessage, unreadCount, type InboxMessage, type InboxRow } from '../uti
 const messages = ref<InboxMessage[]>([])
 const available = ref(false)
 let loadedFor: string | null = null
+/** Opened this session: a load already in flight must not bring their dots back. */
+const readHere = new Set<string>()
 let lastRead = 0
 const RECHECK_MS = 60_000
 
@@ -21,6 +23,7 @@ export async function loadInbox(userId: string): Promise<void> {
     if (loadedFor !== userId) {
         messages.value = []
         available.value = false
+        readHere.clear()
     }
     loadedFor = userId
     lastRead = Date.now()
@@ -28,7 +31,7 @@ export async function loadInbox(userId: string): Promise<void> {
         const { data, error } = await supabase.rpc('my_inbox')
         if (loadedFor !== userId) return
         if (error) return
-        messages.value = ((data ?? []) as InboxRow[]).map(toMessage)
+        messages.value = ((data ?? []) as InboxRow[]).map(toMessage).map(m => (readHere.has(m.id) ? { ...m, read: true } : m))
         available.value = true
     } catch {
         // Offline or the SQL has not run: keep whatever the last good read showed.
@@ -39,6 +42,7 @@ export async function markInboxRead(id: string): Promise<void> {
     const m = messages.value.find(x => x.id === id)
     if (!m || m.read) return
     m.read = true
+    readHere.add(id)
     try {
         await supabase.rpc('mark_inbox_read', { p_ids: [id] })
     } catch {
