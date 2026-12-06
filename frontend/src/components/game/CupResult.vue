@@ -42,6 +42,8 @@ const ranked = computed(() => rankTable(props.totals, props.totals.map(t => t.us
 const myIndex = computed(() => ranked.value.findIndex(r => r.userId === props.myUserId))
 const mine = computed(() => ranked.value[myIndex.value])
 const through = computed(() => !props.viewer && myIndex.value >= 0 && myIndex.value < advance.value)
+/** Round 1's third places become semi-final reserves (cup_finish_round). */
+const firstReserve = computed(() => !props.viewer && props.round === 1 && myIndex.value === 2)
 
 function ordinal(n: number): string {
   const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
@@ -55,6 +57,7 @@ const eyebrow = computed(() => `${ROUND[props.round]} · TABLE ${props.table}`)
 const stamp = computed(() => {
   if (props.viewer || myIndex.value < 0) return 'DONE'
   if (props.round === 3) return ordinal(myIndex.value + 1).toUpperCase()
+  if (firstReserve.value) return 'RESERVE'
   return through.value ? 'THROUGH' : 'OUT'
 })
 const line = computed(() => {
@@ -64,7 +67,9 @@ const line = computed(() => {
   }
   const where = `${ordinal(myIndex.value + 1)} at table ${props.table} with ${mine.value.points.toLocaleString('en-US')} points.`
   if (props.round === 3) return `${where} That's the final.`
-  return through.value ? `${where} ${left.value} players left. Check in for the next round on the cup card.` : where
+  if (firstReserve.value) return `${where} You're a reserve for the semi-finals: check in on the cup card tomorrow and take any seat a winner leaves empty.`
+  if (!through.value) return where
+  return props.round === 2 ? `${where} Your seat in the final is held.` : `${where} ${left.value} players left. Check in for the semi-finals on the cup card tomorrow.`
 })
 </script>
 

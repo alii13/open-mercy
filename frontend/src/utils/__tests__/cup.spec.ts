@@ -69,6 +69,11 @@ describe('the knockout card', () => {
         expect(card).toMatchObject({ action: 'go-to-table', eyebrow: 'ROUND 1 · TABLE 3' })
     })
 
+    it('tells a player who was never dealt in that they took no place', () => {
+        const card = knockoutCard(entry({ status: 'out', checked_in: true, round_seated: true, table_no: 3 }), at(SAT_START))
+        expect(card.title).toBe("You weren't dealt in at your table")
+    })
+
     it('tells a reserve who checked in that every seat was filled', () => {
         const card = knockoutCard(entry({ role: 'reserve', seed: 51, status: 'no_show', checked_in: true, round_seated: true }), at(SAT_START))
         expect(card.title).toBe('All the qualifiers showed up. Thanks for standing by.')

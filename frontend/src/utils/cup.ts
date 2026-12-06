@@ -161,7 +161,10 @@ export function knockoutCard(k: KnockoutRow, now: number): KnockoutCard {
         if (k.place !== null) {
             return { ...base, eyebrow: `${round} · TABLE ${k.table_no}`, title: `${ordinal(k.place)} at your table with ${num(k.points ?? 0)} points`, line: 'Waiting for the other tables to finish.' }
         }
-        return { ...base, eyebrow: `${round} · TABLE ${k.table_no}`, title: 'Your table is ready', line: 'Five players, three games. Total points decide it.', action: 'go-to-table', actionLabel: 'GO TO MY TABLE' }
+        return { ...base, eyebrow: `${round} · TABLE ${k.table_no}`, title: 'Your table is ready', line: 'Three games. Total points decide it.', action: 'go-to-table', actionLabel: 'GO TO MY TABLE' }
+    }
+    if (k.status === 'out' && k.place === null) {
+        return { ...base, eyebrow: round, title: "You weren't dealt in at your table", line: `Only players at the table when it deals take a place. Mercy Cup #${k.cup_id + 1} starts Monday.` }
     }
     if (k.status === 'out') {
         return { ...base, eyebrow: round, title: k.round === 3 ? `You finished ${ordinal(k.place ?? 4)} in the final` : `Out, ${ordinal(k.place ?? 0)} at your table`, line: `${num(k.points ?? 0)} points in three games. Mercy Cup #${k.cup_id + 1} starts Monday.` }

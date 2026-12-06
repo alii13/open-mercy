@@ -49,7 +49,7 @@
           <span class="hud-audio-label">AUDIO</span>
           <span class="hud-audio-dot"></span>
         </button>
-        <VoiceMicCluster :can-moderate="mpStore.isHost" />
+        <VoiceMicCluster v-if="!mpStore.isViewer" :can-moderate="mpStore.isHost" />
         <SettingsButton />
       </template>
     </SurveillanceBar>
@@ -234,7 +234,7 @@
     </div>
 
     <CupResult
-      v-if="cup?.done && gameStatus === 'finished' && !showKO"
+      v-if="cup?.done && gameStatus !== 'playing' && !showKO"
       :round="cup.round"
       :table="cup.table"
       :totals="cup.totals"
@@ -246,7 +246,7 @@
     />
 
     <GameOverModal
-      v-if="gameStatus === 'finished' && !opponentLeft && !showKO && !cup?.done"
+      v-if="gameStatus === 'finished' && !opponentLeft && !showKO && !cup?.done && !mpStore.isViewer"
       :is-winner="isMpWinner"
       :winner-name="winnerName"
       :opponent-name="opponentDisplayName"
@@ -269,12 +269,14 @@
          against losing their seat in the host's next rematch. -->
     <ConfirmDialog
       :open="showLeaveConfirm"
-      :title="amEliminated ? 'Stop watching?' : 'Leave the game?'"
-      :message="amEliminated
+      :title="amEliminated || mpStore.isViewer ? 'Stop watching?' : 'Leave the game?'"
+      :message="mpStore.isViewer
+        ? 'You\'ll return to the lobby. You can watch again from the cup board.'
+        : amEliminated
         ? 'You\'ll return to the lobby. Stick around instead and the host\'s rematch deals you back in.'
         : 'You\'ll forfeit this round and return to the lobby. You can rejoin from the same device while the game is live.'"
       confirm-label="LEAVE"
-      :cancel-label="amEliminated ? 'KEEP WATCHING' : 'STAY'"
+      :cancel-label="amEliminated || mpStore.isViewer ? 'KEEP WATCHING' : 'STAY'"
       @confirm="confirmLeave"
       @cancel="showLeaveConfirm = false"
     />
@@ -393,7 +395,7 @@ const pendingCard = ref<Card | null>(null)
 // An opponent caught on 1 card without calling UNO — we can penalize them.
 const caughtTarget = computed(() => {
   const id = mpStore.catchableUserId
-  if (!id || id === authStore.user?.id) return null
+  if (!id || id === authStore.user?.id || mpStore.isViewer) return null
   const p = mpStore.gamePlayers.find(pl => pl.user_id === id)
   if (!p || ((p.hand as Card[])?.length || 0) !== 1) return null
   return p
@@ -945,6 +947,8 @@ watch(gameStatus, (now, prev) => {
     music.start()
   } else if (now === 'finished' && prev !== 'finished') {
     music.duck()
+    // A cup viewer watched this game; it is not theirs to record.
+    if (mpStore.isViewer) return
     // Persist lifetime stats once per game-end.
     const gameId = mpStore.currentGame?.id
     if (gameId && recordedGameIds.has(gameId)) return

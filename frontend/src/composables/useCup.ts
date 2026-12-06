@@ -25,12 +25,14 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
     loadedFor = userId
     lastRead = Date.now()
     try {
-        const [c, k] = await Promise.all([
-            supabase.rpc('current_cup'),
-            userId ? supabase.rpc('my_cup_knockout') : Promise.resolve({ data: [], error: null }),
-        ])
+        const c = await supabase.rpc('current_cup')
         if (loadedFor !== userId) return
         cup.value = c.error ? null : (((c.data ?? []) as CupRow[])[0] ?? null)
+        // Knockout rows exist only once a race has closed, or for a rehearsal
+        // when no race runs: skip the read while the race is open.
+        const raceOpen = !!cup.value && Date.now() < Date.parse(cup.value.closes_at)
+        const k = userId && !raceOpen ? await supabase.rpc('my_cup_knockout') : { data: [], error: null }
+        if (loadedFor !== userId) return
         knockout.value = k.error ? null : (((k.data ?? []) as KnockoutRow[])[0] ?? null)
     } catch {
         // Offline: keep whatever the last good read showed.

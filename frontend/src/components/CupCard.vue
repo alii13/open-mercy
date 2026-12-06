@@ -55,7 +55,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronRight, Trophy } from 'lucide-vue-next'
 import { checkInCup, loadCup, useCup } from '../composables/useCup'
 import { cupCard, cupMedal, cupTime, knockoutCard } from '../utils/cup'
@@ -126,6 +126,19 @@ function open() {
     track('cup_card_opened', { cup: c.id, state })
     void navigate({ name: 'leaderboard', tab: 'cup' })
 }
+
+// Seating, table results and the next round happen on the server. While
+// one is due for this player, re-read every 15 s so GO TO MY TABLE (or the
+// next round) shows without a reload. Only knockout players ever poll.
+let lastPoll = 0
+watch(now, (t) => {
+    const k = koRow.value
+    if (!k || t - lastPoll < 15_000 || document.visibilityState !== 'visible') return
+    const due = (k.status === 'invited' && t >= Date.parse(k.starts_at)) || (k.status === 'seated' && k.place !== null)
+    if (!due) return
+    lastPoll = t
+    void loadCup(authStore.user?.id ?? null, true)
+})
 
 onMounted(() => {
     void loadCup(authStore.user?.id ?? null)
