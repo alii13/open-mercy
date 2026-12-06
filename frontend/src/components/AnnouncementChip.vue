@@ -4,12 +4,18 @@
     <span class="ann-chip-time">{{ started ? '' : 'IN ' }}{{ countdownText(msLeft) }}</span>
     <span class="ann-chip-sr">{{ started ? `left on ${label} points` : `until ${label} points start` }}</span>
   </span>
+  <span v-else-if="boostLeft > 0" class="ann-chip" title="Your Mercy Cup prize: 2x points until the clock runs out">
+    <span class="ann-chip-x">2X</span>
+    <span class="ann-chip-time">{{ countdownText(boostLeft) }}</span>
+    <span class="ann-chip-sr">left on your Mercy Cup 2x points</span>
+  </span>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useAnnouncement } from '../composables/useAnnouncement'
 import { countdownText, pointsBoost } from '../utils/announcement'
+import { boostEndsAt } from '../composables/useCupPrizes'
 
 // Shown to players who joined a points announcement: a countdown to the start
 // if they joined early, then to the end.
@@ -24,6 +30,8 @@ const waiting = computed(() => {
 })
 const shown = computed(() => started.value || waiting.value)
 const label = computed(() => `${current.value?.pointsMultiplier ?? 1}X`)
+// A Mercy Cup prize boost: the same chip, when no announcement holds it.
+const boostLeft = computed(() => boostEndsAt.value - now.value)
 const msLeft = computed(() => (started.value ? current.value?.endsAt ?? 0 : current.value?.startsAt ?? 0) - now.value)
 
 onMounted(() => { tick = setInterval(() => { now.value = Date.now() }, 1000) })

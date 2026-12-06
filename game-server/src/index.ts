@@ -2,7 +2,7 @@
 
 import { verifySupabaseToken, type AuthEnv } from './auth'
 import type { ClientMsg, GameEvent, PresencePlayer, ServerMsg } from './protocol'
-import { applyIntent, applyUnoCatch, clearTimeouts, forceEliminate, persistResults, personalView, playHouseTurn, retryResults, startGame, timeOutTurn, updateStats, viewEventFor, type GameRecord, type ResultBatch } from './game'
+import { applyIntent, applyUnoCatch, clearTimeouts, cupLinesFor, forceEliminate, persistResults, personalView, playHouseTurn, retryResults, startGame, timeOutTurn, updateStats, viewEventFor, type GameRecord, type ResultBatch } from './game'
 import { dueTimeout, nextTurnClock } from './turnClock'
 import { dirCodes, dirRegister, liveTables, normalizeDir } from './directory'
 import { cleanName, cleanSkin, isStackingMode } from './validate'
@@ -21,8 +21,14 @@ import { deleteSubscription, pushConfigured, saveSubscription, sendNudges, type 
 import { appleRevokeConfigured, revokeAppleTokens, type AppleEnv } from './appleRevoke'
 import { quickChatPhrase } from '../../shared/quickChat'
 import type { StackingMode } from '../../shared/engine'
+import { CUP_BETWEEN_GAMES_MS, CUP_GAMES, CUP_RULES, CUP_SEAT_WAIT_MS, addGame, newSeries, seriesResults, tallyVotes, votingOpen, type CupSeries } from './cup'
+import { directorTick, type CupTableInfo, type TableStatus } from './cupDirector'
+import { cupEmailConfigured, sendCupEmails, verifyUser, type CupEmailEnv, type CupEmailRow } from './cupEmail'
 
-interface Env extends AuthEnv, VoiceEnv, PushEnv, AppleEnv {
+// Where this Worker answers, for links in cup emails (the unsubscribe page).
+const WORKER_URL = 'https://uno-game-server.shekhaliul44.workers.dev'
+
+interface Env extends AuthEnv, VoiceEnv, PushEnv, AppleEnv, CupEmailEnv {
     ROOM: DurableObjectNamespace
     /** Optional wrangler secret; enables server-side game_results persistence. */
     SUPABASE_SERVICE_KEY?: string
@@ -75,6 +81,30 @@ function candidateStub(env: Env, code: string, i: number, hint?: string): Durabl
 // class under a reserved name that can't collide with share codes.
 function directoryStub(env: Env): DurableObjectStub {
     return env.ROOM.get(env.ROOM.idFromName('!directory'))
+}
+
+// The Mercy Cup director (cupDirector.ts), the same way: one instance under a
+// reserved name, running the weekend on its own alarm.
+function cupDirectorStub(env: Env): DurableObjectStub {
+    return env.ROOM.get(env.ROOM.idFromName('!cup'))
+}
+
+/** A service-role call to a Supabase function; throws on any refusal. */
+async function serviceRpc<T>(env: Env, fn: string, args: Record<string, unknown> = {}): Promise<T> {
+    if (!env.SUPABASE_SERVICE_KEY) throw new Error('no service key')
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+        method: 'POST',
+        headers: {
+            apikey: env.SUPABASE_SERVICE_KEY,
+            Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
+            'content-type': 'application/json',
+        },
+        body: JSON.stringify(args),
+        signal: AbortSignal.timeout(8_000),
+    })
+    if (!res.ok) throw new Error(`${fn} ${res.status} ${(await res.text()).slice(0, 200)}`)
+    const text = await res.text()
+    return (text ? JSON.parse(text) : null) as T
 }
 
 /** Find which lottery candidate holds the active room, if any. */
@@ -179,7 +209,7 @@ export default {
 
         if (url.pathname === '/health') {
             console.log('health check, secret bound:', !!env.SUPABASE_SERVICE_KEY)
-            return withCors(Response.json({ ok: true, resultsPersistence: !!env.SUPABASE_SERVICE_KEY, voice: voiceConfigured(env), push: pushConfigured(env) }), req)
+            return withCors(Response.json({ ok: true, resultsPersistence: !!env.SUPABASE_SERVICE_KEY, voice: voiceConfigured(env), push: pushConfigured(env), cupEmail: cupEmailConfigured(env) }), req)
         }
 
         // Daily reminders. The public key is what a browser subscribes with;
@@ -228,6 +258,43 @@ export default {
             return withCors(Response.json(await res.json()), req)
         }
 
+        // Wakes the cup director. Safe to call any time: it only runs the steps
+        // whose time has come, and ignores calls closer than 10 s apart.
+        if (url.pathname === '/cup/tick') {
+            const res = await cupDirectorStub(env).fetch('https://do/cup-tick', { method: 'POST' })
+            return withCors(new Response(await res.text(), { status: res.status }), req)
+        }
+
+        // The "Stop cup emails" link (cupEmail.ts). Opening it (GET) only asks;
+        // mail scanners open links, so a GET must change nothing. The button
+        // on that page, and a mail app's one-click unsubscribe, POST, which
+        // turns one player's cup emails off, only with a valid signature.
+        if (url.pathname === '/cup/unsubscribe') {
+            const userId = url.searchParams.get('u') ?? ''
+            const token = url.searchParams.get('t') ?? ''
+            const ok = !!env.CUP_EMAIL_SECRET && /^[0-9a-f-]{36}$/i.test(userId) && await verifyUser(userId, token, env.CUP_EMAIL_SECRET)
+            const page = (body: string, status: number) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Mercy</title><body style="margin:0;padding:48px 24px;background:#0a0a0b;color:#e6e6e6;font-family:Helvetica,Arial,sans-serif;text-align:center">${body}<p><a href="https://open-mercy.com/" style="color:#e2b04f">Back to Open Mercy</a></p></body>`, {
+                status,
+                headers: { 'content-type': 'text/html; charset=utf-8' },
+            })
+            if (!ok) return page('<p style="font-size:18px">This link didn\u2019t work. Open the game and try again from your next cup email.</p>', 400)
+            if (req.method !== 'POST') {
+                return page('<p style="font-size:18px">Stop Mercy Cup emails?</p><form method="post"><button type="submit" style="min-height:48px;padding:0 24px;border:none;border-radius:12px;background:#e2b04f;color:#1a1408;font-size:16px;font-weight:700;cursor:pointer">Stop cup emails</button></form>', 200)
+            }
+            const done = await serviceRpc(env, 'cup_unsubscribe', { p_user: userId }).then(() => true, () => false)
+            return done
+                ? page('<p style="font-size:18px">You won\u2019t get Mercy Cup emails anymore. You can still follow the cup in the game.</p>', 200)
+                : page('<p style="font-size:18px">That didn\u2019t go through. Try the button again in a minute.</p>', 502)
+        }
+
+        // The live knockout page: each cup table's running totals, viewers and
+        // votes, for up to 10 room codes, cached briefly by the director.
+        if (url.pathname === '/cup/live') {
+            const codes = (url.searchParams.get('codes') ?? '').split(',').map(normalizeRoomCode).filter(isRoomCode).slice(0, 10)
+            const res = await cupDirectorStub(env).fetch(`https://do/cup-live?codes=${codes.join(',')}`)
+            return withCors(Response.json(await res.json()), req)
+        }
+
         // Join a room over WebSocket: /room/CODE/ws
         // Deliberately loose: match any code shape here and judge it below. The
         // pattern used to be [A-Za-z2-9]+, so a code containing 0 or 1 missed the
@@ -255,6 +322,9 @@ export default {
     // Hourly (wrangler.toml [triggers]): send the reminders that are due.
     async scheduled(_ctrl: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
         ctx.waitUntil(sendNudges(env))
+        // The cup director keeps its own alarm; this hourly wake starts it the
+        // first time and recovers it if an alarm is ever lost.
+        ctx.waitUntil(cupDirectorStub(env).fetch('https://do/cup-tick', { method: 'POST' }).catch(() => undefined))
     },
 }
 
@@ -266,6 +336,8 @@ interface RoomRecord {
     isPublic: boolean
     /** RealtimeKit meeting backing this room's voice channel; created lazily. */
     voiceMeetingId?: string
+    /** Set on a Mercy Cup table: who sits, which table, when it deals. */
+    cup?: CupTableInfo
 }
 
 interface RosterEntry {
@@ -298,7 +370,8 @@ interface RoomTimers {
     resultsAt?: number
 }
 
-type SocketTag = { userId: string } | null
+// viewer: someone watching a cup table they are not seated at.
+type SocketTag = { userId: string; viewer?: boolean } | null
 
 export class GameRoomDO {
     // In-memory game cache; undefined = not loaded from storage yet (fresh
@@ -327,6 +400,12 @@ export class GameRoomDO {
     private voiceTokens = new Map<string, { meetingId: string; token: string }>()
     // Room creations per user; only the '!directory' instance uses this.
     private createTimes = new Map<string, number[]>()
+    // Last director pass; only the '!cup' instance uses this.
+    private lastCupTick = 0
+    private cupPass: Promise<void> | null = null
+    private cupAgain = false
+    // Cup tables' live state for /cup/live, by room code; only '!cup' uses this.
+    private cupLive = new Map<string, { at: number; status: unknown }>()
 
     constructor(private ctx: DurableObjectState, private env: Env) {}
 
@@ -697,6 +776,7 @@ export class GameRoomDO {
         this.seq++
         await this.processCatchWindows(events)
         if (this.game) updateStats(this.game, events)
+        if (actor) await this.countCupTurn()
         // Before the snapshots, so they carry the new turn's time.
         await this.armTurnClock(actor)
         const { turnAt } = await this.getTimers()
@@ -718,6 +798,7 @@ export class GameRoomDO {
                 if (house.length && Math.random() < 0.4) this.houseChat(house[Math.floor(Math.random() * house.length)]!, ['gg', 'gg', 'close', 'wow'])
             }
             await persistResults(this.game, roomRec.code, this.env, batch => this.queueResults(batch))
+            if (roomRec.cup) await this.cupGameOver(roomRec)
             // The room just left the joinable pool. Tell the directory now —
             // waiting for the next presence change would leave a window where
             // a finished room (inProgress: false) re-enters quick match.
@@ -731,6 +812,178 @@ export class GameRoomDO {
         await this.touchGc()
     }
 
+    // --- Mercy Cup tables (cup.ts) and the director (cupDirector.ts) ---
+
+    private async cupSeries(cup: CupTableInfo): Promise<CupSeries> {
+        return (await this.ctx.storage.get<CupSeries>('cupSeries')) ?? newSeries(cup.roster)
+    }
+
+    /** The table's state for every socket: totals, the next game, viewers. */
+    private async broadcastCup(room: RoomRecord): Promise<void> {
+        const cup = room.cup
+        if (!cup) return
+        const series = await this.cupSeries(cup)
+        const sockets = this.roomSockets()
+        const msg: ServerMsg = {
+            t: 'cup',
+            cupId: cup.cupId,
+            round: cup.round,
+            table: cup.table,
+            game: Math.min(series.played + 1, CUP_GAMES),
+            games: CUP_GAMES,
+            totals: cup.roster.map(id => ({ userId: id, ...(series.totals[id] ?? { points: 0, wins: 0 }) })),
+            done: series.done,
+            ...(series.played === 0 && this.roomStatus() === 'lobby' ? { startsInMs: Math.max(0, cup.startsAt - Date.now()) } : {}),
+            watching: new Set(sockets.filter(x => x.viewer).map(x => x.userId)).size,
+            votes: tallyVotes((await this.ctx.storage.get<Record<string, string>>('cupVotes')) ?? {}, cup.roster),
+            votingOpen: votingOpen(series),
+        }
+        for (const { ws } of sockets) this.send(ws, msg)
+    }
+
+    /** A turn move in game 1 of a cup table: voting closes once everyone has had one. */
+    private async countCupTurn(): Promise<void> {
+        const room = await this.ctx.storage.get<RoomRecord>('room')
+        if (!room?.cup) return
+        const series = await this.cupSeries(room.cup)
+        if (!votingOpen(series) || series.firstDealt === undefined) return
+        const next = { ...series, firstTurns: (series.firstTurns ?? 0) + 1 }
+        await this.ctx.storage.put('cupSeries', next)
+        if (!votingOpen(next)) await this.broadcastCup(room)
+    }
+
+    /** A seated player arrived: the table may be complete and due. */
+    private async cupArrived(room: RoomRecord): Promise<void> {
+        await this.broadcastCup(room)
+        await this.loadGame()
+        if (Date.now() >= room.cup!.startsAt && this.roomStatus() === 'lobby') await this.cupDeal(room)
+    }
+
+    /**
+     * Deal the table's next game. The first game waits up to CUP_SEAT_WAIT_MS
+     * for every seated player, then deals whoever came. A player who is not
+     * here for a deal scores nothing for that game. Fewer than two ends the table.
+     */
+    private async cupDeal(room: RoomRecord): Promise<void> {
+        const cup = room.cup!
+        const series = await this.cupSeries(cup)
+        if (series.done) return
+        const live = new Set(this.roomSockets().filter(x => !x.viewer).map(x => x.userId))
+        const present = cup.roster.filter(id => live.has(id))
+        const now = Date.now()
+        const deadline = cup.startsAt + CUP_SEAT_WAIT_MS
+        if (series.played === 0 && present.length < cup.roster.length && now < deadline) {
+            const t = await this.getTimers()
+            t.startAt = Math.min(deadline, now + 15_000)
+            await this.putTimers(t)
+            await this.broadcastCup(room)
+            return
+        }
+        if (present.length < 2) {
+            await this.finishCupSeries(room, series, present)
+            return
+        }
+        const seated = (await this.rosterList()).filter(r => present.includes(r.userId))
+        const { game, events } = startGame(seated, CUP_RULES)
+        this.game = game
+        if (series.played === 0) await this.ctx.storage.put('cupSeries', { ...series, firstDealt: seated.length, firstTurns: 0 })
+        const t = await this.getTimers()
+        if (t.startAt !== undefined) {
+            delete t.startAt
+            await this.putTimers(t)
+        }
+        await this.broadcastGame(events)
+        await this.broadcastCup(room)
+    }
+
+    /** A cup game ended: count it, then deal the next one or finish the table. */
+    private async cupGameOver(room: RoomRecord): Promise<void> {
+        if (!this.game) return
+        const cup = room.cup!
+        let series = await this.cupSeries(cup)
+        if (series.done || series.lastGame === this.game.startedAt) return
+        series = { ...addGame(series, cupLinesFor(this.game)), lastGame: this.game.startedAt }
+        if (series.played >= CUP_GAMES) {
+            await this.finishCupSeries(room, series, [])
+            return
+        }
+        await this.ctx.storage.put('cupSeries', series)
+        const t = await this.getTimers()
+        t.startAt = Date.now() + CUP_BETWEEN_GAMES_MS
+        await this.putTimers(t)
+        await this.broadcastCup(room)
+    }
+
+    /** The table is done: keep the result and tell the director. */
+    private async finishCupSeries(room: RoomRecord, series: CupSeries, present: string[]): Promise<void> {
+        const cup = room.cup!
+        const done: CupSeries = { ...series, done: true, results: seriesResults(series, cup.roster, present) }
+        await this.ctx.storage.put('cupSeries', done)
+        await this.broadcastCup(room)
+        try {
+            await cupDirectorStub(this.env).fetch('https://do/cup-table-done', {
+                method: 'POST',
+                body: JSON.stringify({ cupId: cup.cupId, round: cup.round, table: cup.table, room: room.code, results: done.results }),
+            })
+        } catch (err) {
+            // The director's own rounds read /cup-status and pick the result up.
+            console.log('cup table report failed', String(err))
+        }
+    }
+
+    /**
+     * One director pass at a time. The pass awaits Supabase and other rooms,
+     * which lets the alarm, the cron and a table's report in meanwhile; two
+     * passes at once could seat a round twice. A call during a pass runs one
+     * more pass after it, so a fresh table result is never missed.
+     */
+    private async runCupDirector(): Promise<void> {
+        if (this.cupPass) {
+            this.cupAgain = true
+            return this.cupPass
+        }
+        this.cupPass = (async () => {
+            do {
+                this.cupAgain = false
+                await this.cupDirectorPass()
+            } while (this.cupAgain)
+        })()
+        try {
+            await this.cupPass
+        } finally {
+            this.cupPass = null
+        }
+    }
+
+    /** One director pass, then sleep until the next thing is due. */
+    private async cupDirectorPass(): Promise<void> {
+        this.lastCupTick = Date.now()
+        if (!this.env.SUPABASE_SERVICE_KEY) return
+        try {
+            const wake = await directorTick({
+                rpc: (fn, args) => serviceRpc(this.env, fn, args),
+                openTable: async (info) => {
+                    const code = generateRoomCode()
+                    const res = await candidateStub(this.env, code, 0).fetch('https://do/activate', {
+                        method: 'POST',
+                        body: JSON.stringify({ code, hostUserId: 'cup', stackingMode: CUP_RULES, isPublic: false, cup: info }),
+                    })
+                    // Throw before cup_save_tables records a room nobody can play in; the next pass retries.
+                    if (!res.ok) throw new Error(`cup table ${info.round}/${info.table} did not open: ${res.status}`)
+                    return code
+                },
+                // The director opens every cup table on candidate 0, so no lottery probe is needed.
+                tableStatus: async (code) => (await candidateStub(this.env, code, 0).fetch('https://do/cup-status')).json<TableStatus | null>(),
+                sendEmails: (cupId, kind, rows) => sendCupEmails(this.env, WORKER_URL, cupId, kind, rows as CupEmailRow[]),
+                now: () => Date.now(),
+            })
+            await this.ctx.storage.setAlarm(wake ?? Date.now() + 30 * 60_000)
+        } catch (err) {
+            console.log('cup director pass failed', String(err))
+            await this.ctx.storage.setAlarm(Date.now() + 60_000)
+        }
+    }
+
     async fetch(req: Request): Promise<Response> {
         const url = new URL(req.url)
 
@@ -742,15 +995,86 @@ export class GameRoomDO {
                 return Response.json(!!(await this.ctx.storage.get('room')))
 
             case '/activate': {
-                const body = await req.json<{ code: string; hostUserId: string; stackingMode?: string; isPublic?: boolean }>()
+                const body = await req.json<{ code: string; hostUserId: string; stackingMode?: string; isPublic?: boolean; cup?: CupTableInfo }>()
                 const room: RoomRecord = {
                     code: body.code, createdAt: Date.now(), hostUserId: body.hostUserId,
                     stackingMode: isStackingMode(body.stackingMode) ? body.stackingMode : 'official', isPublic: !!body.isPublic,
+                    ...(body.cup ? { cup: body.cup } : {}),
                 }
                 await this.ctx.storage.put('room', room)
                 this.roomIsPublic = !!body.isPublic
                 await this.touchGc()
+                if (room.cup) {
+                    await this.ctx.storage.put('cupSeries', newSeries(room.cup.roster))
+                    // The deal clock: the table deals at its start time, waiting a little for latecomers.
+                    const t = await this.getTimers()
+                    t.startAt = room.cup.startsAt
+                    await this.putTimers(t)
+                }
                 return new Response('ok')
+            }
+
+            // --- The cup director (this DO under the reserved '!cup' name) ---
+            case '/cup-tick': {
+                if (Date.now() - this.lastCupTick < 10_000) return new Response('soon')
+                await this.ctx.storage.put('cupDirector', true)
+                await this.runCupDirector()
+                return new Response('ok')
+            }
+            case '/cup-table-done': {
+                const body = await req.json<{ cupId: number; round: number; table: number; room: string; results: TableStatus['results'] }>()
+                await this.ctx.storage.put('cupDirector', true)
+                try {
+                    await serviceRpc(this.env, 'cup_save_table_result', { p_cup: body.cupId, p_round: body.round, p_table: body.table, p_room: body.room, p_results: body.results })
+                } catch (err) {
+                    // The director's own rounds ask the table again.
+                    console.log('cup table result not saved', String(err))
+                }
+                this.lastCupTick = 0
+                await this.runCupDirector()
+                return new Response('ok')
+            }
+            case '/cup-live': {
+                const codes = (url.searchParams.get('codes') ?? '').split(',').filter(isRoomCode).slice(0, 10)
+                const now = Date.now()
+                const out: Record<string, unknown> = {}
+                await Promise.all(codes.map(async (code) => {
+                    const hit = this.cupLive.get(code)
+                    if (hit && now - hit.at < 10_000) {
+                        out[code] = hit.status
+                        return
+                    }
+                    try {
+                        const status = await (await candidateStub(this.env, code, 0).fetch('https://do/cup-status')).json()
+                        this.cupLive.set(code, { at: now, status })
+                        out[code] = status
+                    } catch {
+                        out[code] = hit?.status ?? null
+                    }
+                }))
+                // Codes come from the request: drop stale entries so the map stays small.
+                for (const [code, entry] of this.cupLive) if (now - entry.at > 60_000) this.cupLive.delete(code)
+                return Response.json(out)
+            }
+
+            // --- On a cup table: what the director and the live page read ---
+            case '/cup-status': {
+                const room = await this.ctx.storage.get<RoomRecord>('room')
+                if (!room?.cup) return Response.json(null)
+                await this.loadGame()
+                const series = await this.cupSeries(room.cup)
+                const votes = (await this.ctx.storage.get<Record<string, string>>('cupVotes')) ?? {}
+                const status: TableStatus & Record<string, unknown> = {
+                    done: series.done,
+                    results: series.results ?? [],
+                    game: Math.min(series.played + 1, CUP_GAMES),
+                    playing: this.roomStatus() === 'playing',
+                    totals: room.cup.roster.map(id => ({ userId: id, ...(series.totals[id] ?? { points: 0, wins: 0 }) })),
+                    watching: new Set(this.roomSockets().filter(x => x.viewer).map(x => x.userId)).size,
+                    votes: tallyVotes(votes, room.cup.roster),
+                    votingOpen: votingOpen(series),
+                }
+                return Response.json(status)
             }
 
             // --- Public-rooms directory (this DO under the reserved '!directory' name) ---
@@ -839,6 +1163,16 @@ export class GameRoomDO {
                 ws.close(1011, 'room gone')
                 return
             }
+            // A cup table seats only its own players. Anyone else watches: they
+            // get the table and its totals and are never dealt in.
+            if (room.cup && !room.cup.roster.includes(verified.userId)) {
+                ws.serializeAttachment({ userId: verified.userId, viewer: true })
+                await this.loadGame()
+                this.send(ws, { t: 'hello', roomCode: room.code, userId: verified.userId, hostUserId: null, isPublic: false, viewer: true })
+                this.send(ws, await this.snapshotFor(verified.userId))
+                await this.broadcastCup(room)
+                return
+            }
             const roster = (await this.ctx.storage.get<Record<string, RosterEntry>>('roster')) ?? {}
             // The seat rules live in seats.ts: a seated player always gets
             // back in, a public table stays open to strangers until it deals,
@@ -885,13 +1219,29 @@ export class GameRoomDO {
             this.send(ws, await this.snapshotFor(verified.userId))
             // A reconnecting current player cancels their grace clock.
             await this.armTurnGrace()
+            if (room.cup) await this.cupArrived(room)
             return
         }
+
+        // Viewers watch and vote. Nothing else they send changes the table.
+        if (tag.viewer && msg.t !== 'ping' && msg.t !== 'cup-vote') return
 
         switch (msg.t) {
             case 'ping':
                 this.send(ws, { t: 'pong', now: msg.now })
                 return
+
+            case 'cup-vote': {
+                // One vote per viewer per table, for a seated player, while voting is open.
+                const room = await this.ctx.storage.get<RoomRecord>('room')
+                if (!room?.cup || !tag.viewer || !room.cup.roster.includes(msg.pick)) return
+                if (!votingOpen(await this.cupSeries(room.cup))) return
+                const votes = (await this.ctx.storage.get<Record<string, string>>('cupVotes')) ?? {}
+                votes[tag.userId] = msg.pick
+                await this.ctx.storage.put('cupVotes', votes)
+                await this.broadcastCup(room)
+                return
+            }
 
             case 'leave': {
                 // Leaving the lobby removes the seat; leaving a running game
@@ -1199,6 +1549,11 @@ export class GameRoomDO {
     // auto-start, house seats, the return to the lounge, result-save
     // retries, and room GC.
     async alarm() {
+        // The '!cup' instance runs the cup director and has no room clocks.
+        if (await this.ctx.storage.get('cupDirector')) {
+            await this.runCupDirector()
+            return
+        }
         const now = Date.now()
         const t = await this.getTimers()
 
@@ -1267,7 +1622,9 @@ export class GameRoomDO {
             // and the presence frame clears every clock.
             await this.loadGame()
             const roomRec = await this.ctx.storage.get<RoomRecord>('room')
-            if (roomRec && this.roomStatus() === 'lobby') {
+            if (roomRec?.cup) {
+                if (this.roomStatus() !== 'playing') await this.cupDeal(roomRec)
+            } else if (roomRec && this.roomStatus() === 'lobby') {
                 const mode = roomRec.stackingMode as StackingMode
                 const dealt = roomRec.isPublic ? await this.dealPublic(mode) : await this.dealPrivate(mode)
                 if (!dealt) await this.broadcastPresence()
@@ -1314,12 +1671,12 @@ export class GameRoomDO {
         }
     }
 
-    private roomSockets(exclude?: WebSocket): { ws: WebSocket; userId: string }[] {
-        const sockets: { ws: WebSocket; userId: string }[] = []
+    private roomSockets(exclude?: WebSocket): { ws: WebSocket; userId: string; viewer?: boolean }[] {
+        const sockets: { ws: WebSocket; userId: string; viewer?: boolean }[] = []
         for (const ws of this.ctx.getWebSockets()) {
             if (ws === exclude) continue
             const tag = ws.deserializeAttachment() as SocketTag
-            if (tag && 'userId' in tag) sockets.push({ ws, userId: tag.userId })
+            if (tag && 'userId' in tag) sockets.push({ ws, userId: tag.userId, viewer: tag.viewer })
         }
         return sockets
     }
@@ -1374,6 +1731,9 @@ export class GameRoomDO {
 
     /** Advance the auto-start clock; returns the presence-frame fields. */
     private async tickAutoStart(humans: number, seated: number): Promise<{ autoStartInMs?: number }> {
+        // A cup table's deal clock belongs to the cup code (cupDeal, cupGameOver):
+        // the lobby rules here would delete it between games and stall the table.
+        if ((await this.ctx.storage.get<RoomRecord>('room'))?.cup) return {}
         const isPublic = await this.isRoomPublic()
         await this.loadGame()
         const t = await this.getTimers()

@@ -13,7 +13,7 @@ import {
 import { isRoomCode, normalizeRoomCode, ROOM_CODE_ALPHABET, ROOM_CODE_MAX, ROOM_CODE_MIN } from '@roomCode'
 
 /** Which board /leaderboard opens on. Absent means the daily deal. */
-export type LeaderboardTab = 'daily' | 'weekly' | 'alltime'
+export type LeaderboardTab = 'daily' | 'weekly' | 'alltime' | 'cup'
 
 export type Route =
     | { name: 'home' }
@@ -55,7 +55,8 @@ export const router = createRouter({
         // Matching ignores case, so a hand-typed /r/xk7p2m lands too.
         { path: `/r/:code([${ROOM_CODE_ALPHABET}]{${ROOM_CODE_MIN},${ROOM_CODE_MAX}})`, name: 'room', component: Screen },
         // /leaderboard/alltime, so a deep link can name the board it means.
-        { path: '/leaderboard/:tab(daily|weekly|alltime)?', name: 'leaderboard', component: Screen },
+        // /leaderboard/cup is the Mercy Cup's own board.
+        { path: '/leaderboard/:tab(daily|weekly|alltime|cup)?', name: 'leaderboard', component: Screen },
         // /badges/god-of-no-mercy opens on that badge; the page checks the slug is a real one.
         { path: '/badges/:badge([a-z-]+)?', name: 'badges', component: Screen },
         { path: '/changelog', name: 'changelog', component: Screen },

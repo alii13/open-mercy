@@ -148,6 +148,10 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     const lastChat = ref<{ userId: string; name: string; text: string; n: number } | null>(null)
     /** A quick-match room: the waiting room shows the 3D table instead of the list. */
     const isPublicRoom = ref(false)
+    /** A Mercy Cup table's state (game-server/src/cup.ts); startsAt anchors the first deal locally. */
+    const cupTable = ref<(Omit<Extract<ServerMsg, { t: 'cup' }>, 't' | 'startsInMs'> & { startsAt: number | null }) | null>(null)
+    /** Watching a cup table this account is not seated at. */
+    const isViewer = ref(false)
     /** Last spot on the 3D table per player, from the room, for a late joiner. */
     const loungeSpots = ref<Record<string, [number, number]>>({})
     // Moves arrive several times a second, so the table listens rather than
@@ -308,9 +312,17 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                 myUserId.value = msg.userId
                 hostUserId.value = msg.hostUserId
                 isPublicRoom.value = msg.isPublic === true
+                isViewer.value = msg.viewer === true
+                try { cupVote.value = localStorage.getItem(`cupVote:${msg.roomCode}`) } catch { cupVote.value = null }
                 realtimeStatus.value = 'SUBSCRIBED'
                 reconnectAttempts = 0
                 break
+
+            case 'cup': {
+                const { t: _t, startsInMs, ...rest } = msg
+                cupTable.value = { ...rest, startsAt: typeof startsInMs === 'number' ? Date.now() + startsInMs : null }
+                break
+            }
 
             case 'presence':
                 presence.value = msg.players
@@ -647,6 +659,16 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         }, delay)
     }
 
+    /** A viewer backs a seated player at a cup table; remembered here so the sheet can show the pick. */
+    const cupVote = ref<string | null>(null)
+    function voteCup(pick: string) {
+        if (!isViewer.value || !cupTable.value?.votingOpen) return
+        cupVote.value = pick
+        try { localStorage.setItem(`cupVote:${roomCodeRef.value}`, pick) } catch { /* private mode */ }
+        sendMsg({ t: 'cup-vote', pick })
+        track('cup_vote_cast', { round: cupTable.value.round })
+    }
+
     function sendMsg(msg: ClientMsg) {
         if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg))
     }
@@ -751,6 +773,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         closedGameId.value = null
         lastChat.value = null
         isPublicRoom.value = false
+        cupTable.value = null
+        isViewer.value = false
         loungeSpots.value = {}
         chatLog.value = []
         mutedChatIds.value = new Set()
@@ -1083,6 +1107,10 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         sendInvite,
         lastChat,
         isPublicRoom,
+        cupTable,
+        isViewer,
+        cupVote,
+        voteCup,
         loungeSpots,
         sendLounge,
         onLounge,

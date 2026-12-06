@@ -24,6 +24,9 @@
   --color-neon-blue: #00f3ff;
   --color-neon-green: #00ff66;
   --color-neon-magenta: #ff66dd;
+  /* Mercy Cup brass: the weekly tournament's medal, bar and buttons. */
+  --color-cup: #f2cf7e;
+  --color-cup-dim: #e2b04f;
 
   --text-primary: #e6e6e6;
   --text-secondary: #a1a1aa;

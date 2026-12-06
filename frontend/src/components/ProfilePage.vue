@@ -226,6 +226,28 @@
 
           <!-- Only between two people who have shared a table. A 0-0 tells
                nobody anything. -->
+          <section v-if="trophies.length" class="pp-section">
+            <h2 class="pp-section-title">TROPHIES</h2>
+            <ul class="pp-trophies">
+              <li v-for="t in trophies" :key="t.cup_id" class="pp-card pp-trophy" :class="{ hidden: t.show === false }">
+                <img v-if="cupMedal(t.cup_id, TIER_BY_PLACE[t.place])" :src="cupMedal(t.cup_id, TIER_BY_PLACE[t.place])!" alt="" class="pp-trophy-medal" width="72" height="72" />
+                <Trophy v-else :size="20" :stroke-width="2" class="pp-trophy-icon" aria-hidden="true" />
+                <span class="pp-trophy-body">
+                  <span class="pp-trophy-place">{{ PLACE_LABEL[t.place] }}</span>
+                  <span class="pp-trophy-title">Mercy Cup #{{ t.cup_id }}</span>
+                  <span class="pp-trophy-sub">{{ trophyLine(t) }}</span>
+                  <span v-if="isOwn && boostLine(t)" class="pp-trophy-boost">{{ boostLine(t) }}</span>
+                  <button v-if="isOwn && canStart(t)" type="button" class="pp-trophy-start" :disabled="startingCup === t.cup_id" @click="startTrophyBoost(t)">START MY 2X</button>
+                  <label v-if="isOwn" class="pp-trophy-show">
+                    <span>Show on profile</span>
+                    <input type="checkbox" role="switch" :checked="t.show" @change="toggleTrophy(t, ($event.target as HTMLInputElement).checked)" />
+                  </label>
+                </span>
+              </li>
+            </ul>
+            <p v-if="isOwn" class="pp-trophy-note">Only you see this switch. Turn it off and the trophy stays here for you, hidden from visitors.</p>
+          </section>
+
           <section v-if="h2h" class="pp-section">
             <h2 class="pp-section-title">HEAD TO HEAD</h2>
             <div class="pp-card pp-h2h">
@@ -370,7 +392,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
-import { ArrowRight, Camera, Check, ChevronLeft, Pencil, Plus, Share, UserPlus, X } from 'lucide-vue-next'
+import { ArrowRight, Camera, Check, ChevronLeft, Pencil, Plus, Share, Trophy, UserPlus, X } from 'lucide-vue-next'
 import { siInstagram, siX } from 'simple-icons'
 import gsap from 'gsap'
 import { useProfile, type ProfileSocials } from '../composables/useProfile'
@@ -402,6 +424,8 @@ import { openPhotoSheet } from '../composables/usePhotoSheet'
 import { avatarsAvailable } from '../composables/useAvatars'
 import ShareStatsCard from './ShareStatsCard.vue'
 import { siteOrigin } from '../utils/siteOrigin'
+import { cupMedal, cupTime, TIER_BY_PLACE } from '../utils/cup'
+import { loadTrophies, myPrizes, setMedalVisible, startCupBoost, type Trophy as CupTrophy } from '../composables/useCupPrizes'
 
 const props = defineProps<{ code: string }>()
 defineEmits<{ (e: 'back'): void; (e: 'home'): void }>()
@@ -459,6 +483,40 @@ async function saveName() {
 const { badges, fetchBadges } = useBadges()
 watch(() => p.value?.user_id, (id) => { if (id) void fetchBadges([id]) }, { immediate: true })
 const badgeInfo = computed(() => (p.value?.user_id ? badges.value[p.value.user_id] : undefined))
+
+// Mercy Cup medals: your own include hidden ones and the 2x prize.
+const otherTrophies = ref<CupTrophy[]>([])
+const trophies = computed(() => (isOwn.value ? myPrizes.value : otherTrophies.value))
+const PLACE_LABEL = ['', 'CHAMPION', '2ND PLACE', '3RD PLACE']
+watch(() => [p.value?.user_id, isOwn.value] as const, async ([id, own]) => {
+  otherTrophies.value = []
+  if (!id) return
+  const rows = await loadTrophies(id, own)
+  if (!isOwn.value && p.value?.user_id === id) otherTrophies.value = rows
+}, { immediate: true })
+const startingCup = ref<number | null>(null)
+function trophyLine(t: CupTrophy): string {
+  const date = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(t.awarded_at))
+  return t.place === 1
+    ? `Won on ${date}, ahead of ${Math.max(0, t.players - 1).toLocaleString('en-US')} players`
+    : `${t.place === 2 ? '2nd' : '3rd'} on ${date}, out of ${t.players.toLocaleString('en-US')} players`
+}
+const canStart = (t: CupTrophy) => !!t.hours && !t.started_at && !!t.start_by && Date.now() < Date.parse(t.start_by)
+function boostLine(t: CupTrophy): string {
+  if (t.ends_at && Date.now() < Date.parse(t.ends_at)) return `2x points on until ${cupTime(t.ends_at)}`
+  if (canStart(t)) return `${t.hours} hours of 2x points. Start by ${new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(new Date(t.start_by!))}`
+  return ''
+}
+async function startTrophyBoost(t: CupTrophy) {
+  startingCup.value = t.cup_id
+  const ends = await startCupBoost(t.cup_id)
+  startingCup.value = null
+  if (ends) track('cup_boost_started', { cup: t.cup_id, place: t.place, from: 'profile' })
+}
+function toggleTrophy(t: CupTrophy, show: boolean) {
+  track('cup_medal_shown', { cup: t.cup_id, show })
+  void setMedalVisible(t.cup_id, show)
+}
 const next = computed(() => badgeInfo.value?.progress.next ?? null)
 const tierStyle = computed(() => (badgeInfo.value ? { '--tier': badgeInfo.value.badge.color } : undefined))
 
@@ -1377,6 +1435,148 @@ watch(() => props.code, (code) => {
 
 @media (min-width: 1024px) {
   .pp-empty-play { width: 240px; height: 52px; }
+}
+
+.pp-trophies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pp-trophy {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-4);
+  padding: var(--spacing-4);
+  border-color: color-mix(in srgb, var(--color-cup) 30%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--color-cup) 10%, var(--surface-metal-dark)), var(--surface-metal-dark) 60%);
+}
+
+.pp-trophy-place {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--color-cup);
+}
+
+.pp-trophy-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.pp-trophy.hidden .pp-trophy-medal {
+  opacity: 0.4;
+}
+
+.pp-trophy-medal {
+  flex-shrink: 0;
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+
+.pp-trophy-icon {
+  flex-shrink: 0;
+  color: var(--color-cup);
+}
+
+.pp-trophy-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.pp-trophy-title {
+  font-size: var(--text-lg);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.pp-trophy-sub {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.pp-trophy-boost {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-cup);
+}
+
+.pp-trophy-start {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: var(--spacing-1);
+  padding: 0 var(--spacing-4);
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--color-cup);
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  letter-spacing: 0.06em;
+  color: var(--bg-concrete);
+  cursor: pointer;
+}
+
+.pp-trophy-start:disabled {
+  opacity: 0.6;
+}
+
+.pp-trophy-show {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  min-height: 44px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.pp-trophy-show input {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-metal);
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+
+.pp-trophy-show input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  transition: translate 150ms ease-out;
+}
+
+.pp-trophy-show input:checked {
+  background: var(--color-cup-dim);
+}
+
+.pp-trophy-show input:checked::after {
+  translate: 18px 0;
+}
+
+.pp-trophy-start:focus-visible,
+.pp-trophy-show input:focus-visible {
+  outline: 2px solid var(--color-cup);
+  outline-offset: 2px;
 }
 
 .pp-card {

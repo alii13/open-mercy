@@ -17,6 +17,7 @@ describe('parseRoute', () => {
         expect(parseRoute('/leaderboard/alltime')).toEqual({ name: 'leaderboard', tab: 'alltime' })
         expect(parseRoute('/leaderboard/weekly')).toEqual({ name: 'leaderboard', tab: 'weekly' })
         expect(parseRoute('/leaderboard/daily')).toEqual({ name: 'leaderboard', tab: 'daily' })
+        expect(parseRoute('/leaderboard/cup')).toEqual({ name: 'leaderboard', tab: 'cup' })
     })
 
     it('rejects a board name that does not exist', () => {

@@ -1,0 +1,244 @@
+/**
+ * The Mercy Cup race (supabase/mercy-cup.sql): what the lobby card says.
+ */
+
+/** One row of current_cup(). */
+export interface CupRow {
+    id: number
+    starts_at: string
+    closes_at: string
+    start_bar: number
+    bar: number
+    /** True once 50 players have passed the starting bar: from then on it rises hourly. */
+    bar_live: boolean
+    next_rise_at: string | null
+    players: number
+    above_bar: number
+    my_rank: number | null
+    my_points: number | null
+}
+
+/** One row of cup_leaderboard(). */
+export interface CupBoardRow {
+    rank: number
+    user_id: string | null
+    username: string
+    share_code: string | null
+    country: string | null
+    skin: string | null
+    points: number
+    games: number
+    is_me: boolean
+}
+
+export const CUP_SPOTS = 50
+
+export interface CupCard {
+    closed: boolean
+    hero: string
+    heroLabel: string
+    /** Your points against the starting bar, shown until the bar starts to rise. */
+    progress: { mine: number; target: number; label: string } | null
+    footnote: string
+}
+
+const num = (n: number) => n.toLocaleString('en-US')
+
+/** Minutes and seconds, for a wait of under an hour. */
+export function shortCountdown(ms: number): string {
+    const total = Math.max(0, Math.floor(ms / 1000))
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
+export function cupCard(cup: CupRow, now: number): CupCard {
+    const mine = cup.my_points ?? 0
+    const rank = cup.my_rank
+
+    if (now >= Date.parse(cup.closes_at)) {
+        const inTop = rank !== null && rank <= CUP_SPOTS
+        return {
+            closed: true,
+            hero: rank ? `#${rank}` : num(cup.players),
+            heroLabel: inTop
+                ? 'You made the top 50. The knockout is this weekend'
+                : rank
+                    ? `You finished #${rank} of ${num(cup.players)}. The top 50 play this weekend`
+                    : 'players this week. The top 50 play this weekend',
+            progress: null,
+            footnote: '',
+        }
+    }
+
+    if (!cup.bar_live) {
+        const gap = cup.start_bar - mine
+        return {
+            closed: false,
+            hero: String(Math.max(0, CUP_SPOTS - cup.above_bar)),
+            heroLabel: 'spots left of 50',
+            progress: {
+                mine,
+                target: cup.start_bar,
+                label: gap > 0 ? `${num(gap)} to get in at ${num(cup.start_bar)}` : `You're in at ${num(cup.start_bar)}`,
+            },
+            footnote: 'Every game you finish counts. Once 50 players pass the bar, it rises every hour.',
+        }
+    }
+
+    const footnote = cup.next_rise_at
+        ? `The bar rises in ${shortCountdown(Date.parse(cup.next_rise_at) - now)}`
+        : 'The bar stays put until the close'
+
+    if (rank && mine >= cup.bar) {
+        return { closed: false, hero: `#${rank}`, heroLabel: `You're in, ${num(mine - cup.bar)} above the bar`, progress: null, footnote }
+    }
+    return {
+        closed: false,
+        hero: rank ? `#${rank}` : num(cup.bar),
+        heroLabel: rank ? `${num(cup.bar - mine)} to get in at ${num(cup.bar)}` : 'points to get in. Every game counts',
+        progress: null,
+        footnote,
+    }
+}
+
+const medals = import.meta.glob('../assets/cup-medals/mercy-cup-*.png', { eager: true, import: 'default' }) as Record<string, string>
+
+export type MedalTier = 'gold' | 'silver' | 'bronze'
+export const TIER_BY_PLACE: Record<number, MedalTier> = { 1: 'gold', 2: 'silver', 3: 'bronze' }
+
+/** A cup's medal render (192 px, or 512 for the reveal), or null until that cup's medal is rendered. */
+export function cupMedal(id: number, tier: MedalTier = 'gold', big = false): string | null {
+    return medals[`../assets/cup-medals/mercy-cup-${id}-${tier}${big ? '@512' : ''}.png`] ?? null
+}
+
+/** "Mercy Cup #1 champion", the line a medal stands for. */
+export function medalTitle(cupId: number, place: number): string {
+    return place === 1 ? `Mercy Cup #${cupId} champion` : place === 2 ? `Mercy Cup #${cupId}, 2nd` : `Mercy Cup #${cupId}, 3rd`
+}
+
+/** "Fri 9:30 PM" in the viewer's own time zone. */
+export function cupTime(iso: string): string {
+    return new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
+}
+
+/** One row of my_cup_knockout(): the player's latest round this week. */
+export interface KnockoutRow {
+    cup_id: number
+    round: 1 | 2 | 3
+    role: 'qualifier' | 'reserve'
+    seed: number
+    status: 'invited' | 'removed' | 'seated' | 'no_show' | 'through' | 'out'
+    checked_in: boolean
+    checkin_opens_at: string
+    starts_at: string
+    round_seated: boolean
+    table_no: number | null
+    room_code: string | null
+    points: number | null
+    wins: number | null
+    place: number | null
+    registered: boolean
+}
+
+export interface KnockoutCard {
+    eyebrow: string
+    title: string
+    /** A big number with its label, when there is one: the check-in clock. */
+    hero: string | null
+    heroLabel: string
+    line: string
+    action: 'check-in' | 'register' | 'go-to-table' | null
+    actionLabel: string
+}
+
+const ROUND_NAME: Record<1 | 2 | 3, string> = { 1: 'ROUND 1', 2: 'SEMI-FINAL', 3: 'FINAL' }
+const NEXT_STAGE: Record<1 | 2 | 3, string> = { 1: 'the knockout', 2: 'the semi-final', 3: 'the final' }
+
+function ordinal(n: number): string {
+    const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
+    return `${n}${s}`
+}
+
+/** What the lobby's cup card says once the player has a place in the knockout. */
+export function knockoutCard(k: KnockoutRow, now: number): KnockoutCard {
+    const round = ROUND_NAME[k.round]
+    const reserve = k.role === 'reserve'
+    const base = { hero: null, heroLabel: '', action: null, actionLabel: '' } as const
+    const reserveNo = k.round === 1 ? k.seed - 50 : k.seed
+
+    if (k.status === 'seated') {
+        if (k.place !== null) {
+            return { ...base, eyebrow: `${round} · TABLE ${k.table_no}`, title: `${ordinal(k.place)} at your table with ${num(k.points ?? 0)} points`, line: 'Waiting for the other tables to finish.' }
+        }
+        return { ...base, eyebrow: `${round} · TABLE ${k.table_no}`, title: 'Your table is ready', line: 'Three games. Total points decide it.', action: 'go-to-table', actionLabel: 'GO TO MY TABLE' }
+    }
+    if (k.status === 'out' && k.place === null) {
+        return { ...base, eyebrow: round, title: "You weren't dealt in at your table", line: `Only players at the table when it deals take a place. Mercy Cup #${k.cup_id + 1} starts Monday.` }
+    }
+    if (k.status === 'out' && k.round === 3 && k.place !== null && k.place <= 3) {
+        const hours = [0, 24, 12, 6][k.place]
+        return { ...base, eyebrow: 'FINAL', title: k.place === 1 ? `You won Mercy Cup #${k.cup_id}` : `You finished ${ordinal(k.place)} in the final`, line: `Your prize is ${hours} hours of 2x points. Start it any time in the 14 days after the final.` }
+    }
+    if (k.status === 'out') {
+        return { ...base, eyebrow: round, title: k.round === 3 ? `You finished ${ordinal(k.place ?? 4)} in the final` : `Out, ${ordinal(k.place ?? 0)} at your table`, line: `${num(k.points ?? 0)} points in three games. Mercy Cup #${k.cup_id + 1} starts Monday.` }
+    }
+    if (k.status === 'no_show') {
+        return reserve && k.checked_in
+            ? { ...base, eyebrow: round, title: 'All the qualifiers showed up. Thanks for standing by.', line: `Mercy Cup #${k.cup_id + 1} starts Monday.` }
+            : { ...base, eyebrow: `${round} · CHECK-IN CLOSED`, title: 'You missed check-in', line: reserve ? 'The seats went to the reserves who checked in.' : 'Your seat went to a reserve.' }
+    }
+
+    // Invited: waiting for check-in, checking in, or checked in.
+    const opens = Date.parse(k.checkin_opens_at)
+    const starts = Date.parse(k.starts_at)
+    const title = reserve ? `You're reserve #${reserveNo} for ${NEXT_STAGE[k.round]}` : `You're in ${NEXT_STAGE[k.round]}`
+    if (k.round === 3) {
+        return { ...base, eyebrow: `${round} · ${cupTime(k.starts_at)}`, title, line: 'Your seat is held. No check-in for the final.' }
+    }
+    if (!k.registered) {
+        return { ...base, eyebrow: `${round} · ${cupTime(k.starts_at)}`, title, line: 'Cup tables are for registered players. Register before check-in closes to keep your seat.', action: 'register', actionLabel: 'REGISTER' }
+    }
+    if (k.checked_in) {
+        return { ...base, eyebrow: `${round} · ${cupTime(k.starts_at)}`, title: "You're checked in", line: reserve ? "If a qualifier doesn't show, the seat is yours." : `Your table is set at ${cupTime(k.starts_at)}.` }
+    }
+    if (now < opens) {
+        return { ...base, eyebrow: `${round} · ${cupTime(k.starts_at)}`, title, line: `Check-in opens ${cupTime(k.checkin_opens_at)}. Miss it and your seat goes to a reserve.` }
+    }
+    return {
+        eyebrow: `${round} · ${cupTime(k.starts_at)}`,
+        title,
+        hero: shortCountdown(starts - now),
+        heroLabel: 'left to check in',
+        line: reserve ? 'Empty seats go to reserves in order.' : 'Miss it and your seat goes to a reserve.',
+        action: 'check-in',
+        actionLabel: reserve ? 'CHECK IN AS RESERVE' : 'CHECK IN',
+    }
+}
+
+/** cup_knockout_board(): the weekend's rounds and tables. */
+export interface KnockoutBoard {
+    rounds: { round: 1 | 2 | 3; starts_at: string; seated: boolean; finished: boolean }[]
+    tables: {
+        round: 1 | 2 | 3
+        table_no: number
+        room_code: string
+        finished: boolean
+        players: { user_id: string; username: string; share_code: string | null; country: string | null; seed: number; points: number | null; wins: number | null; place: number | null }[]
+    }[]
+}
+
+/** A cup table right now, from the game server's /cup/live. */
+export interface LiveTable {
+    done: boolean
+    game: number
+    playing: boolean
+    totals: { userId: string; points: number; wins: number }[]
+    watching: number
+    votes: Record<string, number>
+    votingOpen: boolean
+}
+
+/** The round being played or about to be: the latest one seated, else round 1. */
+export function liveRound(board: KnockoutBoard): 1 | 2 | 3 {
+    const seated = board.rounds.filter(r => r.seated)
+    return (seated.length ? seated[seated.length - 1]!.round : 1)
+}

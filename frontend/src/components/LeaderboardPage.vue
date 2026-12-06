@@ -40,11 +40,40 @@
           >
             ALL TIME
           </button>
+          <button
+            v-if="cup"
+            class="lb-tab lb-tab--cup"
+            :class="{ active: tab === 'cup' }"
+            role="tab"
+            :aria-selected="tab === 'cup'"
+            @click="switchTab('cup')"
+          >
+            MERCY CUP
+          </button>
         </div>
       </div>
 
+      <!-- The cup's own board: cup points only, back to zero every Monday. -->
+      <section v-if="tab === 'cup' && cup" class="lb-cup" aria-label="Mercy Cup">
+        <img v-if="cupMedal(cup.id)" :src="cupMedal(cup.id)!" alt="" class="lb-cup-medal" width="44" height="44" />
+        <span class="lb-cup-titles">
+          <span class="lb-cup-title">Mercy Cup #{{ cup.id }}</span>
+          <span class="lb-cup-sub">{{ cupClosed ? 'The race is closed' : `Closes ${cupTime(cup.closes_at)}` }}</span>
+          <button type="button" class="lb-cup-rules" @click="openCupRules">How it works</button>
+        </span>
+        <span class="lb-cup-bar">
+          <span class="lb-cup-bar-value">{{ cup.bar.toLocaleString('en-US') }}</span>
+          <span class="lb-cup-bar-label">{{ cupBarLabel }}</span>
+        </span>
+      </section>
+      <button v-if="tab === 'cup' && hasKnockout" type="button" class="lb-cup-toggle" @click="cupView = cupView === 'knockout' ? 'race' : 'knockout'">
+        {{ cupView === 'knockout' ? 'See the final race standings' : 'Back to the knockout' }}
+      </button>
+
+      <CupKnockout v-if="tab === 'cup' && hasKnockout && cupView === 'knockout'" :board="knockoutBoard!" />
+
       <AllTimeBoard
-        v-if="tab === 'alltime'"
+        v-else-if="tab === 'alltime'"
         :rows="lb.alltime.value"
         :context="lb.alltimeContext.value"
         :champion="lb.champion.value"
@@ -55,10 +84,12 @@
         @update:country="onCountryChange"
       />
 
-      <p v-else-if="lb.loading.value" class="lb-empty">LOADING...</p>
+      <p v-else-if="tab === 'cup' ? cupLoading : lb.loading.value" class="lb-empty">LOADING...</p>
 
       <p v-else-if="rows.length === 0" class="lb-empty">
-        {{ tab === 'daily' ? "No one has played today's deal yet. Be first." : 'No wins recorded this week yet.' }}
+        {{ tab === 'daily' ? "No one has played today's deal yet. Be first."
+          : tab === 'cup' ? 'No one has played in this cup yet. Every game you finish counts.'
+          : 'No wins recorded this week yet.' }}
       </p>
 
       <template v-else>
@@ -84,9 +115,12 @@
               class="lb-pod-emblem"
             />
             <span class="lb-pod-badge" :class="medalClass(row.rank)">{{ row.rank }}</span>
-            <span class="lb-pod-name">
-              {{ row.is_me ? 'YOU' : row.username }}
-              <template v-if="flagEmoji(row.country)"> {{ flagEmoji(row.country) }}</template>
+            <span class="lb-pod-who">
+              <span class="lb-pod-name">
+                {{ row.is_me ? 'YOU' : row.username }}
+                <template v-if="flagEmoji(row.country)"> {{ flagEmoji(row.country) }}</template>
+              </span>
+              <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="lb-medal" width="16" height="16" />
             </span>
             <span class="lb-pod-metric" :class="{ out: metric(row).out }">{{ metric(row).main }}</span>
             <span class="lb-pod-sub">{{ metric(row).sub }}</span>
@@ -94,12 +128,14 @@
         </div>
 
         <!-- Everyone else -->
-        <ol v-if="rest.length" ref="listEl" class="lb-list">
+        <ol v-if="rest.length" ref="listEl" class="lb-list" :class="{ 'lb-list--cup': tab === 'cup' }">
+          <template v-for="row in rest" :key="row.rank">
+          <li v-if="row.rank === firstBelowBar" class="lb-bar-line" aria-hidden="true">
+            <span>THE BAR · {{ cup?.bar.toLocaleString('en-US') }}</span>
+          </li>
           <li
-            v-for="row in rest"
-            :key="row.rank"
             class="lb-row"
-            :class="{ me: row.is_me, clickable: !!row.share_code }"
+            :class="{ me: row.is_me, clickable: !!row.share_code, below: belowBar(row) }"
             :role="row.share_code ? 'button' : undefined"
             :tabindex="row.share_code ? 0 : undefined"
             @click="openProfile(row)"
@@ -118,11 +154,13 @@
             >
               <span class="lb-name">{{ row.is_me ? 'YOU' : row.username }}</span>
             </BadgedName>
+            <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="lb-medal" width="16" height="16" />
             <span v-if="flagEmoji(row.country)" class="lb-flag" :title="row.country ?? ''">{{ flagEmoji(row.country) }}</span>
             <span class="lb-score" :class="{ out: metric(row).out }">
               {{ metric(row).main }}<template v-if="metric(row).sub"> · {{ metric(row).sub }}</template>
             </span>
           </li>
+          </template>
         </ol>
 
         <p v-if="footerLine" class="lb-context">{{ footerLine }}</p>
@@ -130,7 +168,7 @@
 
       <!-- Global weekly records: three skill archetypes get famous, not
            just the win grinders. -->
-      <section v-if="tab !== 'alltime' && lb.spotlights.value.length" class="lb-records">
+      <section v-if="tab !== 'alltime' && tab !== 'cup' && lb.spotlights.value.length" class="lb-records">
         <h3 class="lb-records-title">THIS WEEK'S RECORDS</h3>
         <div class="lb-records-strip">
           <button
@@ -152,6 +190,8 @@
     </div>
 
     <SiteFooter />
+
+    <CupSheet v-if="cupRulesOpen && cup" :cup="cup" @close="cupRulesOpen = false" />
   </div>
 </template>
 
@@ -172,10 +212,15 @@ import { useAuthStore } from '../stores/authStore'
 import { track } from '../utils/analytics'
 import Avatar from './Avatar.vue'
 import BadgedName from './BadgedName.vue'
+import CupSheet from './CupSheet.vue'
+import CupKnockout from './CupKnockout.vue'
+import { loadCup, loadCupBoard, useCup } from '../composables/useCup'
+import { CUP_SPOTS, cupMedal, cupTime, shortCountdown, type CupBoardRow } from '../utils/cup'
+import { fetchListMedals, listMedal } from '../composables/useCupPrizes'
 
 defineEmits<{ (e: 'back'): void }>()
 
-type Row = DailyRow | WeeklyRow
+type Row = DailyRow | WeeklyRow | CupBoardRow
 
 const lb = useLeaderboard()
 const authStore = useAuthStore()
@@ -191,7 +236,15 @@ const listEl = ref<HTMLElement | null>(null)
 const motion = useMotion()
 
 // The all-time board renders itself, so `rows` only ever feeds the podium.
-const rows = computed<Row[]>(() => (tab.value === 'daily' ? lb.daily.value : lb.weekly.value))
+const { cup, board: cupBoard, probed: cupProbed, knockoutBoard } = useCup()
+/** After the close the cup tab shows the knockout, with the race one tap away. */
+const hasKnockout = computed(() => !!knockoutBoard.value?.rounds.length)
+const cupView = ref<'knockout' | 'race'>('knockout')
+const cupLoading = ref(false)
+const cupRulesOpen = ref(false)
+const rows = computed<Row[]>(() =>
+    tab.value === 'daily' ? lb.daily.value : tab.value === 'cup' ? cupBoard.value : lb.weekly.value,
+)
 // Podium renders 2nd · 1st · 3rd so the champion holds the center.
 const podium = computed(() => {
     const top = rows.value.slice(0, 3)
@@ -210,6 +263,7 @@ watch(rows, (rs) => {
     if (ids.length) {
         void fetchBadges(ids)
         void fetchPresence(ids)
+        void fetchListMedals(ids)
     }
 }, { immediate: true })
 
@@ -240,6 +294,10 @@ watch(currentRoute, (r) => {
 watch(() => lb.alltimeAvailable.value, (ok) => {
     if (!ok && tab.value === 'alltime') tab.value = 'daily'
 })
+// Same for the cup tab outside a cup week.
+watch([cupProbed, cup], ([done, c]) => {
+    if (done && !c && tab.value === 'cup') tab.value = 'daily'
+})
 
 // 'global' rather than an absent param: an unset value would be
 // indistinguishable from the event not firing at all in GA4.
@@ -262,6 +320,7 @@ function clock(secs: number): string {
 }
 
 function metric(row: Row): { main: string; sub: string; out: boolean } {
+    if ('points' in row) return { main: row.points.toLocaleString('en-US'), sub: '', out: false }
     if ('result' in row) {
         return row.result === 'won'
             ? { main: `${row.effort} MOVES`, sub: clock(row.duration_secs), out: false }
@@ -284,7 +343,37 @@ const dealCountdown = computed(() =>
     formatCountdown(msUntilLocalMidnight(new Date(now.value))),
 )
 
+// The gold line sits above the first row under the bar.
+const firstBelowBar = computed(() => {
+    const c = cup.value
+    if (tab.value !== 'cup' || !c) return null
+    return cupBoard.value.slice(3).find(r => r.points < c.bar)?.rank ?? null
+})
+function belowBar(row: Row): boolean {
+    return tab.value === 'cup' && !!cup.value && 'points' in row && row.points < cup.value.bar
+}
+const cupClosed = computed(() => !!cup.value && now.value >= Date.parse(cup.value.closes_at))
+const cupBarLabel = computed(() => {
+    const c = cup.value
+    if (!c) return ''
+    if (cupClosed.value) return 'the final bar'
+    if (!c.bar_live) return `the bar · ${Math.max(0, CUP_SPOTS - c.above_bar)} spots left`
+    return c.next_rise_at ? `the bar · rises in ${shortCountdown(Date.parse(c.next_rise_at) - now.value)}` : 'the bar · set until the close'
+})
+function openCupRules() {
+    if (!cup.value) return
+    track('cup_rules_opened', { cup: cup.value.id })
+    cupRulesOpen.value = true
+}
+
 const footerLine = computed(() => {
+    if (tab.value === 'cup') {
+        const c = cup.value
+        if (!c?.players) return ''
+        const parts = [`${c.players.toLocaleString('en-US')} PLAYERS IN THE CUP THIS WEEK`]
+        if (c.my_rank && c.my_rank > cupBoard.value.length) parts.unshift(`YOU'RE #${c.my_rank} WITH ${(c.my_points ?? 0).toLocaleString('en-US')}`)
+        return parts.join(' · ')
+    }
     const ctx = tab.value === 'daily' ? lb.dailyContext.value : lb.weeklyContext.value
     const parts: string[] = []
     if (ctx?.total_players) {
@@ -321,11 +410,24 @@ watch([tab, () => lb.loading.value], async () => {
     animateIn()
 })
 
+/** The cup tab exists only while a cup runs; its standings load only when it is open. */
+async function loadCupTab() {
+    cupLoading.value = true
+    try {
+        await loadCup(authStore.user?.id ?? null)
+        if (tab.value === 'cup') await loadCupBoard()
+    } finally {
+        cupLoading.value = false
+    }
+}
+watch(tab, (t) => { if (t === 'cup') void loadCupTab() })
+
 onMounted(() => {
     void lb.fetchBoards()
     // Separate probe: a project without leaderboards-alltime.sql keeps the
     // other two tabs rather than losing the whole page.
     void lb.fetchAlltime()
+    void loadCupTab()
     // Ticks to the second: at 30s with whole-minute display the number sat
     // unchanged for up to a minute and read as static text.
     ticker = window.setInterval(() => { now.value = Date.now() }, 1000)
@@ -506,7 +608,16 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
 .lb-pod-badge.silver { background: #c9ced6; }
 .lb-pod-badge.bronze { background: #cd7f32; }
 
+.lb-pod-who {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  max-width: 100%;
+  margin-top: var(--spacing-1);
+}
+
 .lb-pod-name {
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -515,7 +626,6 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
   font-size: var(--text-xs);
   letter-spacing: 0.06em;
   color: var(--text-primary);
-  margin-top: var(--spacing-1);
 }
 
 .lb-pod.me .lb-pod-name { color: var(--color-neon-blue); }
@@ -594,6 +704,14 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
 
 .lb-row.me .lb-name {
   color: var(--color-neon-blue);
+}
+
+.lb-medal {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  vertical-align: -2px;
 }
 
 .lb-flag {
@@ -698,5 +816,142 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
   .lb-podium { gap: var(--spacing-2); }
   .lb-pod { padding: var(--spacing-2) var(--spacing-1); }
   .lb-pod-name { font-size: 0.62rem; }
+}
+
+/* ---- Mercy Cup tab ---- */
+
+.lb-tab--cup.active {
+  background: color-mix(in srgb, var(--color-cup) 14%, transparent);
+  color: var(--color-cup);
+}
+
+.lb-cup {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-4);
+  padding: var(--spacing-3) var(--spacing-4);
+  background:
+    radial-gradient(100% 90% at 0% 0%, color-mix(in srgb, var(--color-cup) 12%, transparent), transparent 70%),
+    var(--surface-metal-dark);
+  border: 1px solid color-mix(in srgb, var(--color-cup) 28%, transparent);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-body);
+}
+
+.lb-cup-medal {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+.lb-cup-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-1);
+}
+
+.lb-cup-title {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.lb-cup-sub {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.lb-cup-rules {
+  min-height: 44px;
+  margin: calc(-1 * var(--spacing-3)) 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-cup);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.lb-cup-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--spacing-1);
+}
+
+.lb-cup-bar-value {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-cup);
+}
+
+.lb-cup-bar-label {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.lb-bar-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) 0;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--color-cup);
+}
+
+.lb-bar-line::before,
+.lb-bar-line::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-cup-dim);
+}
+
+.lb-row.below {
+  opacity: 0.55;
+}
+
+.lb-cup-toggle {
+  align-self: flex-end;
+  min-height: 44px;
+  margin: calc(-1 * var(--spacing-3)) 0 var(--spacing-1);
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  color: var(--color-cup);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.lb-list--cup .lb-score {
+  color: var(--color-cup);
+}
+
+.lb-list--cup .lb-row.me .lb-name {
+  color: var(--color-cup);
+}
+
+.lb-list--cup .lb-row.me {
+  background: color-mix(in srgb, var(--color-cup) 9%, transparent);
+  border-color: color-mix(in srgb, var(--color-cup) 35%, transparent);
 }
 </style>

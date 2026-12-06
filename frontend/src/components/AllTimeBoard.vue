@@ -109,6 +109,7 @@
               </td>
               <td class="c-player">
                 <span class="at-username">{{ row.is_me ? 'YOU' : row.username }}</span>
+                <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="at-medal" width="16" height="16" />
                 <span v-if="flagEmoji(row.country)" class="at-flag" :title="row.country ?? ''">{{ flagEmoji(row.country) }}</span>
               </td>
               <td class="c-num">{{ row.games.toLocaleString() }}</td>
@@ -158,6 +159,7 @@ import { navigate } from '../utils/routes'
 import { useBadges } from '../composables/useBadges'
 import { usePresence } from '../composables/usePresence'
 import type { AlltimeRow, AlltimeContext, Champion, CountryOption } from '../composables/useLeaderboard'
+import { fetchListMedals, listMedal } from '../composables/useCupPrizes'
 
 const props = defineProps<{
     rows: AlltimeRow[]
@@ -183,6 +185,7 @@ watch(() => props.rows, (rs) => {
     if (ids.length) {
         void fetchBadges(ids)
         void fetchPresence(ids)
+        void fetchListMedals(ids)
     }
 }, { immediate: true })
 
@@ -395,6 +398,15 @@ function openProfile(code: string | null | undefined) {
 
 .at-table th.c-player { text-align: left; }
 .at-table th.c-points { color: var(--color-hazard); }
+
+.at-medal {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: var(--spacing-1);
+  object-fit: contain;
+  vertical-align: -2px;
+}
 
 .at-row { border-bottom: 1px solid rgba(255, 255, 255, 0.045); }
 .at-row.clickable { cursor: pointer; }

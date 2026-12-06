@@ -49,10 +49,18 @@
           <span class="hud-audio-label">AUDIO</span>
           <span class="hud-audio-dot"></span>
         </button>
-        <VoiceMicCluster :can-moderate="mpStore.isHost" />
+        <VoiceMicCluster v-if="!mpStore.isViewer" :can-moderate="mpStore.isHost" />
         <SettingsButton />
       </template>
     </SurveillanceBar>
+
+    <!-- A Mercy Cup table: which game of three, and who is watching. Above the
+         status row, so the turn line sits under it. -->
+    <div v-if="cup" class="cup-pill" role="status">
+      <span class="cup-pill-dot" aria-hidden="true"></span>
+      <span>{{ cupPillText }}</span>
+      <span v-if="cup.watching > 0" class="cup-pill-watching">· {{ cup.watching.toLocaleString('en-US') }} watching</span>
+    </div>
 
     <!-- Status ticker — own row between the bar and the pit; also carries the
          "who played what" action feed as its event text. -->
@@ -140,7 +148,19 @@
     <BadgeUpBanner />
 
     <!-- Quick chat: preset phrases relayed by the room, bubbles over seats -->
-    <QuickChat />
+    <!-- Viewers at a cup table can't talk to the players, so no quick chat. -->
+    <QuickChat v-if="!mpStore.isViewer" />
+
+    <!-- Watching a cup table: back a player while voting is open. -->
+    <CupVoteSheet
+      v-if="mpStore.isViewer && cup && cup.votes && gameStatus !== 'finished' && !showLeaveConfirm"
+      :table="cup.table"
+      :votes="cup.votes"
+      :names="presenceNames"
+      :open="!!cup.votingOpen"
+      :pick="mpStore.cupVote"
+      @vote="mpStore.voteCup"
+    />
 
     <!-- Color Picker Modal (for regular Wild cards) -->
     <ColorPickerModal 
@@ -225,8 +245,21 @@
       <button class="spectator-hud__leave" @click="leaveGame">LEAVE</button>
     </div>
 
+    <CupResult
+      v-if="cup?.done && gameStatus !== 'playing' && !showKO"
+      :cup-id="cup.cupId"
+      :round="cup.round"
+      :table="cup.table"
+      :totals="cup.totals"
+      :my-user-id="(authStore.user?.id ?? null)"
+      :viewer="mpStore.isViewer"
+      :names="presenceNames"
+      @leave="leaveFromGameOver"
+      @see-cup="seeCup"
+    />
+
     <GameOverModal
-      v-if="gameStatus === 'finished' && !opponentLeft && !showKO"
+      v-if="gameStatus === 'finished' && !opponentLeft && !showKO && !cup?.done && !mpStore.isViewer"
       :is-winner="isMpWinner"
       :winner-name="winnerName"
       :opponent-name="opponentDisplayName"
@@ -234,8 +267,8 @@
       :is-anonymous="authStore.isAnonymous"
       mode="mp"
       :can-rematch="mpStore.isHost"
-      :at-table="mpStore.isPublicRoom"
-      :notice="mpStore.error"
+      :at-table="mpStore.isPublicRoom || !!cup"
+      :notice="cupNotice || mpStore.error"
       :is-spectator="amEliminated"
       :placement="mpStore.myPlacement"
       :total-players="mpStore.gamePlayers.length"
@@ -249,12 +282,14 @@
          against losing their seat in the host's next rematch. -->
     <ConfirmDialog
       :open="showLeaveConfirm"
-      :title="amEliminated ? 'Stop watching?' : 'Leave the game?'"
-      :message="amEliminated
+      :title="amEliminated || mpStore.isViewer ? 'Stop watching?' : 'Leave the game?'"
+      :message="mpStore.isViewer
+        ? 'You\'ll return to the lobby. You can watch again from the cup board.'
+        : amEliminated
         ? 'You\'ll return to the lobby. Stick around instead and the host\'s rematch deals you back in.'
         : 'You\'ll forfeit this round and return to the lobby. You can rejoin from the same device while the game is live.'"
       confirm-label="LEAVE"
-      :cancel-label="amEliminated ? 'KEEP WATCHING' : 'STAY'"
+      :cancel-label="amEliminated || mpStore.isViewer ? 'KEEP WATCHING' : 'STAY'"
       @confirm="confirmLeave"
       @cancel="showLeaveConfirm = false"
     />
@@ -300,6 +335,10 @@ import BattlePit from './BattlePit.vue'
 import StatusPanel from './StatusPanel.vue'
 import PlayerConsoleBar from './PlayerConsoleBar.vue'
 import GameOverModal from './GameOverModal.vue'
+import CupResult from './CupResult.vue'
+import CupVoteSheet from './CupVoteSheet.vue'
+import { rankTable } from '@cupScoring'
+import { navigate } from '../../utils/routes'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import ReportPlayerDialog from './ReportPlayerDialog.vue'
 import FxLayer from './FxLayer.vue'
@@ -321,6 +360,28 @@ import { useHeatWiring, useWildFloodWiring, useStackCamWiring, slamMagnitude, ST
 const emit = defineEmits<{ (e: 'claim-account'): void }>()
 
 const mpStore = useMultiplayerStore()
+
+// --- Mercy Cup tables ---
+const cup = computed(() => mpStore.cupTable)
+const CUP_ROUND = ['', 'ROUND 1', 'SEMI-FINAL', 'FINAL']
+const cupPillText = computed(() => cup.value
+  ? `${CUP_ROUND[cup.value.round]} · TABLE ${cup.value.table} · GAME ${cup.value.game} OF ${cup.value.games}`
+  : '')
+const presenceNames = computed(() => Object.fromEntries(mpStore.presence.map(p => [p.userId, p.name])))
+/** Between a cup table's games: where you stand and that the next one is coming. */
+const cupNotice = computed(() => {
+  const c = cup.value
+  if (!c || c.done) return ''
+  const ranked = rankTable(c.totals, c.totals.map(t => t.userId))
+  const i = ranked.findIndex(r => r.userId === (authStore.user?.id ?? null))
+  const played = c.game - 1
+  const where = i >= 0 ? ` You're ${i + 1}${['st', 'nd', 'rd'][i] ?? 'th'} with ${ranked[i]!.points.toLocaleString('en-US')} points.` : ''
+  return `After game ${played} of ${c.games}.${where} Game ${c.game} deals in a few seconds.`
+})
+async function seeCup() {
+  await mpStore.leaveGame()
+  void navigate({ name: 'leaderboard', tab: 'cup' })
+}
 const authStore = useAuthStore()
 const voiceStore = useVoiceStore()
 
@@ -348,7 +409,7 @@ const pendingCard = ref<Card | null>(null)
 // An opponent caught on 1 card without calling UNO — we can penalize them.
 const caughtTarget = computed(() => {
   const id = mpStore.catchableUserId
-  if (!id || id === authStore.user?.id) return null
+  if (!id || id === authStore.user?.id || mpStore.isViewer) return null
   const p = mpStore.gamePlayers.find(pl => pl.user_id === id)
   if (!p || ((p.hand as Card[])?.length || 0) !== 1) return null
   return p
@@ -900,6 +961,8 @@ watch(gameStatus, (now, prev) => {
     music.start()
   } else if (now === 'finished' && prev !== 'finished') {
     music.duck()
+    // A cup viewer watched this game; it is not theirs to record.
+    if (mpStore.isViewer) return
     // Persist lifetime stats once per game-end.
     const gameId = mpStore.currentGame?.id
     if (gameId && recordedGameIds.has(gameId)) return
@@ -1072,7 +1135,8 @@ async function confirmLeave() {
 // Primary CTA on the game-over modal: the host restarts the same room
 // (server re-deals to everyone still connected); guests leave.
 async function handleGameOverPrimary() {
-  if (mpStore.isPublicRoom) {
+  // A cup table deals its next game itself, like a public table.
+  if (mpStore.isPublicRoom || cup.value) {
     mpStore.closeResults()
     return
   }
@@ -1101,6 +1165,39 @@ async function handleUpgrade() {
 </style>
 
 <style scoped>
+.cup-pill {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: var(--spacing-1) auto 0;
+  padding: var(--spacing-1) var(--spacing-3);
+  border: 1px solid color-mix(in srgb, var(--color-cup) 40%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-concrete) 85%, transparent);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-primary);
+  width: fit-content;
+  max-width: calc(100% - var(--spacing-8));
+  white-space: nowrap;
+}
+
+.cup-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-alert);
+}
+
+.cup-pill-watching {
+  letter-spacing: 0;
+  font-weight: 600;
+  color: var(--color-neon-green);
+}
+
 /* Realtime reconnect pill — top-center floating indicator */
 .reconnect-pill {
   position: fixed;
