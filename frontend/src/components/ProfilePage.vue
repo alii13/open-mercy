@@ -123,6 +123,11 @@
             <span>Joined {{ memberSince }}</span>
           </p>
 
+          <p v-if="headerMedal" class="pp-cup-chip">
+            <img :src="headerMedal.src" alt="" width="24" height="24" />
+            <span>{{ headerMedal.title }}</span>
+          </p>
+
           <div v-if="socialLinks.length || (isOwn && pp.socials.value)" class="pp-socials">
             <a
               v-for="s in socialLinks"
@@ -424,7 +429,7 @@ import { openPhotoSheet } from '../composables/usePhotoSheet'
 import { avatarsAvailable } from '../composables/useAvatars'
 import ShareStatsCard from './ShareStatsCard.vue'
 import { siteOrigin } from '../utils/siteOrigin'
-import { cupMedal, cupTime, TIER_BY_PLACE } from '../utils/cup'
+import { bestMedal, cupMedal, cupTime, medalTitle, TIER_BY_PLACE } from '../utils/cup'
 import { loadTrophies, myPrizes, setMedalVisible, startCupBoost, type Trophy as CupTrophy } from '../composables/useCupPrizes'
 
 const props = defineProps<{ code: string }>()
@@ -488,6 +493,12 @@ const badgeInfo = computed(() => (p.value?.user_id ? badges.value[p.value.user_i
 const otherTrophies = ref<CupTrophy[]>([])
 const trophies = computed(() => (isOwn.value ? myPrizes.value : otherTrophies.value))
 const PLACE_LABEL = ['', 'CHAMPION', '2ND PLACE', '3RD PLACE']
+/** The chip under their name: the best medal they show. */
+const headerMedal = computed(() => {
+  const m = bestMedal(trophies.value)
+  const src = m ? cupMedal(m.cup_id, TIER_BY_PLACE[m.place]) : null
+  return m && src ? { src, title: medalTitle(m.cup_id, m.place) } : null
+})
 watch(() => [p.value?.user_id, isOwn.value] as const, async ([id, own]) => {
   otherTrophies.value = []
   if (!id) return
@@ -1210,6 +1221,29 @@ watch(() => props.code, (code) => {
   height: 8px;
   border-radius: var(--radius-pill);
   background: var(--color-neon-green);
+}
+
+.pp-cup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: var(--spacing-1) 0 0;
+  padding: var(--spacing-2) var(--spacing-3) var(--spacing-2) var(--spacing-2);
+  border: 1px solid color-mix(in srgb, var(--color-cup) 25%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-cup-dim) 10%, transparent);
+  color: var(--color-cup);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+}
+
+.pp-cup-chip img {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
 }
 
 .pp-socials {

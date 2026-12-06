@@ -8,7 +8,7 @@
 
 import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
-import type { CupBoardRow, CupRow, KnockoutBoard, KnockoutRow, LiveTable } from '../utils/cup'
+import { cupChampion, type CupBoardRow, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable } from '../utils/cup'
 
 const GAME_SERVER = (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || 'https://uno-game-server.shekhaliul44.workers.dev'
 
@@ -22,6 +22,9 @@ const knockoutBoard = ref<KnockoutBoard | null>(null)
 const live = ref<Record<string, LiveTable | null>>({})
 /** Whether the signed-in player follows this week's knockout. */
 const following = ref(false)
+/** Last week's champion, named on the race card until the bar starts to rise. */
+const champion = ref<string | null>(null)
+let championFor = 0
 /** True once the first read has answered, so a deep link knows whether the tab exists. */
 const probed = ref(false)
 let loadedFor: string | null | undefined
@@ -36,6 +39,7 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
         const c = await supabase.rpc('current_cup')
         if (loadedFor !== userId) return
         cup.value = c.error ? null : (((c.data ?? []) as CupRow[])[0] ?? null)
+        if (cup.value && cup.value.id > 1 && !cup.value.bar_live) void loadChampion(cup.value.id)
         // Knockout rows exist only once a race has closed, or for a rehearsal
         // when no race runs: skip the read while the race is open.
         const raceOpen = !!cup.value && Date.now() < Date.parse(cup.value.closes_at)
@@ -55,6 +59,18 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
         // Offline: keep whatever the last good read showed.
     } finally {
         probed.value = true
+    }
+}
+
+/** Once per visit: the card shows the name only while the bar has not started to rise. */
+async function loadChampion(cupId: number): Promise<void> {
+    if (championFor === cupId) return
+    championFor = cupId
+    try {
+        const { data, error } = await supabase.rpc('cup_knockout_board', { p_cup: cupId - 1 })
+        champion.value = error || !data ? null : cupChampion(data as KnockoutBoard)
+    } catch {
+        championFor = 0
     }
 }
 
@@ -131,5 +147,5 @@ export async function checkInCup(round: number, userId: string): Promise<string>
 }
 
 export function useCup() {
-    return { cup, board, probed, knockout, knockoutBoard, live, following }
+    return { cup, board, probed, knockout, knockoutBoard, live, following, champion }
 }

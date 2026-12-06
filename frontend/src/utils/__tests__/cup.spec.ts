@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cupCard, knockoutCard, type CupRow, type KnockoutRow } from '../cup'
+import { bestMedal, cupCard, cupChampion, knockoutCard, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -84,5 +84,23 @@ describe('the knockout card', () => {
     it('tells a reserve who checked in that every seat was filled', () => {
         const card = knockoutCard(entry({ role: 'reserve', seed: 51, status: 'no_show', checked_in: true, round_seated: true }), at(SAT_START))
         expect(card.title).toBe('All the qualifiers showed up. Thanks for standing by.')
+    })
+})
+
+describe('cup champion and best medal', () => {
+    const player = (username: string, place: number | null) => ({ user_id: username, username, share_code: null, country: null, seed: 1, points: 0, wins: 0, place })
+    const table = (round: 1 | 2 | 3, players: ReturnType<typeof player>[]) => ({ round, table_no: 1, room_code: `R${round}`, finished: true, players })
+
+    it("names the final's winner, and no one before the final is played", () => {
+        const board: KnockoutBoard = { rounds: [], tables: [table(2, [player('SemiWinner', 1)]), table(3, [player('Runner', 2), player('Champ', 1)])] }
+        expect(cupChampion(board)).toBe('Champ')
+        expect(cupChampion({ rounds: [], tables: [table(2, [player('SemiWinner', 1)]), table(3, [player('Champ', null)])] })).toBeNull()
+    })
+
+    it('shows the best medal they chose to show: higher place first, then the latest cup', () => {
+        const t = (cup_id: number, place: number, show?: boolean) => ({ cup_id, place, awarded_at: '', players: 0, show })
+        expect(bestMedal([t(1, 2), t(3, 2), t(2, 3)])).toMatchObject({ cup_id: 3, place: 2 })
+        expect(bestMedal([t(1, 1, false), t(2, 3, true)])).toMatchObject({ cup_id: 2, place: 3 })
+        expect(bestMedal([t(1, 1, false)])).toBeNull()
     })
 })
