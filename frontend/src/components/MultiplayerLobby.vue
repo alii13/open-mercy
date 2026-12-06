@@ -100,8 +100,11 @@
       </div>
 
       <!-- No active game — focused entry view with one primary CTA -->
-      <div v-if="!mpStore.currentGame" class="lobby-entry">
+      <div v-if="!mpStore.currentGame" class="lobby-entry" :class="{ 'has-cup': !!cup }">
         <h1 class="entry-heading">HOW DO YOU WANT TO PLAY?</h1>
+
+        <!-- The weekly Mercy Cup. Renders nothing outside a cup week. -->
+        <CupCard />
 
         <!-- The daily loop: the deal is the reason to play today, the board is
              the reason to come back tomorrow. Deliberately flat siblings
@@ -634,6 +637,8 @@ import { usePresence } from '../composables/usePresence'
 import InviteFriends from './InviteFriends.vue'
 import WhatsNew from './WhatsNew.vue'
 import Inbox from './Inbox.vue'
+import CupCard from './CupCard.vue'
+import { useCup } from '../composables/useCup'
 import AnnouncementChip from './AnnouncementChip.vue'
 import PublicTableCard from './PublicTableCard.vue'
 // The 3D table is its own chunk: three.js loads only when a room opens.
@@ -677,6 +682,7 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const mpStore = useMultiplayerStore()
 const retention = useRetentionStore()
+const { cup } = useCup()
 
 // Re-read on every mount: the lobby unmounts while the daily game plays, so
 // returning from it always shows the fresh done state.
@@ -1812,6 +1818,15 @@ function copyLink() {
   .lobby-entry > .mode-list { flex-direction: row; }
   .mode-list > .mode-item { flex: 1; min-width: 0; }
   .streak-keep-link { grid-column: 1 / -1; grid-row: 5; }
+  /* A cup week puts the cup card on its own row under the title and moves
+     every other card down one. */
+  .cup-card { grid-column: 1 / -1; grid-row: 2; }
+  .lobby-entry.has-cup .daily-card       { grid-row: 3; }
+  .lobby-entry.has-cup .create-card      { grid-row: 3; }
+  .lobby-entry.has-cup .board-card       { grid-row: 4 / span 2; }
+  .lobby-entry.has-cup .mode-list        { grid-row: 4; }
+  .lobby-entry.has-cup .public-table     { grid-row: 5; }
+  .lobby-entry.has-cup .streak-keep-link { grid-row: 6; }
 
   /* Whichever card is shorter gets stretched to its row, so pin the board's
      link to the bottom — the slack then lands in the list, where more entries

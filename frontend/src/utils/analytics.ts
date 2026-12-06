@@ -87,6 +87,10 @@
  *   inbox_message_opened  { message_id }    — a message was opened
  *   inbox_button_clicked  { message_id }    — a message's button was taken
  *
+ * Mercy Cup (supabase/mercy-cup.sql). cup is the cup number.
+ *   cup_card_opened       { cup, state: open|in|chasing|closed } — lobby card tapped
+ *   cup_rules_opened      { cup }           — How it works opened on the cup board
+ *
  * The same card asking a question. `poll_shown` is the denominator: an answer
  * rate is the only way to tell a poll people ignored from one nobody was
  * shown, and the vote table cannot tell them apart on its own.
