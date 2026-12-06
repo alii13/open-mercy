@@ -39,6 +39,12 @@ export function seatTables(qualifiers: string[], reserves: string[], tables: num
 }
 
 const HOUR = 3_600_000
+/**
+ * The top 50 are fixed this long after the close, so a game played just
+ * before it whose result save is still retrying (up to about 15 minutes)
+ * counts before the knockout list is drawn.
+ */
+export const CUP_CLOSE_GRACE_MS = 20 * 60_000
 
 export interface CupRoundTimes {
     checkin: number
@@ -59,7 +65,7 @@ export interface CupSchedule {
  */
 export function cupSchedule(close: number): CupSchedule {
     return {
-        close,
+        close: close + CUP_CLOSE_GRACE_MS,
         invites: close + HOUR,
         rounds: {
             1: { checkin: close + 22.5 * HOUR, start: close + 23 * HOUR },
@@ -111,6 +117,8 @@ export interface CupSeries {
     lastGame?: number
     /** The final order, kept so the director reads exactly what the table reported. */
     results?: { user_id: string; points: number; wins: number }[]
+    /** Everyone dealt into at least one game: only they take a place. */
+    dealt?: string[]
 }
 
 export function newSeries(roster: string[]): CupSeries {
@@ -124,15 +132,16 @@ export function addGame(series: CupSeries, lines: Record<string, CupGameLine>): 
         const t = totals[id] ?? { points: 0, wins: 0 }
         totals[id] = { points: t.points + cupGamePoints(l), wins: t.wins + (l.won ? 1 : 0) }
     }
-    return { ...series, played: series.played + 1, totals }
+    return { ...series, played: series.played + 1, totals, dealt: [...new Set([...(series.dealt ?? []), ...Object.keys(lines)])] }
 }
 
 /**
- * The table's result, best first. When no game could be dealt (fewer than
- * two players came), the players who did come rank above those who did not.
+ * The table's result, best first. Only players who were dealt a game rank;
+ * when no game could be dealt (fewer than two came), the ones who came do.
+ * Everyone else takes no place, so they go out and win nothing.
  */
 export function seriesResults(series: CupSeries, roster: string[], present: string[] = []): { user_id: string; points: number; wins: number }[] {
-    const totals = roster.map(id => ({ userId: id, ...(series.totals[id] ?? { points: 0, wins: 0 }) }))
-    const order = series.played === 0 ? [...roster.filter(id => present.includes(id)), ...roster.filter(id => !present.includes(id))] : roster
-    return rankTable(totals, order).map(t => ({ user_id: t.userId, points: t.points, wins: t.wins }))
+    const ranked = roster.filter(id => (series.played === 0 ? present : series.dealt ?? []).includes(id))
+    const totals = ranked.map(id => ({ userId: id, ...(series.totals[id] ?? { points: 0, wins: 0 }) }))
+    return rankTable(totals, ranked).map(t => ({ user_id: t.userId, points: t.points, wins: t.wins }))
 }

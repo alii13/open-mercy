@@ -36,7 +36,7 @@ describe('the Mercy Cup knockout SQL', () => {
     })
 
     it('lets only the game server run the weekend', () => {
-        for (const fn of ['cup_close\\(int\\)', 'cup_send_invites\\(int\\)', 'cup_save_tables\\(int, smallint, jsonb\\)', 'cup_save_table_result\\(int, smallint, int, jsonb\\)']) {
+        for (const fn of ['cup_close\\(int\\)', 'cup_send_invites\\(int\\)', 'cup_save_tables\\(int, smallint, jsonb\\)', 'cup_save_table_result\\(int, smallint, int, text, jsonb\\)']) {
             expect(ko).toMatch(new RegExp(`revoke execute on function public\\.${fn} from public, anon, authenticated;`))
             expect(ko).not.toMatch(new RegExp(`grant execute on function public\\.${fn} to (anon|authenticated)`))
         }

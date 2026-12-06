@@ -146,7 +146,7 @@ begin
     for e in
         select ce.user_id, ce.role, ce.seed, coalesce(u.is_anonymous, false) as guest
         from cup_entries ce join auth.users u on u.id = ce.user_id
-        where ce.cup_id = p_cup and ce.round = 1
+        where ce.cup_id = p_cup and ce.round = 1 and ce.status <> 'removed'
     loop
         if e.role = 'qualifier' and not e.guest then
             perform send_inbox_message(
@@ -263,8 +263,10 @@ end;
 $$;
 
 -- A table finished. p_results: [{user_id, points, wins}], best first.
--- Returns true when this was the round's last table.
-create or replace function public.cup_save_table_result(p_cup int, p_round smallint, p_table int, p_results jsonb)
+-- Returns true when this was the round's last table. p_room must be the
+-- table's saved room: a stray room opened by a retried seating is ignored.
+drop function if exists public.cup_save_table_result(int, smallint, int, jsonb);
+create or replace function public.cup_save_table_result(p_cup int, p_round smallint, p_table int, p_room text, p_results jsonb)
 returns boolean
 language plpgsql
 security definer
@@ -273,8 +275,12 @@ as $$
 declare
     left_to_play int;
 begin
+    -- One table result at a time per round, so the last two tables reporting
+    -- together can't both miss that the round is over.
+    perform 1 from cup_rounds where cup_id = p_cup and round = p_round for update;
+
     update cup_tables set finished_at = now()
-    where cup_id = p_cup and round = p_round and table_no = p_table and finished_at is null;
+    where cup_id = p_cup and round = p_round and table_no = p_table and room_code = p_room and finished_at is null;
     if found then
         update cup_entries ce set points = (r.value->>'points')::int, wins = (r.value->>'wins')::int, place = r.ordinality
         from jsonb_array_elements(p_results) with ordinality r
@@ -329,13 +335,13 @@ revoke execute on function public.cup_send_invites(int) from public, anon, authe
 revoke execute on function public.cup_lineup(int, smallint) from public, anon, authenticated;
 revoke execute on function public.cup_save_tables(int, smallint, jsonb) from public, anon, authenticated;
 revoke execute on function public.cup_finish_round(int, smallint) from public, anon, authenticated;
-revoke execute on function public.cup_save_table_result(int, smallint, int, jsonb) from public, anon, authenticated;
+revoke execute on function public.cup_save_table_result(int, smallint, int, text, jsonb) from public, anon, authenticated;
 revoke execute on function public.cup_director_state() from public, anon, authenticated;
 grant execute on function public.cup_close(int) to service_role;
 grant execute on function public.cup_send_invites(int) to service_role;
 grant execute on function public.cup_lineup(int, smallint) to service_role;
 grant execute on function public.cup_save_tables(int, smallint, jsonb) to service_role;
-grant execute on function public.cup_save_table_result(int, smallint, int, jsonb) to service_role;
+grant execute on function public.cup_save_table_result(int, smallint, int, text, jsonb) to service_role;
 grant execute on function public.cup_finish_round(int, smallint) to service_role;
 grant execute on function public.cup_director_state() to service_role;
 
@@ -354,7 +360,10 @@ begin
     if auth.uid() is null then
         return 'not_invited';
     end if;
-    select cr.* into r from cup_rounds cr join cups c on c.id = cr.cup_id
+    -- The caller's own cup this week, so a rehearsal cup can't hide the real one.
+    select cr.* into r from cup_rounds cr
+    join cups c on c.id = cr.cup_id
+    join cup_entries ce on ce.cup_id = cr.cup_id and ce.round = cr.round and ce.user_id = auth.uid()
     where cr.round = p_round and now() >= c.starts_at and now() < c.starts_at + interval '7 days'
     order by c.starts_at desc limit 1;
     if not found then

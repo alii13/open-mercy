@@ -65,8 +65,9 @@ describe('the cup schedule', () => {
 
     it('says which steps are due, in order, and none twice', () => {
         const none = { closed: false, invited: false, seated: [] as number[], finished: [] as number[] }
-        expect(dueSteps(s, none, close - 1)).toEqual([])
-        expect(dueSteps(s, none, close + 1)).toEqual(['close'])
+        // The close waits for result saves that are still retrying.
+        expect(dueSteps(s, none, close + 60_000)).toEqual([])
+        expect(dueSteps(s, none, s.close + 1)).toEqual(['close'])
         expect(dueSteps(s, { ...none, closed: true }, s.invites)).toEqual(['invite'])
         const afterInvites = { ...none, closed: true, invited: true }
         expect(dueSteps(s, afterInvites, s.rounds[1].start)).toEqual(['seat-1'])
@@ -93,8 +94,9 @@ describe('a cup table series', () => {
         ])
     })
 
-    it('puts the players who showed up first when no game could be dealt', () => {
-        const s = newSeries(['a', 'b', 'c'])
-        expect(seriesResults(s, ['a', 'b', 'c'], ['c']).map(r => r.user_id)).toEqual(['c', 'a', 'b'])
+    it('ranks only the players who were dealt a game, or who came when none could be', () => {
+        expect(seriesResults(newSeries(['a', 'b', 'c']), ['a', 'b', 'c'], ['c']).map(r => r.user_id)).toEqual(['c'])
+        const s = addGame(newSeries(['a', 'b', 'c']), { a: line(false), b: line(true) })
+        expect(seriesResults(s, ['a', 'b', 'c']).map(r => r.user_id)).toEqual(['b', 'a'])
     })
 })

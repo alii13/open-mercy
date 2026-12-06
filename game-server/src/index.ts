@@ -368,6 +368,8 @@ export class GameRoomDO {
     private createTimes = new Map<string, number[]>()
     // Last director pass; only the '!cup' instance uses this.
     private lastCupTick = 0
+    private cupPass: Promise<void> | null = null
+    private cupAgain = false
 
     constructor(private ctx: DurableObjectState, private env: Env) {}
 
@@ -869,7 +871,7 @@ export class GameRoomDO {
         try {
             await cupDirectorStub(this.env).fetch('https://do/cup-table-done', {
                 method: 'POST',
-                body: JSON.stringify({ cupId: cup.cupId, round: cup.round, table: cup.table, results: done.results }),
+                body: JSON.stringify({ cupId: cup.cupId, round: cup.round, table: cup.table, room: room.code, results: done.results }),
             })
         } catch (err) {
             // The director's own rounds read /cup-status and pick the result up.
@@ -877,8 +879,32 @@ export class GameRoomDO {
         }
     }
 
-    /** One director pass, then sleep until the next thing is due. */
+    /**
+     * One director pass at a time. The pass awaits Supabase and other rooms,
+     * which lets the alarm, the cron and a table's report in meanwhile; two
+     * passes at once could seat a round twice. A call during a pass runs one
+     * more pass after it, so a fresh table result is never missed.
+     */
     private async runCupDirector(): Promise<void> {
+        if (this.cupPass) {
+            this.cupAgain = true
+            return this.cupPass
+        }
+        this.cupPass = (async () => {
+            do {
+                this.cupAgain = false
+                await this.cupDirectorPass()
+            } while (this.cupAgain)
+        })()
+        try {
+            await this.cupPass
+        } finally {
+            this.cupPass = null
+        }
+    }
+
+    /** One director pass, then sleep until the next thing is due. */
+    private async cupDirectorPass(): Promise<void> {
         this.lastCupTick = Date.now()
         if (!this.env.SUPABASE_SERVICE_KEY) return
         try {
@@ -886,10 +912,12 @@ export class GameRoomDO {
                 rpc: (fn, args) => serviceRpc(this.env, fn, args),
                 openTable: async (info) => {
                     const code = generateRoomCode()
-                    await candidateStub(this.env, code, 0).fetch('https://do/activate', {
+                    const res = await candidateStub(this.env, code, 0).fetch('https://do/activate', {
                         method: 'POST',
                         body: JSON.stringify({ code, hostUserId: 'cup', stackingMode: CUP_RULES, isPublic: false, cup: info }),
                     })
+                    // Throw before cup_save_tables records a room nobody can play in; the next pass retries.
+                    if (!res.ok) throw new Error(`cup table ${info.round}/${info.table} did not open: ${res.status}`)
                     return code
                 },
                 tableStatus: async (code) => {
@@ -944,10 +972,10 @@ export class GameRoomDO {
                 return new Response('ok')
             }
             case '/cup-table-done': {
-                const body = await req.json<{ cupId: number; round: number; table: number; results: TableStatus['results'] }>()
+                const body = await req.json<{ cupId: number; round: number; table: number; room: string; results: TableStatus['results'] }>()
                 await this.ctx.storage.put('cupDirector', true)
                 try {
-                    await serviceRpc(this.env, 'cup_save_table_result', { p_cup: body.cupId, p_round: body.round, p_table: body.table, p_results: body.results })
+                    await serviceRpc(this.env, 'cup_save_table_result', { p_cup: body.cupId, p_round: body.round, p_table: body.table, p_room: body.room, p_results: body.results })
                 } catch (err) {
                     // The director's own rounds ask the table again.
                     console.log('cup table result not saved', String(err))
@@ -1607,6 +1635,9 @@ export class GameRoomDO {
 
     /** Advance the auto-start clock; returns the presence-frame fields. */
     private async tickAutoStart(humans: number, seated: number): Promise<{ autoStartInMs?: number }> {
+        // A cup table's deal clock belongs to the cup code (cupDeal, cupGameOver):
+        // the lobby rules here would delete it between games and stall the table.
+        if ((await this.ctx.storage.get<RoomRecord>('room'))?.cup) return {}
         const isPublic = await this.isRoomPublic()
         await this.loadGame()
         const t = await this.getTimers()

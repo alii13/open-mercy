@@ -121,10 +121,19 @@ export async function directorTick(deps: DirectorDeps): Promise<number | null> {
         for (const t of c.open_tables) {
             const status = await deps.tableStatus(t.room_code)
             if (status?.done) {
-                await deps.rpc('cup_save_table_result', { p_cup: c.id, p_round: t.round, p_table: t.table_no, p_results: status.results })
+                await deps.rpc('cup_save_table_result', { p_cup: c.id, p_round: t.round, p_table: t.table_no, p_room: t.room_code, p_results: status.results })
             }
         }
         if (c.open_tables.length) soon(now + 60_000)
+
+        // Every table reported but the round never finished (a finish call
+        // that failed after the last result was saved): finish it now.
+        for (const r of c.rounds) {
+            if (r.seated && !r.finished && !c.open_tables.some(t => t.round === r.round)) {
+                await deps.rpc('cup_finish_round', { p_cup: c.id, p_round: r.round })
+                soon(now + 5_000)
+            }
+        }
 
         const next = nextWake(schedule, progress, now)
         if (next !== null) soon(next)

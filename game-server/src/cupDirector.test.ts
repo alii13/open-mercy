@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { directorTick, type DirectorCup, type DirectorDeps } from './cupDirector'
+import { CUP_CLOSE_GRACE_MS } from './cup'
 
 const close = Date.parse('2026-12-25T16:00:00Z')
 const round1 = close + 23 * 3_600_000
@@ -58,9 +59,17 @@ describe('the cup director', () => {
         const results = [{ user_id: 'a', points: 300, wins: 2 }]
         const { deps, calls } = fakeDeps([seated], { tableStatus: async () => ({ done: true, results }) })
         const wake = await directorTick(deps)
-        expect(calls.find(c => c.fn === 'cup_save_table_result')?.args).toEqual({ p_cup: 1, p_round: 1, p_table: 4, p_results: results })
+        expect(calls.find(c => c.fn === 'cup_save_table_result')?.args).toEqual({ p_cup: 1, p_round: 1, p_table: 4, p_room: 'ROOM4', p_results: results })
         // Open tables keep it checking every minute.
         expect(wake).toBe(round1 + 60_000)
+    })
+
+    it('finishes a round whose tables have all reported', async () => {
+        const stalled = cup()
+        stalled.rounds[0]!.seated = true
+        const { deps, calls } = fakeDeps([stalled])
+        await directorTick(deps)
+        expect(calls.find(c => c.fn === 'cup_finish_round')?.args).toEqual({ p_cup: 1, p_round: 1 })
     })
 
     it('closes the race first, and does nothing before the close', async () => {
@@ -68,7 +77,7 @@ describe('the cup director', () => {
         const before = fakeDeps([open], { now: () => close - 1 })
         await directorTick(before.deps)
         expect(before.calls.map(c => c.fn)).toEqual(['cup_director_state'])
-        const after = fakeDeps([open], { now: () => close + 1 })
+        const after = fakeDeps([open], { now: () => close + CUP_CLOSE_GRACE_MS + 1 })
         await directorTick(after.deps)
         expect(after.calls.map(c => c.fn)).toEqual(['cup_director_state', 'cup_close'])
     })
