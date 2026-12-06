@@ -395,15 +395,24 @@ watch([tab, () => lb.loading.value], async () => {
     animateIn()
 })
 
+/** The cup tab exists only while a cup runs; its standings load only when it is open. */
+async function loadCupTab() {
+    cupLoading.value = true
+    try {
+        await loadCup(authStore.user?.id ?? null)
+        if (tab.value === 'cup') await loadCupBoard()
+    } finally {
+        cupLoading.value = false
+    }
+}
+watch(tab, (t) => { if (t === 'cup') void loadCupTab() })
+
 onMounted(() => {
     void lb.fetchBoards()
     // Separate probe: a project without leaderboards-alltime.sql keeps the
     // other two tabs rather than losing the whole page.
     void lb.fetchAlltime()
-    cupLoading.value = true
-    void loadCup(authStore.user?.id ?? null, true)
-        .then(loadCupBoard)
-        .finally(() => { cupLoading.value = false })
+    void loadCupTab()
     // Ticks to the second: at 30s with whole-minute display the number sat
     // unchanged for up to a minute and read as static text.
     ticker = window.setInterval(() => { now.value = Date.now() }, 1000)
