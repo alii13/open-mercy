@@ -2890,9 +2890,11 @@ function copyLink() {
     white-space: normal;
   }
 
-  /* Brand and burger share one row; the burger sits on the right. */
+  /* Brand and burger share one row; the burger sits on the right. The 8px gap
+     keeps the 2X chip, the inbox and the burger on that row at 390px. */
   .top-bar-cta {
     margin-left: auto;
+    gap: var(--spacing-2);
   }
 
   .lobby-content {
