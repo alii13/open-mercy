@@ -23,8 +23,12 @@ import { quickChatPhrase } from '../../shared/quickChat'
 import type { StackingMode } from '../../shared/engine'
 import { CUP_BETWEEN_GAMES_MS, CUP_GAMES, CUP_RULES, CUP_SEAT_WAIT_MS, addGame, newSeries, seriesResults, tallyVotes, votingOpen, type CupSeries } from './cup'
 import { directorTick, type CupTableInfo, type TableStatus } from './cupDirector'
+import { cupEmailConfigured, sendCupEmails, verifyUser, type CupEmailEnv, type CupEmailRow } from './cupEmail'
 
-interface Env extends AuthEnv, VoiceEnv, PushEnv, AppleEnv {
+// Where this Worker answers, for links in cup emails (the unsubscribe page).
+const WORKER_URL = 'https://uno-game-server.shekhaliul44.workers.dev'
+
+interface Env extends AuthEnv, VoiceEnv, PushEnv, AppleEnv, CupEmailEnv {
     ROOM: DurableObjectNamespace
     /** Optional wrangler secret; enables server-side game_results persistence. */
     SUPABASE_SERVICE_KEY?: string
@@ -205,7 +209,7 @@ export default {
 
         if (url.pathname === '/health') {
             console.log('health check, secret bound:', !!env.SUPABASE_SERVICE_KEY)
-            return withCors(Response.json({ ok: true, resultsPersistence: !!env.SUPABASE_SERVICE_KEY, voice: voiceConfigured(env), push: pushConfigured(env) }), req)
+            return withCors(Response.json({ ok: true, resultsPersistence: !!env.SUPABASE_SERVICE_KEY, voice: voiceConfigured(env), push: pushConfigured(env), cupEmail: cupEmailConfigured(env) }), req)
         }
 
         // Daily reminders. The public key is what a browser subscribes with;
@@ -259,6 +263,23 @@ export default {
         if (url.pathname === '/cup/tick') {
             const res = await cupDirectorStub(env).fetch('https://do/cup-tick', { method: 'POST' })
             return withCors(new Response(await res.text(), { status: res.status }), req)
+        }
+
+        // The one-click "Stop cup emails" link (cupEmail.ts). GET from the email,
+        // POST from a mail app's unsubscribe button. Either way, one player's
+        // cup emails go off, and only with a valid signature.
+        if (url.pathname === '/cup/unsubscribe') {
+            const userId = url.searchParams.get('u') ?? ''
+            const token = url.searchParams.get('t') ?? ''
+            const ok = !!env.CUP_EMAIL_SECRET && /^[0-9a-f-]{36}$/i.test(userId) && await verifyUser(userId, token, env.CUP_EMAIL_SECRET)
+            if (ok) await serviceRpc(env, 'cup_unsubscribe', { p_user: userId }).catch(() => undefined)
+            const body = ok
+                ? 'You won\u2019t get Mercy Cup emails anymore. You can still follow the cup in the game.'
+                : 'This link didn\u2019t work. Open the game and try again from your next cup email.'
+            return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Mercy</title><body style="margin:0;padding:48px 24px;background:#0a0a0b;color:#e6e6e6;font-family:Helvetica,Arial,sans-serif;text-align:center"><p style="font-size:18px">${body}</p><p><a href="https://open-mercy.com/" style="color:#e2b04f">Back to Open Mercy</a></p></body>`, {
+                status: ok ? 200 : 400,
+                headers: { 'content-type': 'text/html; charset=utf-8' },
+            })
         }
 
         // The live knockout page: each cup table's running totals, viewers and
@@ -947,6 +968,7 @@ export class GameRoomDO {
                 },
                 // The director opens every cup table on candidate 0, so no lottery probe is needed.
                 tableStatus: async (code) => (await candidateStub(this.env, code, 0).fetch('https://do/cup-status')).json<TableStatus | null>(),
+                sendEmails: (cupId, kind, rows) => sendCupEmails(this.env, WORKER_URL, cupId, kind, rows as CupEmailRow[]),
                 now: () => Date.now(),
             })
             await this.ctx.storage.setAlarm(wake ?? Date.now() + 30 * 60_000)

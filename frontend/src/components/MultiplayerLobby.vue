@@ -105,6 +105,14 @@
 
         <!-- The weekly Mercy Cup. Renders nothing outside a cup week. -->
         <CupCard />
+        <!-- Once per cup, between the close and round 1: follow the knockout. -->
+        <CupFollowSheet
+          v-if="cupFollow"
+          :cup-id="cupFollow.cupId"
+          :starts-at="cupFollow.startsAt"
+          :guest="authStore.isAnonymous"
+          @close="closeCupFollow"
+        />
 
         <!-- The daily loop: the deal is the reason to play today, the board is
              the reason to come back tomorrow. Deliberately flat siblings
@@ -638,6 +646,7 @@ import InviteFriends from './InviteFriends.vue'
 import WhatsNew from './WhatsNew.vue'
 import Inbox from './Inbox.vue'
 import CupCard from './CupCard.vue'
+import CupFollowSheet from './CupFollowSheet.vue'
 import { useCup } from '../composables/useCup'
 import AnnouncementChip from './AnnouncementChip.vue'
 import PublicTableCard from './PublicTableCard.vue'
@@ -682,7 +691,22 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const mpStore = useMultiplayerStore()
 const retention = useRetentionStore()
-const { cup, knockout } = useCup()
+const { cup, knockout, knockoutBoard, following } = useCup()
+const cupFollowClosed = ref(false)
+/** Players outside the knockout who don't follow it yet, once per cup, before round 1. */
+const cupFollow = computed(() => {
+  const c = cup.value
+  const r1 = knockoutBoard.value?.rounds.find(r => r.round === 1)
+  if (!c || !r1 || r1.seated || following.value || knockout.value || cupFollowClosed.value) return null
+  try {
+    if (localStorage.getItem(`cupFollowSeen:${c.id}`)) return null
+  } catch { /* private mode: show it this visit */ }
+  return { cupId: c.id, startsAt: r1.starts_at }
+})
+function closeCupFollow() {
+  cupFollowClosed.value = true
+  try { localStorage.setItem(`cupFollowSeen:${cup.value?.id}`, '1') } catch { /* private mode */ }
+}
 
 // Re-read on every mount: the lobby unmounts while the daily game plays, so
 // returning from it always shows the fresh done state.

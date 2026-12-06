@@ -95,6 +95,8 @@
  *   cup_table_opened      { cup, round }    — GO TO MY TABLE tapped
  *   cup_table_watched     { cup, round }    — a cup table opened from the knockout board
  *   cup_vote_cast         { round }         — a viewer backed a player at a cup table
+ *   cup_followed          { cup, answer }   — FOLLOW THE KNOCKOUT tapped; answer is the SQL's reply
+ *   cup_follow_register_opened { cup }      — a guest tapped REGISTER TO FOLLOW
  *
  * The same card asking a question. `poll_shown` is the denominator: an answer
  * rate is the only way to tell a poll people ignored from one nobody was

@@ -21,8 +21,39 @@ export interface DirectorCup {
     closed: boolean
     invites_at: string | null
     invited: boolean
-    rounds: { round: Round; starts_at: string; seated: boolean; finished: boolean }[]
+    rounds: { round: Round; starts_at: string; seated: boolean; finished: boolean; checkin_opens_at?: string; seated_at?: string | null; checkin_emails_sent?: boolean }[]
     open_tables: { round: Round; table_no: number; room_code: string }[]
+    // Absent until supabase/mercy-cup-follow.sql has run: then no email is due.
+    invite_emails_sent?: boolean
+    live_emails_sent?: boolean
+}
+
+export type EmailKind = 'invite' | 'checkin' | 'live'
+export interface DueEmail {
+    kind: EmailKind
+    round?: Round
+    /** Too late to be useful: mark it sent without sending. */
+    stale?: boolean
+}
+
+/** A "round 1 starts now" email older than this would mislead. */
+const LIVE_EMAIL_WINDOW_MS = 30 * 60_000
+
+/** The cup emails due now. Each goes once; one that would arrive too late is skipped. */
+export function dueEmails(c: DirectorCup, now: number): DueEmail[] {
+    if (c.invite_emails_sent === undefined) return []
+    const due: DueEmail[] = []
+    if (c.invited && !c.invite_emails_sent) due.push({ kind: 'invite' })
+    for (const r of c.rounds) {
+        if (r.round === 3 || r.checkin_emails_sent || !r.checkin_opens_at) continue
+        if (now >= Date.parse(r.checkin_opens_at)) due.push({ kind: 'checkin', round: r.round, stale: r.seated })
+    }
+    const round1 = c.rounds.find(r => r.round === 1)
+    if (!c.live_emails_sent && round1?.seated) {
+        const age = round1.seated_at ? now - Date.parse(round1.seated_at) : 0
+        due.push({ kind: 'live', stale: age > LIVE_EMAIL_WINDOW_MS })
+    }
+    return due
 }
 
 export interface TableResult {
@@ -52,6 +83,8 @@ export interface DirectorDeps {
     /** Creates and activates a cup table; resolves to its room code. */
     openTable(info: CupTableInfo): Promise<string>
     tableStatus(roomCode: string): Promise<TableStatus | null>
+    /** Sends one kind of cup email to these players; resolves to how many went out. */
+    sendEmails(cupId: number, kind: EmailKind, rows: unknown[]): Promise<number>
     now(): number
 }
 
@@ -116,6 +149,14 @@ export async function directorTick(deps: DirectorDeps): Promise<number | null> {
         }
         // A step usually unlocks the next one (close, then invites): look again shortly.
         if (steps.length) soon(now + 5_000)
+
+        for (const e of dueEmails(c, now)) {
+            if (!e.stale) {
+                const rows = await deps.rpc<unknown[]>('cup_email_batch', { p_cup: c.id, p_kind: e.kind, p_round: e.round ?? null })
+                await deps.sendEmails(c.id, e.kind, rows ?? [])
+            }
+            await deps.rpc('cup_mark_emails', { p_cup: c.id, p_kind: e.kind, p_round: e.round ?? null })
+        }
 
         // The fast path is the table reporting itself; this catches a report that never arrived.
         for (const t of c.open_tables) {

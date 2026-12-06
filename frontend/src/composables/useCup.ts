@@ -20,6 +20,8 @@ const knockout = ref<KnockoutRow | null>(null)
 const knockoutBoard = ref<KnockoutBoard | null>(null)
 /** Running totals, viewers and votes per cup table, by room code. */
 const live = ref<Record<string, LiveTable | null>>({})
+/** Whether the signed-in player follows this week's knockout. */
+const following = ref(false)
 /** True once the first read has answered, so a deep link knows whether the tab exists. */
 const probed = ref(false)
 let loadedFor: string | null | undefined
@@ -41,7 +43,13 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
         if (loadedFor !== userId) return
         knockout.value = k.error ? null : (((k.data ?? []) as KnockoutRow[])[0] ?? null)
         // After the close the board is the weekend: one more read, only then.
-        if (cup.value && Date.now() >= Date.parse(cup.value.closes_at)) await loadKnockoutBoard()
+        if (cup.value && Date.now() >= Date.parse(cup.value.closes_at)) {
+            await loadKnockoutBoard()
+            if (userId) {
+                const f = await supabase.rpc('cup_is_following')
+                following.value = !f.error && f.data === true
+            }
+        }
     } catch {
         // Offline: keep whatever the last good read showed.
     } finally {
@@ -97,6 +105,18 @@ export function pollCupLive(codes: () => string[]): () => void {
     }
 }
 
+/** Follow or stop following the knockout. The answer is the SQL's: following, not_following, register_first, no_cup. */
+export async function followCup(follow: boolean): Promise<string> {
+    try {
+        const { data, error } = await supabase.rpc('cup_follow', { p_follow: follow })
+        if (error) return 'error'
+        following.value = data === 'following'
+        return String(data)
+    } catch {
+        return 'error'
+    }
+}
+
 /** Check in for a round. The answer is the SQL's: checked_in, register_first, not_open, closed, not_invited. */
 export async function checkInCup(round: number, userId: string): Promise<string> {
     try {
@@ -110,5 +130,5 @@ export async function checkInCup(round: number, userId: string): Promise<string>
 }
 
 export function useCup() {
-    return { cup, board, probed, knockout, knockoutBoard, live }
+    return { cup, board, probed, knockout, knockoutBoard, live, following }
 }

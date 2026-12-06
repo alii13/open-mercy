@@ -20,6 +20,7 @@ function fakeDeps(cups: DirectorCup[], over: Partial<DirectorDeps> & { lineup?: 
             return `ROOM${info.table}`
         },
         async tableStatus() { return null },
+        async sendEmails() { return 0 },
         now: () => round1,
         ...over,
     }
@@ -39,6 +40,23 @@ const cup = (over: Partial<DirectorCup> = {}): DirectorCup => ({
 })
 
 describe('the cup director', () => {
+    it('sends each cup email once, and skips one that would arrive too late', async () => {
+        const invited = cup({ invite_emails_sent: false, live_emails_sent: false })
+        invited.rounds = invited.rounds.map(r => ({ ...r, checkin_opens_at: new Date(Date.parse(r.starts_at) - 1_800_000).toISOString(), checkin_emails_sent: false }))
+        const sent: string[] = []
+        const { deps, calls } = fakeDeps([invited], { now: () => round1 - 60_000, sendEmails: async (_c, kind) => { sent.push(kind); return 1 } })
+        await directorTick(deps)
+        expect(sent).toEqual(['invite', 'checkin'])
+        expect(calls.filter(c => c.fn === 'cup_mark_emails').map(c => c.args?.p_kind)).toEqual(['invite', 'checkin'])
+
+        const lateLive = cup({ invite_emails_sent: true, live_emails_sent: false })
+        lateLive.rounds[0] = { ...lateLive.rounds[0]!, seated: true, seated_at: new Date(round1).toISOString() }
+        const late = fakeDeps([lateLive], { now: () => round1 + 2 * 3_600_000, sendEmails: async (_c, kind) => { sent.push(`late-${kind}`); return 1 } })
+        await directorTick(late.deps)
+        expect(sent).not.toContain('late-live')
+        expect(late.calls.some(c => c.fn === 'cup_mark_emails' && c.args?.p_kind === 'live')).toBe(true)
+    })
+
     it('seats round 1 from the checked-in players when it starts', async () => {
         const lineup = [
             ...Array.from({ length: 48 }, (_, i) => ({ user_id: `q${i + 1}`, role: 'qualifier' })),
