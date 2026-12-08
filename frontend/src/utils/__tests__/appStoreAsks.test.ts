@@ -1,0 +1,43 @@
+import { describe, expect, it, beforeEach, vi } from 'vitest'
+import { isIPhoneBrowser, markAppAskShown, markAppAskTapped, shouldAskForApp, shouldAskForReview } from '../appStoreAsks'
+
+const store = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v) },
+})
+
+const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'
+
+describe('get the app card', () => {
+    beforeEach(() => store.clear())
+
+    it('shows only in an iPhone browser, never in the app or a home-screen app', () => {
+        expect(isIPhoneBrowser({ userAgent: SAFARI }, false)).toBe(true)
+        expect(isIPhoneBrowser({ userAgent: SAFARI }, true)).toBe(false)
+        expect(isIPhoneBrowser({ userAgent: SAFARI, standalone: true }, false)).toBe(false)
+        expect(isIPhoneBrowser({ userAgent: 'Mozilla/5.0 (Linux; Android 14)' }, false)).toBe(false)
+    })
+
+    it('asks once a day, three times at most, and stops after a tap', () => {
+        expect(shouldAskForApp(true, '2026-12-08')).toBe(true)
+        markAppAskShown('2026-12-08')
+        expect(shouldAskForApp(true, '2026-12-08')).toBe(false)
+        markAppAskShown('2026-12-09')
+        markAppAskShown('2026-12-10')
+        expect(shouldAskForApp(true, '2026-12-11')).toBe(false)
+
+        store.clear()
+        markAppAskTapped()
+        expect(shouldAskForApp(true, '2026-12-08')).toBe(false)
+    })
+})
+
+describe('rating sheet', () => {
+    it('waits for the second win and asks once per app version', () => {
+        expect(shouldAskForReview({ wins: 1, version: '0.3.1', askedVersion: null })).toBe(false)
+        expect(shouldAskForReview({ wins: 2, version: '0.3.1', askedVersion: null })).toBe(true)
+        expect(shouldAskForReview({ wins: 9, version: '0.3.1', askedVersion: '0.3.1' })).toBe(false)
+        expect(shouldAskForReview({ wins: 9, version: '0.3.2', askedVersion: '0.3.1' })).toBe(true)
+    })
+})
