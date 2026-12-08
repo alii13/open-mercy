@@ -39,6 +39,8 @@
  *   dare_result        { cleared, sender_cleared } — their daily ended on the head-to-head
  *   app_update_found   { kind: available|required } — iPhone app: the App Store has a newer version
  *   app_update_opened  { kind: available|required } — they tapped UPDATE
+ *   app_ask_shown      { mode: sp|mp } — iPhone Safari: the game-over card offered the app
+ *   app_ask_tapped     { mode: sp|mp } — they tapped GET THE APP
  *   bot_defeated       { bot_id, rung: 1..8 }
  *   play_clicked       { method: guest }
  *   rename_suggestions_shown { count }  — a rename was refused and free names

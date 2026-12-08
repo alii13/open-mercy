@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import Capacitor
+import StoreKit
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -44,6 +45,31 @@ final class NoZoomBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         webView?.configuration.userContentController.addUserScript(Self.noZoom)
+        bridge?.registerPluginInstance(AppReviewPlugin())
+    }
+}
+
+/// Asks Apple for its rating sheet (utils/appStoreAsks.ts decides when).
+/// Apple decides whether it shows, at most three times a year per device.
+@objc(AppReviewPlugin)
+final class AppReviewPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "AppReviewPlugin"
+    let jsName = "AppReview"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "requestReview", returnType: CAPPluginReturnPromise),
+    ]
+
+    @objc func requestReview(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if let scene = self.bridge?.viewController?.view.window?.windowScene {
+                if #available(iOS 16.0, *) {
+                    AppStore.requestReview(in: scene)
+                } else {
+                    SKStoreReviewController.requestReview(in: scene)
+                }
+            }
+            call.resolve()
+        }
     }
 }
 

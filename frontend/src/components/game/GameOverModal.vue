@@ -131,7 +131,7 @@
           </button>
         </div>
 
-        <div v-if="daily && !dare && !claimSpotlight && !reminderAsk" class="daily-nudge">
+        <div v-if="daily && !dare && !claimSpotlight && !reminderAsk && !appAsk" class="daily-nudge">
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
               <Flame :size="14" :stroke-width="2" aria-hidden="true" />
@@ -145,6 +145,19 @@
 
         <!-- The daily reminder, asked on a game-over and never on a first
              visit. Takes the daily strip's slot: one hazard-yellow ask at a time. -->
+        <!-- iPhone Safari only: the same game as an app. Takes the reminder's
+             slot, since on an iPhone tab that ask is "add to home screen". -->
+        <div v-if="appAsk" class="claim-nudge">
+          <div class="claim-nudge-text">
+            <span class="claim-nudge-title">
+              <Smartphone :size="14" :stroke-width="2" aria-hidden="true" />
+              IPHONE APP
+            </span>
+            <span class="claim-nudge-sub">Same game, full screen, no browser bar. {{ isAnonymous ? 'Save your stats first to keep them.' : 'Sign in there to keep your stats.' }}</span>
+          </div>
+          <a class="claim-nudge-btn" :href="APP_STORE_URL" target="_blank" rel="noopener" @click="onAppAskTap">GET THE APP</a>
+        </div>
+
         <div v-if="reminderAsk && !dare && !claimSpotlight" class="daily-nudge">
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
@@ -197,9 +210,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import gsap from 'gsap'
-import { ArrowRight, Bell, Flame, ImageDown, Send, UserPlus } from 'lucide-vue-next'
+import { ArrowRight, Bell, Flame, ImageDown, Send, Smartphone, UserPlus } from 'lucide-vue-next'
+import { Capacitor } from '@capacitor/core'
 import { siX, siWhatsapp } from 'simple-icons'
 import { useSocialStore } from '../../stores/socialStore'
 import Avatar from '../Avatar.vue'
@@ -208,6 +222,8 @@ import { generateShareImage, shareOrDownload } from '../../utils/shareImage'
 import { shouldSpotlightClaim, markClaimSpotlightShown } from '../../utils/claimSpotlight'
 import { track } from '../../utils/analytics'
 import { markReminderAnswered, markReminderAsked, reminderAskKind } from '../../utils/reminderAsk'
+import { APP_STORE_URL } from '../../utils/appUpdate'
+import { isIPhoneBrowser, markAppAskShown, markAppAskTapped, noteAppWin, shouldAskForApp } from '../../utils/appStoreAsks'
 import { enableReminders, reminderKey, reminderNeedsHomeScreen, reminderPermission } from '../../composables/useReminders'
 
 interface Stats {
@@ -297,6 +313,31 @@ onMounted(() => {
     }
 })
 
+// The app card waits behind the claim spotlight and the dare.
+const today = new Date().toISOString().slice(0, 10)
+const appAsk = ref(false)
+const iPhoneBrowser = isIPhoneBrowser(navigator as Navigator & { standalone?: boolean }, Capacitor.isNativePlatform())
+onMounted(() => {
+    appAsk.value = !claimSpotlight.value && !props.dare && shouldAskForApp(iPhoneBrowser, today)
+    if (!appAsk.value) return
+    markAppAskShown(today)
+    track('app_ask_shown', { mode: props.mode })
+})
+
+function onAppAskTap() {
+    markAppAskTapped()
+    track('app_ask_tapped', { mode: props.mode })
+}
+
+// Apple's rating sheet, a moment after a win in the app, once the stamp has landed.
+let reviewTimer: ReturnType<typeof setTimeout> | undefined
+onMounted(() => {
+    if (!props.isWinner || props.practice || props.atTable) return
+    const askForReview = noteAppWin(__APP_VERSION__)
+    if (askForReview) reviewTimer = setTimeout(askForReview, 2000)
+})
+onUnmounted(() => clearTimeout(reviewTimer))
+
 // The reminder ask waits behind the claim spotlight, and only shows on a
 // deploy whose game server has reminders on.
 // 'busy': subscribing can take several seconds on a slow link. 'ios': an
@@ -304,7 +345,8 @@ onMounted(() => {
 const reminderAsk = ref<'ask' | 'ios' | 'busy' | 'on' | null>(null)
 onMounted(async () => {
     const kind = reminderAskKind(reminderPermission.value, reminderNeedsHomeScreen)
-    if (claimSpotlight.value || props.dare || !kind) return
+    // An iPhone tab is pointed at the App Store app, never at Add to Home Screen.
+    if (claimSpotlight.value || appAsk.value || props.dare || !kind || (kind === 'ios' && iPhoneBrowser)) return
     if (!(await reminderKey())) return
     reminderAsk.value = kind
     markReminderAsked()
@@ -849,6 +891,7 @@ function confettiStyle(i: number) {
 }
 .claim-nudge-btn {
   font-family: 'Chakra Petch', sans-serif;
+  text-decoration: none;
   font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.12em;
@@ -860,6 +903,11 @@ function confettiStyle(i: number) {
   cursor: pointer;
   transition: border-color 0.15s, color 0.15s;
   flex-shrink: 0;
+}
+a.claim-nudge-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .claim-nudge-btn:hover {
   border-color: rgba(255, 255, 255, 0.85);
