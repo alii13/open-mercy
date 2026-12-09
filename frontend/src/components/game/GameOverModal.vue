@@ -135,7 +135,7 @@
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
               <Flame :size="14" :stroke-width="2" aria-hidden="true" />
-              TODAY'S DEAL
+              <span class="daily-nudge-name">TODAY'S DEAL</span>
               <span v-if="daily.streak > 0" class="daily-nudge-streak">{{ daily.streak }}-day streak</span>
             </span>
             <span class="daily-nudge-sub">The same shuffle for the whole world. One scored attempt.</span>
@@ -204,6 +204,9 @@
           <button v-else-if="mode === 'sp' || canRematch" class="link-btn" @click="$emit('back-to-lobby')">Back to menu</button>
           <button v-if="isAnonymous && !claimSpotlight" class="link-btn upgrade-link" @click="$emit('upgrade-account')">Save your stats <ArrowRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
         </div>
+        <a v-if="supportAsk" class="support-badge" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'game_over' })">
+          <img src="/bmc/button-black.png" width="157" height="44" alt="Buy me a coffee to keep Open Mercy free" />
+        </a>
       </div>
     </div>
   </Teleport>
@@ -225,6 +228,7 @@ import { markReminderAnswered, markReminderAsked, reminderAskKind } from '../../
 import { APP_STORE_URL } from '../../utils/appUpdate'
 import { isIPhoneBrowser, markAppAskShown, markAppAskTapped, noteAppWin, shouldAskForApp } from '../../utils/appStoreAsks'
 import { enableReminders, reminderKey, reminderNeedsHomeScreen, reminderPermission } from '../../composables/useReminders'
+import { SUPPORT_URL, markSupportShown, shouldShowSupportAfterWin } from '../../utils/support'
 
 interface Stats {
   cardsPlayed: number
@@ -322,6 +326,17 @@ onMounted(() => {
     if (!appAsk.value) return
     markAppAskShown(today)
     track('app_ask_shown', { mode: props.mode })
+})
+
+// The coffee link, quiet in the footer row, on one real win a day. The first
+// win belongs to the claim spotlight, and a public table deals on regardless.
+const supportAsk = ref(false)
+onMounted(() => {
+    supportAsk.value = props.isWinner && !props.practice && !props.atTable && !claimSpotlight.value
+        && shouldShowSupportAfterWin(Capacitor.isNativePlatform(), today)
+    if (!supportAsk.value) return
+    markSupportShown(today)
+    track('support_shown', { surface: 'game_over' })
 })
 
 function onAppAskTap() {
@@ -804,9 +819,13 @@ function confettiStyle(i: number) {
   letter-spacing: 0.12em;
   color: #ffcc00;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--spacing-1) 0.35rem;
 }
+/* On a phone the streak pill drops under the name instead of breaking
+   either one across two lines. */
+.daily-nudge-name { white-space: nowrap; }
 .daily-nudge-streak {
   font-family: 'Chakra Petch', sans-serif;
   font-size: 0.65rem;
@@ -816,6 +835,7 @@ function confettiStyle(i: number) {
   border: 1px solid rgba(255, 204, 0, 0.25);
   border-radius: 999px;
   padding: 0.05rem 0.45rem;
+  white-space: nowrap;
 }
 .daily-nudge-sub {
   font-size: 0.75rem;
@@ -997,6 +1017,18 @@ a.claim-nudge-btn {
   transition: color 0.15s;
 }
 .link-btn:hover { color: #a1a1aa; }
+/* Buy Me a Coffee's own badge, so players know what it opens. The black one:
+   a yellow one would be a second REMATCH. */
+.support-badge {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--spacing-2);
+}
+.support-badge img {
+  display: block;
+  border-radius: var(--radius-md);
+  outline: 1px solid rgba(255, 255, 255, 0.12);
+}
 .upgrade-link:hover { color: #00f3ff; }
 
 /* Confetti — pure CSS particles, no library */
