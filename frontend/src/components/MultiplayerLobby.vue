@@ -267,17 +267,6 @@
           @take-seat="handleTakeSeat"
         />
 
-        <!-- Website only (utils/support). Buy Me a Coffee's own button, so
-             players know what it opens; a tile like the ways to play beside it. -->
-        <div v-if="showSupport" class="mode-item support-tile">
-          <span class="mode-text">
-            <span class="mode-name">Hi, I'm <a class="support-tile-me" href="https://x.com/drunk_vibecoder" target="_blank" rel="noopener noreferrer">Ali</a>. I made Open Mercy on my own.</span>
-            <span class="mode-hint support-tile-line">It's free with no ads, and I pay the server bill myself every month. If it's given you a few good games, a coffee really helps.</span>
-          </span>
-          <a class="support-tile-cta" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'lobby' })">
-            <img class="support-tile-badge" src="/bmc/button-yellow.png" width="128" height="36" alt="Buy me a coffee" />
-          </a>
-        </div>
 
         <!-- Other ways in: a friend's code, or the bot ladder. -->
         <div class="mode-list" role="group" aria-label="Other ways to play">
@@ -310,6 +299,18 @@
               </span>
             </span>
           </button>
+        </div>
+
+        <!-- Website only (utils/support). Buy Me a Coffee's own button, so
+             players know what it opens; a tile like the ways to play beside it. -->
+        <div v-if="showSupport" class="mode-item support-tile">
+          <span class="mode-text">
+            <span class="mode-name">Hi, I'm <a v-focus-ring class="support-tile-me" href="https://x.com/drunk_vibecoder" aria-label="Ali on X (opens in a new tab)" target="_blank" rel="noopener noreferrer">Ali</a>. I made Open Mercy on my own.</span>
+            <span class="mode-hint support-tile-line">It's free with no ads, and I pay the server bill myself every month. If it's given you a few good games, a coffee really helps.</span>
+          </span>
+          <a v-focus-ring class="support-tile-cta" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'lobby' })">
+            <img class="support-tile-badge" src="/bmc/button-yellow.png" width="128" height="36" alt="Buy me a coffee (opens in a new tab)" />
+          </a>
         </div>
 
         <!-- Guest investment hook: streaks and scores die with the guest
@@ -2312,7 +2313,9 @@ function copyLink() {
   align-items: center;
   flex-shrink: 0;
   min-height: 44px;
+  transition: opacity var(--duration-snap) var(--ease-snap);
 }
+.support-tile-cta:hover { opacity: 0.88; }
 .support-tile-badge {
   display: block;
   flex-shrink: 0;

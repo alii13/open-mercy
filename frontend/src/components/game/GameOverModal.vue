@@ -204,8 +204,8 @@
           <button v-else-if="mode === 'sp' || canRematch" class="link-btn" @click="$emit('back-to-lobby')">Back to menu</button>
           <button v-if="isAnonymous && !claimSpotlight" class="link-btn upgrade-link" @click="$emit('upgrade-account')">Save your stats <ArrowRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
         </div>
-        <a v-if="supportAsk" class="support-badge" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'game_over' })">
-          <img src="/bmc/button-black.png" width="157" height="44" alt="Buy me a coffee to keep Open Mercy free" />
+        <a v-if="supportAsk" v-focus-ring class="support-badge" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'game_over' })">
+          <img src="/bmc/button-black.png" width="157" height="44" alt="Buy me a coffee to keep Open Mercy free (opens in a new tab)" />
         </a>
       </div>
     </div>
@@ -821,7 +821,7 @@ function confettiStyle(i: number) {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-1) 0.35rem;
+  gap: var(--spacing-1) var(--spacing-1);
 }
 /* On a phone the streak pill drops under the name instead of breaking
    either one across two lines. */
@@ -1020,10 +1020,13 @@ a.claim-nudge-btn {
 /* Buy Me a Coffee's own badge, so players know what it opens. The black one:
    a yellow one would be a second REMATCH. */
 .support-badge {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--spacing-2);
+  display: block;
+  width: fit-content;
+  margin: var(--spacing-2) auto 0;
+  border-radius: var(--radius-md);
+  transition: opacity var(--duration-snap) var(--ease-snap);
 }
+.support-badge:hover { opacity: 0.88; }
 .support-badge img {
   display: block;
   border-radius: var(--radius-md);
