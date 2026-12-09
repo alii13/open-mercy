@@ -267,6 +267,7 @@
           @take-seat="handleTakeSeat"
         />
 
+
         <!-- Other ways in: a friend's code, or the bot ladder. -->
         <div class="mode-list" role="group" aria-label="Other ways to play">
           <button class="mode-item" @click="showJoinModal = true">
@@ -298,6 +299,18 @@
               </span>
             </span>
           </button>
+        </div>
+
+        <!-- Website only (utils/support). Buy Me a Coffee's own button, so
+             players know what it opens; a tile like the ways to play beside it. -->
+        <div v-if="showSupport" class="mode-item support-tile">
+          <span class="mode-text">
+            <span class="mode-name">Hi, I'm <a v-focus-ring class="support-tile-me" href="https://x.com/drunk_vibecoder" aria-label="Ali on X (opens in a new tab)" target="_blank" rel="noopener noreferrer">Ali</a>. I made Open Mercy on my own.</span>
+            <span class="mode-hint support-tile-line">It's free with no ads, and I pay the server bill myself every month. If it's given you a few good games, a coffee really helps.</span>
+          </span>
+          <a v-focus-ring class="support-tile-cta" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'lobby' })">
+            <img class="support-tile-badge" src="/bmc/button-yellow.png" width="128" height="36" alt="Buy me a coffee (opens in a new tab)" />
+          </a>
         </div>
 
         <!-- Guest investment hook: streaks and scores die with the guest
@@ -665,6 +678,7 @@ import { nextBot, ladderProgress, isLadderComplete } from '../utils/botLadder'
 import { currentRoute, navigate, routePath } from '../utils/routes'
 import { enterRoomUrl } from '../composables/useRoomUrl'
 import { track } from '../utils/analytics'
+import { SUPPORT_URL, showSupport } from '../utils/support'
 import { normalizeRoomCode, roomCodeProblem } from '@roomCode'
 import { useBadges } from '../composables/useBadges'
 import Avatar from './Avatar.vue'
@@ -1799,6 +1813,7 @@ function copyLink() {
    screens it drops below the ways to play. Inert on the desktop grid, where
    every card is placed explicitly. */
 .public-table { order: 1; }
+.support-tile { order: 1; }
 .board-card { order: 2; }
 .streak-keep-link { order: 3; }
 
@@ -1838,11 +1853,12 @@ function copyLink() {
   .board-card       { grid-column: 1; grid-row: 3 / span 2; }
   .mode-list        { grid-column: 2; grid-row: 3; }
   .public-table     { grid-column: 2; grid-row: 4; }
+  .support-tile     { grid-column: 1 / -1; grid-row: 5; }
   /* Side by side here. .lobby-entry > outranks the base .mode-list, which
      comes later in this file. */
   .lobby-entry > .mode-list { flex-direction: row; }
   .mode-list > .mode-item { flex: 1; min-width: 0; }
-  .streak-keep-link { grid-column: 1 / -1; grid-row: 5; }
+  .streak-keep-link { grid-column: 1 / -1; grid-row: 6; }
   /* A cup week puts the cup card on its own row under the title and moves
      every other card down one. */
   .cup-card { grid-column: 1 / -1; grid-row: 2; }
@@ -1851,7 +1867,8 @@ function copyLink() {
   .lobby-entry.has-cup .board-card       { grid-row: 4 / span 2; }
   .lobby-entry.has-cup .mode-list        { grid-row: 4; }
   .lobby-entry.has-cup .public-table     { grid-row: 5; }
-  .lobby-entry.has-cup .streak-keep-link { grid-row: 6; }
+  .lobby-entry.has-cup .support-tile     { grid-row: 6; }
+  .lobby-entry.has-cup .streak-keep-link { grid-row: 7; }
 
   /* Whichever card is shorter gets stretched to its row, so pin the board's
      link to the bottom — the slack then lands in the list, where more entries
@@ -2280,6 +2297,45 @@ function copyLink() {
   .mode-tip { transition: none; }
 }
 
+/* A box with two links in it, not a button: no pointer, no hover fill. */
+.mode-item.support-tile { cursor: default; }
+.mode-item.support-tile:hover:not(:disabled) { background: rgba(255, 255, 255, 0.025); }
+.support-tile-me {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--text-muted);
+}
+.support-tile-me:hover { text-decoration-color: currentColor; }
+/* 36px badge inside a 44px tap target */
+.support-tile-cta {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 44px;
+  transition: opacity var(--duration-snap) var(--ease-snap);
+}
+.support-tile-cta:hover { opacity: 0.88; }
+.support-tile-badge {
+  display: block;
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+}
+/* A note from the person who made the game, so it reads at body size, not as
+   a hint. On a phone the badge goes under the words. */
+.support-tile { gap: var(--spacing-4); }
+.support-tile .support-tile-line {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+@media (max-width: 600px) {
+  .support-tile {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-3);
+  }
+}
 .mode-glyph--dim {
   color: var(--text-muted);
 }

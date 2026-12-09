@@ -50,6 +50,8 @@
  *   rename_suggestion_taken  {}  — one of them was tapped
  *   signin_failed      { message }
  *   signin_retry       {}
+ *   support_shown      { surface: game_over } — web only: the coffee link showed after a win
+ *   support_tapped     { surface: game_over|settings|lobby } — they opened the Buy Me a Coffee page
  *   leaderboard_tab_viewed { tab: daily|weekly|alltime }
  *   leaderboard_filtered   { country: <ISO-3166 alpha-2>|global }
  *   avatar_saved       {}  - a claimed player saved a profile photo

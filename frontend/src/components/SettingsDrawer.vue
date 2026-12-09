@@ -144,6 +144,15 @@
               </button>
             </section>
 
+            <!-- Website only: Apple wants tips in the app to go through in-app purchase -->
+            <section v-if="showSupport" class="settings-section">
+              <h3 class="section-title">KEEP IT FREE</h3>
+              <p class="support-line">I made Open Mercy on my own and pay the server bill myself every month. If it's given you a few good games, a coffee really helps.</p>
+              <a v-focus-ring class="support-badge" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'settings' })">
+                <img src="/bmc/button-yellow.png" width="157" height="44" alt="Buy me a coffee (opens in a new tab)" />
+              </a>
+            </section>
+
             <!-- About -->
             <section class="settings-section">
               <h3 class="section-title">ABOUT</h3>
@@ -151,6 +160,7 @@
                 Built by
                 <a href="https://github.com/alii13" target="_blank" rel="noopener noreferrer">alii13</a>
               </p>
+
               <p class="about-line subtle">
                 Music: <a href="https://incompetech.com/" target="_blank" rel="noopener noreferrer">Kevin MacLeod</a>
                 · SFX: <a href="https://kenney.nl/assets/casino-audio" target="_blank" rel="noopener noreferrer">Kenney</a>
@@ -178,6 +188,8 @@ import { soundEffects } from '../composables/useSoundEffects'
 import { music as musicComposable } from '../composables/useMusic'
 import { disableReminders, enableReminders, reminderKey, reminderNeedsHomeScreen, reminderPermission, remindersOn } from '../composables/useReminders'
 import { markReminderAnswered } from '../utils/reminderAsk'
+import { SUPPORT_URL, showSupport } from '../utils/support'
+import { track } from '../utils/analytics'
 
 const RulesModal = defineAsyncComponent(() => import('./RulesModal.vue'))
 
@@ -258,6 +270,8 @@ function onMusicVolume(e: Event) {
 .close-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  padding: 0;
   gap: var(--spacing-1);
   background: none;
   border: 1px solid rgba(255, 255, 255, 0.15);
@@ -346,6 +360,19 @@ input[type="range"]:disabled { opacity: 0.4; }
   transition: border-color 0.15s, color 0.15s;
 }
 .help-btn:hover { border-color: #ffcc00; color: #ffcc00; }
+.support-line {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin: 0 0 var(--spacing-3);
+}
+.support-badge {
+  display: inline-block;
+  border-radius: var(--radius-md);
+  transition: opacity var(--duration-snap) var(--ease-snap);
+}
+.support-badge:hover { opacity: 0.88; }
+.support-badge img { display: block; border-radius: var(--radius-md); }
 .mute-btn.muted {
   border-color: #ff2a2a;
   color: #ff2a2a;
