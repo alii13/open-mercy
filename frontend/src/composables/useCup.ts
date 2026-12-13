@@ -94,26 +94,37 @@ const TIMELINE_MS = 5 * 60_000
 let timelineReadAt = 0
 let timelineCup = 0
 let timelineRows = 0
+let timelineSeq = 0
 export async function loadTimeline(cupId: number, rows = 5, force = false): Promise<void> {
     if (!force && timelineCup === cupId && rows <= timelineRows && Date.now() - timelineReadAt < TIMELINE_MS) return
-    timelineReadAt = Date.now()
-    timelineCup = cupId
-    timelineRows = rows
+    const mine = ++timelineSeq
     try {
         const { data, error } = await supabase.rpc('cup_timeline', { p_cup: cupId, max_rows: rows })
+        // A later read (the full list, say) wins over a slower earlier one.
+        if (mine !== timelineSeq) return
         if (error) { timelineReady.value = false; return }
         timeline.value = (data ?? []) as CupMoment[]
         timelineReady.value = true
+        // Only a read that worked counts toward the 5-minute wait.
+        timelineReadAt = Date.now()
+        timelineCup = cupId
+        timelineRows = rows
     } catch {
         // Offline: keep the last moments.
     }
 }
 
-/** The bar hour by hour, for the board's chart. */
+/** The bar hour by hour, for the board's chart: once per cup and visit, moved on only hourly. */
+let barHistoryFor = 0
+let barHistoryAt = 0
 export async function loadBarHistory(cupId: number): Promise<void> {
+    if (barHistoryFor === cupId && Date.now() - barHistoryAt < 60 * 60_000) return
     try {
         const { data, error } = await supabase.rpc('cup_bar_history', { p_cup: cupId })
-        if (!error) barHistory.value = (data ?? []) as { hour: string; bar: number }[]
+        if (error) return
+        barHistory.value = (data ?? []) as { hour: string; bar: number }[]
+        barHistoryFor = cupId
+        barHistoryAt = Date.now()
     } catch {
         // Keep the last chart.
     }

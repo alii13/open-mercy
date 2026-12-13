@@ -53,143 +53,148 @@
         </div>
       </div>
 
-      <!-- The cup's own board: cup points only, back to zero every Monday.
-           One slim line on phones; on a wide screen the right column carries it. -->
-      <section v-if="tab === 'cup' && cup" class="lb-cup" aria-label="Mercy Cup">
-        <img v-if="cupMedal(cup.id)" :src="cupMedal(cup.id)!" alt="" class="lb-cup-medal" width="28" height="28" />
-        <span class="lb-cup-title">MERCY CUP #{{ cup.id }}</span>
-        <span class="lb-cup-bar">Bar <b>{{ cup.bar.toLocaleString('en-US') }}</b></span>
-        <button type="button" class="lb-cup-rules" @click="openCupRules">How it works</button>
-      </section>
-      <button v-if="tab === 'cup' && hasKnockout" type="button" class="lb-cup-toggle" @click="cupView = cupView === 'knockout' ? 'race' : 'knockout'">
-        {{ cupView === 'knockout' ? 'See the final race standings' : 'Back to the knockout' }}
-      </button>
-
-      <CupKnockout v-if="tab === 'cup' && hasKnockout && cupView === 'knockout'" :board="knockoutBoard!" />
-
-      <AllTimeBoard
-        v-else-if="tab === 'alltime'"
-        :rows="lb.alltime.value"
-        :context="lb.alltimeContext.value"
-        :champion="lb.champion.value"
-        :countries="lb.countries.value"
-        :country="lb.country.value"
-        :loading="lb.alltimeLoading.value"
-        :my-country="myCountry"
-        @update:country="onCountryChange"
-      />
-
-      <p v-else-if="tab === 'cup' ? cupLoading : lb.loading.value" class="lb-empty">LOADING...</p>
-
-      <p v-else-if="rows.length === 0" class="lb-empty">
-        {{ tab === 'daily' ? "No one has played today's deal yet. Be first."
-          : tab === 'cup' ? 'No one has played in this cup yet. Every game you finish counts.'
-          : 'No wins recorded this week yet.' }}
-      </p>
-
-      <template v-else>
-        <!-- Top three get the stage -->
-        <div ref="podiumEl" class="lb-podium">
-          <component
-            :is="row.share_code ? 'button' : 'div'"
-            v-for="row in podium"
-            :key="row.rank"
-            class="lb-pod"
-            :class="[`lb-pod--${row.rank}`, { me: row.is_me, clickable: !!row.share_code }]"
-            @click="openProfile(row)"
-          >
-            <Crown v-if="row.rank === 1" class="lb-pod-crown" :size="16" aria-hidden="true" />
-            <Avatar
-              :uid="row.user_id"
-              :name="row.username"
-              :badge="badgeInfoFor(row)?.badge"
-              :points="badgeInfoFor(row)?.points"
-              :progress="badgeInfoFor(row)?.progress"
-              :presence="row.user_id ? presence[row.user_id] ?? null : undefined"
-              badge-link
-              class="lb-pod-emblem"
-            />
-            <span class="lb-pod-badge" :class="medalClass(row.rank)">{{ row.rank }}</span>
-            <span class="lb-pod-who">
-              <span class="lb-pod-name">
-                {{ row.is_me ? 'YOU' : row.username }}
-                <template v-if="flagEmoji(row.country)"> {{ flagEmoji(row.country) }}</template>
-              </span>
-              <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="lb-medal" width="16" height="16" />
-            </span>
-            <span class="lb-pod-metric" :class="{ out: metric(row).out }">{{ metric(row).main }}</span>
-            <span class="lb-pod-sub">{{ metric(row).sub }}</span>
-          </component>
-        </div>
-
-        <!-- The race so far, between the podium and everyone else. Phones only:
-             wide screens show it in the right column. -->
-        <section v-if="tab === 'cup' && timelineReady && timeline.length" class="lb-race lb-race--inline" aria-label="The race so far">
-          <span class="lb-race-head"><span class="lb-race-label">THE RACE SO FAR</span><span class="lb-race-live"><span class="lb-race-dot" aria-hidden="true"></span>LIVE</span></span>
-          <CupTimeline :moments="timeline" :limit="3" :now="now" :badge-for="badgeFor" />
-          <button v-if="timelineTotal > 3" type="button" class="lb-race-all" @click="openTimeline">See all {{ timelineTotal }} moments <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
+      <!-- Everything under the tabs. It lays out as plain children of the body,
+           except on a wide cup tab, where it is the left column beside the cards. -->
+      <div class="lb-main">
+        <!-- The cup's own board: cup points only, back to zero every Monday.
+             One slim line on phones; on a wide screen the right column carries it. -->
+        <section v-if="tab === 'cup' && cup" class="lb-cup" aria-label="Mercy Cup">
+          <img v-if="cupMedal(cup.id)" :src="cupMedal(cup.id)!" alt="" class="lb-cup-medal" width="28" height="28" />
+          <span class="lb-cup-title">MERCY CUP #{{ cup.id }}</span>
+          <span class="lb-cup-bar">Bar <b>{{ cup.bar.toLocaleString('en-US') }}</b></span>
+          <button type="button" class="lb-cup-rules" @click="openCupRules">How it works</button>
         </section>
+        <button v-if="tab === 'cup' && hasKnockout" type="button" class="lb-cup-toggle" @click="cupView = cupView === 'knockout' ? 'race' : 'knockout'">
+          {{ cupView === 'knockout' ? 'See the final race standings' : 'Back to the knockout' }}
+        </button>
 
-        <!-- Everyone else -->
-        <ol v-if="rest.length" ref="listEl" class="lb-list" :class="{ 'lb-list--cup': tab === 'cup' }">
-          <template v-for="row in rest" :key="row.rank">
-          <li v-if="row.rank === firstBelowBar" class="lb-bar-line" aria-hidden="true">
-            <span>THE BAR · {{ cup?.bar.toLocaleString('en-US') }}</span>
-          </li>
-          <li
-            class="lb-row"
-            :class="{ me: row.is_me, clickable: !!row.share_code, below: belowBar(row) }"
-            :role="row.share_code ? 'button' : undefined"
-            :tabindex="row.share_code ? 0 : undefined"
-            @click="openProfile(row)"
-            @keydown.enter="openProfile(row)"
-          >
-            <span class="lb-rank">{{ row.rank }}</span>
-            <BadgedName
-              :uid="row.user_id"
-              :name="row.username"
-              :badge="badgeInfoFor(row)?.badge"
-              :points="badgeInfoFor(row)?.points"
-              :progress="badgeInfoFor(row)?.progress"
-              :presence="row.user_id ? presence[row.user_id] ?? null : undefined"
-              link
-              class="lb-ident"
+        <CupKnockout v-if="tab === 'cup' && hasKnockout && cupView === 'knockout'" :board="knockoutBoard!" />
+
+        <AllTimeBoard
+          v-else-if="tab === 'alltime'"
+          :rows="lb.alltime.value"
+          :context="lb.alltimeContext.value"
+          :champion="lb.champion.value"
+          :countries="lb.countries.value"
+          :country="lb.country.value"
+          :loading="lb.alltimeLoading.value"
+          :my-country="myCountry"
+          @update:country="onCountryChange"
+        />
+
+        <p v-else-if="tab === 'cup' ? cupLoading : lb.loading.value" class="lb-empty">LOADING...</p>
+
+        <p v-else-if="rows.length === 0" class="lb-empty">
+          {{ tab === 'daily' ? "No one has played today's deal yet. Be first."
+            : tab === 'cup' ? 'No one has played in this cup yet. Every game you finish counts.'
+            : 'No wins recorded this week yet.' }}
+        </p>
+
+        <template v-else>
+          <!-- Top three get the stage -->
+          <div ref="podiumEl" class="lb-podium">
+            <component
+              :is="row.share_code ? 'button' : 'div'"
+              v-for="row in podium"
+              :key="row.rank"
+              class="lb-pod"
+              :class="[`lb-pod--${row.rank}`, { me: row.is_me, clickable: !!row.share_code }]"
+              @click="openProfile(row)"
             >
-              <span class="lb-name">{{ row.is_me ? 'YOU' : row.username }}</span>
-            </BadgedName>
-            <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="lb-medal" width="16" height="16" />
-            <span v-if="flagEmoji(row.country)" class="lb-flag" :title="row.country ?? ''">{{ flagEmoji(row.country) }}</span>
-            <span class="lb-score" :class="{ out: metric(row).out }">
-              {{ metric(row).main }}<template v-if="metric(row).sub"> · {{ metric(row).sub }}</template>
-            </span>
-          </li>
-          </template>
-        </ol>
+              <Crown v-if="row.rank === 1" class="lb-pod-crown" :size="16" aria-hidden="true" />
+              <Avatar
+                :uid="row.user_id"
+                :name="row.username"
+                :badge="badgeInfoFor(row)?.badge"
+                :points="badgeInfoFor(row)?.points"
+                :progress="badgeInfoFor(row)?.progress"
+                :presence="row.user_id ? presence[row.user_id] ?? null : undefined"
+                badge-link
+                class="lb-pod-emblem"
+              />
+              <span class="lb-pod-badge" :class="medalClass(row.rank)">{{ row.rank }}</span>
+              <span class="lb-pod-who">
+                <span class="lb-pod-name">
+                  {{ row.is_me ? 'YOU' : row.username }}
+                  <template v-if="flagEmoji(row.country)"> {{ flagEmoji(row.country) }}</template>
+                </span>
+                <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="lb-medal" width="16" height="16" />
+              </span>
+              <span class="lb-pod-metric" :class="{ out: metric(row).out }">{{ metric(row).main }}</span>
+              <span class="lb-pod-sub">{{ metric(row).sub }}</span>
+            </component>
+          </div>
 
-        <p v-if="footerLine" class="lb-context">{{ footerLine }}</p>
-      </template>
+          <!-- The race so far, between the podium and everyone else. Phones only:
+               wide screens show it in the right column. -->
+          <section v-if="tab === 'cup' && timelineReady && timeline.length" class="lb-race lb-race--inline" aria-label="The race so far">
+            <span class="lb-race-head"><span class="lb-race-label">THE RACE SO FAR</span><span class="lb-race-live"><span class="lb-race-dot" aria-hidden="true"></span>LIVE</span></span>
+            <CupTimeline :moments="timeline" :limit="3" :now="now" :badge-for="badgeFor" />
+            <button v-if="timelineTotal > 3" type="button" class="lb-race-all" @click="openTimeline">See all {{ timelineTotal }} moments <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
+          </section>
 
-      <!-- Global weekly records: three skill archetypes get famous, not
-           just the win grinders. -->
-      <section v-if="tab !== 'alltime' && tab !== 'cup' && lb.spotlights.value.length" class="lb-records">
-        <h3 class="lb-records-title">THIS WEEK'S RECORDS</h3>
-        <div class="lb-records-strip">
-          <button
-            v-for="s in lb.spotlights.value"
-            :key="s.kind"
-            class="lb-record"
-            :disabled="!s.share_code"
-            @click="s.share_code && navigate({ name: 'profile', code: s.share_code })"
-          >
-            <span class="lb-record-kind">
-              <component :is="SPOT_META[s.kind].icon" :size="14" :stroke-width="2" aria-hidden="true" />
-              {{ SPOT_META[s.kind].label }}
-            </span>
-            <span class="lb-record-value">{{ SPOT_META[s.kind].fmt(s.value) }}</span>
-            <span class="lb-record-name">{{ s.username }} {{ flagEmoji(s.country) }}</span>
-          </button>
-        </div>
-      </section>
+          <!-- Everyone else -->
+          <ol v-if="rest.length" ref="listEl" class="lb-list" :class="{ 'lb-list--cup': tab === 'cup' }">
+            <template v-for="row in rest" :key="row.rank">
+            <li v-if="row.rank === firstBelowBar" class="lb-bar-line" aria-hidden="true">
+              <span>THE BAR · {{ cup?.bar.toLocaleString('en-US') }}</span>
+            </li>
+            <li
+              class="lb-row"
+              :class="{ me: row.is_me, clickable: !!row.share_code, below: belowBar(row) }"
+              :role="row.share_code ? 'button' : undefined"
+              :tabindex="row.share_code ? 0 : undefined"
+              @click="openProfile(row)"
+              @keydown.enter="openProfile(row)"
+            >
+              <span class="lb-rank">{{ row.rank }}</span>
+              <BadgedName
+                :uid="row.user_id"
+                :name="row.username"
+                :badge="badgeInfoFor(row)?.badge"
+                :points="badgeInfoFor(row)?.points"
+                :progress="badgeInfoFor(row)?.progress"
+                :presence="row.user_id ? presence[row.user_id] ?? null : undefined"
+                link
+                class="lb-ident"
+              >
+                <span class="lb-name">{{ row.is_me ? 'YOU' : row.username }}</span>
+              </BadgedName>
+              <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="lb-medal" width="16" height="16" />
+              <span v-if="flagEmoji(row.country)" class="lb-flag" :title="row.country ?? ''">{{ flagEmoji(row.country) }}</span>
+              <span class="lb-score" :class="{ out: metric(row).out }">
+                {{ metric(row).main }}<template v-if="metric(row).sub"> · {{ metric(row).sub }}</template>
+              </span>
+            </li>
+            </template>
+          </ol>
+
+          <p v-if="footerLine" class="lb-context">{{ footerLine }}</p>
+        </template>
+
+        <!-- Global weekly records: three skill archetypes get famous, not
+             just the win grinders. -->
+        <section v-if="tab !== 'alltime' && tab !== 'cup' && lb.spotlights.value.length" class="lb-records">
+          <h3 class="lb-records-title">THIS WEEK'S RECORDS</h3>
+          <div class="lb-records-strip">
+            <button
+              v-for="s in lb.spotlights.value"
+              :key="s.kind"
+              class="lb-record"
+              :disabled="!s.share_code"
+              @click="s.share_code && navigate({ name: 'profile', code: s.share_code })"
+            >
+              <span class="lb-record-kind">
+                <component :is="SPOT_META[s.kind].icon" :size="14" :stroke-width="2" aria-hidden="true" />
+                {{ SPOT_META[s.kind].label }}
+              </span>
+              <span class="lb-record-value">{{ SPOT_META[s.kind].fmt(s.value) }}</span>
+              <span class="lb-record-name">{{ s.username }} {{ flagEmoji(s.country) }}</span>
+            </button>
+          </div>
+        </section>
+      </div>
+
       <!-- Wide screens: the cup, your race, the bar, the race so far and the prize, beside the standings. -->
       <aside v-if="tab === 'cup' && cup && raceCard" class="lb-rail" aria-label="Mercy Cup">
         <section class="lb-w lb-w--cup">
@@ -226,7 +231,7 @@
         </section>
 
         <section v-if="timelineReady && timeline.length" class="lb-w">
-          <span class="lb-w-row"><span class="lb-w-label">THE RACE SO FAR</span><span class="lb-race-live"><span class="lb-race-dot" aria-hidden="true"></span>LIVE</span></span>
+          <span class="lb-w-row"><span class="lb-w-label">THE RACE SO FAR</span><span v-if="!cupClosed" class="lb-race-live"><span class="lb-race-dot" aria-hidden="true"></span>LIVE</span></span>
           <CupTimeline :moments="timeline" :limit="5" :now="now" :badge-for="badgeFor" />
           <button v-if="timelineTotal > 5" type="button" class="lb-race-all" @click="openTimeline">See all {{ timelineTotal }} moments <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
         </section>
@@ -240,7 +245,7 @@
 
     <SiteFooter />
 
-    <CupTimelineSheet v-if="timelineOpen && cup" :cup-id="cup.id" :now="now" :wide="sheetWide" :badge-for="badgeFor" @close="timelineOpen = false" />
+    <CupTimelineSheet v-if="timelineOpen && cup" :cup-id="cup.id" :now="now" :wide="sheetWide" :live="!cupClosed" :badge-for="badgeFor" @close="timelineOpen = false" />
 
     <CupSheet v-if="cupRulesOpen && cup" :cup="cup" @close="cupRulesOpen = false" />
   </div>
@@ -445,10 +450,11 @@ function badgeFor(uid: string) {
     return badges.value[uid]
 }
 // Timeline players get their level shields too.
-watch(timeline, (ms) => {
+watch([timeline, tab], ([ms, t]) => {
+    if (t !== 'cup') return
     const ids = ms.map(m => m.user_id).filter((x): x is string => !!x)
     if (ids.length) void fetchBadges(ids)
-})
+}, { immediate: true })
 
 function openCupRules() {
     if (!cup.value) return
@@ -506,7 +512,8 @@ async function loadCupTab() {
     try {
         await loadCup(authStore.user?.id ?? null)
         if (tab.value === 'cup') await loadCupBoard()
-        if (tab.value === 'cup' && cup.value) void loadBarHistory(cup.value.id)
+        // The chart only shows in the wide layout's right column.
+        if (tab.value === 'cup' && cup.value && screenWidth.value >= 1180) void loadBarHistory(cup.value.id)
     } finally {
         cupLoading.value = false
     }
@@ -938,6 +945,9 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
 }
 
 .lb-cup-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-display);
   font-size: var(--text-base);
   color: var(--text-primary);
@@ -1177,6 +1187,11 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
   stroke-width: 2;
 }
 
+/* The left column only exists as a box on a wide cup tab. */
+.lb-main {
+  display: contents;
+}
+
 /* Wide screens: standings on the left, the cup's cards on the right. */
 @media (min-width: 1180px) {
   .lb-body--cup {
@@ -1187,28 +1202,55 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
     max-width: 1120px;
   }
 
-  .lb-body--cup > * {
-    grid-column: 1;
-  }
-
   .lb-body--cup > .lb-tabs-wrap {
     grid-column: 1 / -1;
   }
 
-  .lb-body--cup > .lb-cup,
+  .lb-body--cup > .lb-main {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-6);
+    min-width: 0;
+  }
+
+  .lb-body--cup .lb-cup,
   .lb-body--cup .lb-race--inline {
     display: none;
   }
 
   .lb-body--cup > .lb-rail {
     grid-column: 2;
-    grid-row: 2 / span 6;
-    position: sticky;
-    top: var(--spacing-4);
+    grid-row: 2;
     display: flex;
     flex-direction: column;
     gap: var(--spacing-4);
   }
+}
+
+.lb-bar-line {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) 0;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--color-cup);
+}
+
+.lb-bar-line::before,
+.lb-bar-line::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-cup-dim);
+}
+
+.lb-row.below {
+  opacity: 0.55;
 }
 
 .lb-cup-toggle {

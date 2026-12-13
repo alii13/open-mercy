@@ -1,11 +1,11 @@
 <template>
   <Teleport to="body">
-    <div class="cts-overlay" :class="{ wide }" @pointerdown.self="$emit('close')">
+    <div class="cts-overlay" :class="{ wide }" @click.self="$emit('close')">
       <div ref="sheetEl" class="cts" role="dialog" aria-modal="true" aria-labelledby="cts-title" tabindex="-1">
         <span class="cts-grabber" aria-hidden="true"></span>
         <header class="cts-head">
           <h2 id="cts-title" class="cts-title">THE RACE SO FAR</h2>
-          <span class="cts-live"><span class="cts-live-dot" aria-hidden="true"></span>LIVE</span>
+          <span v-if="live" class="cts-live"><span class="cts-live-dot" aria-hidden="true"></span>LIVE</span>
           <button type="button" class="cts-close" aria-label="Close" @click="$emit('close')">
             <X :size="20" :stroke-width="2" aria-hidden="true" />
           </button>
@@ -30,6 +30,8 @@ const props = defineProps<{
   now: number
   /** Desktop opens a centred modal; phones get a bottom sheet. */
   wide: boolean
+  /** False once the race has closed. */
+  live: boolean
   badgeFor?: (uid: string) => { badge: Badge; points: number; progress: Progress } | undefined
 }>()
 

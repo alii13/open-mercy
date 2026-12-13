@@ -78,20 +78,22 @@ begin
     get diagnostics new_days = row_count;
     game_points := game_points + 25 * new_days;
 
-    select coalesce(max(points), 0) into before_points from cup_points where cup_id = cup and user_id = new.user_id;
-
     insert into cup_points as p (cup_id, user_id, points, games, reached_at)
     values (cup, new.user_id, game_points, 1, new.played_at)
     on conflict (cup_id, user_id) do update
         set points = p.points + excluded.points,
             games = p.games + 1,
-            reached_at = case when excluded.points > 0 then excluded.reached_at else p.reached_at end;
+            reached_at = case when excluded.points > 0 then excluded.reached_at else p.reached_at end
+    returning points into after_points;
 
-    after_points := before_points + game_points;
+    -- Taken from the row this save wrote, so two games saving at once each see their own step.
+    before_points := after_points - game_points;
     if after_points > before_points then
         begin
-            select coalesce(max(bar), (select start_bar from cups where id = cup)) into bar_now
-            from cup_bar_hours where cup_id = cup;
+            select bar into bar_now from cup_bar_hours where cup_id = cup order by hour desc limit 1;
+            if bar_now is null then
+                select start_bar into bar_now from cups where id = cup;
+            end if;
             if before_points < bar_now and after_points >= bar_now then
                 select count(*) into past_bar from cup_points where cup_id = cup and points >= bar_now;
                 insert into cup_events (cup_id, kind, user_id, value, at)
@@ -200,7 +202,9 @@ security definer
 set search_path = public
 stable
 as $$
-    select e.kind, e.user_id, p.username, p.share_code, e.value, e.at,
+    select e.kind, e.user_id,
+           case when e.user_id is not null then coalesce(p.username, 'PLAYER') end,
+           p.share_code, e.value, e.at,
            count(*) over () as total
     from cup_events e
     left join profiles p on p.id = e.user_id
