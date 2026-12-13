@@ -224,6 +224,7 @@ async function add() {
 /* Its own row, so the close button never sits on the shield. */
 .ps-head {
   position: relative;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
