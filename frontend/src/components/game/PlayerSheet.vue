@@ -3,10 +3,12 @@
     <Transition name="player-sheet">
       <div v-if="seat" class="ps-overlay" :class="{ wide }" @pointerdown.self="$emit('close')">
         <div ref="sheetEl" class="ps-sheet" role="dialog" aria-modal="true" aria-labelledby="player-sheet-name" tabindex="-1">
-          <span class="ps-grabber" aria-hidden="true"></span>
-          <button type="button" class="ps-close" aria-label="Close" @click="$emit('close')">
-            <X :size="20" :stroke-width="2" aria-hidden="true" />
-          </button>
+          <div class="ps-head">
+            <span class="ps-grabber" aria-hidden="true"></span>
+            <button type="button" class="ps-close" aria-label="Close" @click="$emit('close')">
+              <X :size="20" :stroke-width="2" aria-hidden="true" />
+            </button>
+          </div>
 
           <div class="ps-top">
             <Avatar :uid="seat.uid" :name="seat.name" :size="72" />
@@ -76,6 +78,7 @@ import { useSocialStore } from '../../stores/socialStore'
 import { useInertApp } from '../../composables/useInertApp'
 import type { ProfileAggregates } from '../../utils/gameStats'
 import { rankInk } from '../../utils/badges'
+import { seatEl } from '../../utils/seatEl'
 import type { Seat } from './PhoneSeats.vue'
 
 const props = defineProps<{
@@ -132,7 +135,10 @@ watch(() => props.seat?.uid, async (uid, prevUid) => {
   if (!uid) {
     document.removeEventListener('keydown', onKeydown)
     await nextTick()
-    opener?.focus?.()
+    // Opened from a row in the turn-order list, which has closed since: go to
+    // the player's seat instead, or +N when they have none on screen.
+    const back = opener?.isConnected ? opener : prevUid ? seatEl(prevUid) : null
+    back?.focus?.()
     opener = null
     return
   }
@@ -198,7 +204,7 @@ async function add() {
   width: 100%;
   max-height: 90vh;
   overflow-y: auto;
-  padding: var(--spacing-3) var(--spacing-6) calc(var(--spacing-8) + env(safe-area-inset-bottom));
+  padding: var(--spacing-2) var(--spacing-6) calc(var(--spacing-8) + env(safe-area-inset-bottom));
   background: var(--surface-metal-dark);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-bottom: none;
@@ -215,14 +221,20 @@ async function add() {
   border-radius: var(--radius-lg);
 }
 
-.ps-sheet {
+/* Its own row, so the close button never sits on the shield. */
+.ps-head {
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 44px;
 }
 
 .ps-close {
   position: absolute;
-  top: var(--spacing-3);
-  right: var(--spacing-3);
+  top: 0;
+  right: calc(-1 * var(--spacing-3));
   display: flex;
   align-items: center;
   justify-content: center;
