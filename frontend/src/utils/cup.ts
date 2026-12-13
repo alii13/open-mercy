@@ -297,3 +297,45 @@ export function liveRound(board: KnockoutBoard): 1 | 2 | 3 {
     const seated = board.rounds.filter(r => r.seated)
     return (seated.length ? seated[seated.length - 1]!.round : 1)
 }
+
+/** One row of cup_timeline() (supabase/mercy-cup-timeline.sql), newest first. */
+export interface CupMoment {
+    kind: 'in' | 'lead' | 'bar' | 'full'
+    user_id: string | null
+    username: string | null
+    share_code: string | null
+    value: number | null
+    at: string
+    /** Every moment in the cup so far, for "See all". */
+    total: number
+}
+
+/** A timeline line: the player (bold), what happened, and its tag. */
+export function cupMomentText(m: CupMoment): { name: string | null; text: string; tag: string } {
+    const v = m.value ?? 0
+    switch (m.kind) {
+        case 'in':
+            // value is how many had passed the bar at that moment: while that is
+            // 50 or fewer, it is the spot they took.
+            return v > 0 && v <= CUP_SPOTS
+                ? { name: m.username, text: `took spot #${v}`, tag: 'TOP 50' }
+                : { name: m.username, text: 'passed the bar', tag: 'IN' }
+        case 'lead':
+            return { name: m.username, text: 'took the lead', tag: '#1' }
+        case 'bar':
+            return { name: null, text: `The bar rose to ${num(v)}`, tag: 'BAR' }
+        case 'full':
+            return { name: null, text: `50 players passed ${num(v)}. The bar starts rising`, tag: 'BAR' }
+    }
+}
+
+const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
+
+/** "now", "2m", "3h", then the weekday once it is a day old. */
+export function momentAgo(at: string, now: number): string {
+    const ms = now - Date.parse(at)
+    if (ms < 60_000) return 'now'
+    if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m`
+    if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h`
+    return WEEKDAY.format(new Date(at))
+}

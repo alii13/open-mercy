@@ -8,7 +8,7 @@
 
 import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
-import { cupChampion, type CupBoardRow, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable, type UpcomingCup } from '../utils/cup'
+import { cupChampion, type CupBoardRow, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable, type UpcomingCup } from '../utils/cup'
 
 const GAME_SERVER = (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || 'https://uno-game-server.shekhaliul44.workers.dev'
 
@@ -27,6 +27,10 @@ const champion = ref<string | null>(null)
 let championFor = 0
 /** The cup announcement is open; App.vue renders it over the lobby. */
 const announceOpen = ref(false)
+/** The race timeline and the bar's history; see loadTimeline. */
+const timeline = ref<CupMoment[]>([])
+const timelineReady = ref(false)
+const barHistory = ref<{ hour: string; bar: number }[]>([])
 /** The cup to announce, from before it opens until its race closes. */
 const upcoming = ref<UpcomingCup | null>(null)
 /** True once that read has answered, so the release card knows whether to wait. */
@@ -46,6 +50,7 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
         if (loadedFor !== userId) return
         cup.value = c.error ? null : (((c.data ?? []) as CupRow[])[0] ?? null)
         if (cup.value && cup.value.id > 1 && !cup.value.bar_live) void loadChampion(cup.value.id)
+        if (cup.value) void loadTimeline(cup.value.id)
         // Knockout rows exist only once a race has closed, or for a rehearsal
         // when no race runs: skip the read while the race is open.
         const raceOpen = !!cup.value && Date.now() < Date.parse(cup.value.closes_at)
@@ -77,6 +82,40 @@ async function loadChampion(cupId: number): Promise<void> {
         champion.value = error || !data ? null : cupChampion(data as KnockoutBoard)
     } catch {
         championFor = 0
+    }
+}
+
+/**
+ * The race so far (mercy-cup-timeline.sql). Read at most every 5 minutes for
+ * the lobby line and the board, and in full only when "See all" opens. Until
+ * the SQL is run the read errors and timelineReady stays false: nothing shows.
+ */
+const TIMELINE_MS = 5 * 60_000
+let timelineReadAt = 0
+let timelineCup = 0
+let timelineRows = 0
+export async function loadTimeline(cupId: number, rows = 5, force = false): Promise<void> {
+    if (!force && timelineCup === cupId && rows <= timelineRows && Date.now() - timelineReadAt < TIMELINE_MS) return
+    timelineReadAt = Date.now()
+    timelineCup = cupId
+    timelineRows = rows
+    try {
+        const { data, error } = await supabase.rpc('cup_timeline', { p_cup: cupId, max_rows: rows })
+        if (error) { timelineReady.value = false; return }
+        timeline.value = (data ?? []) as CupMoment[]
+        timelineReady.value = true
+    } catch {
+        // Offline: keep the last moments.
+    }
+}
+
+/** The bar hour by hour, for the board's chart. */
+export async function loadBarHistory(cupId: number): Promise<void> {
+    try {
+        const { data, error } = await supabase.rpc('cup_bar_history', { p_cup: cupId })
+        if (!error) barHistory.value = (data ?? []) as { hour: string; bar: number }[]
+    } catch {
+        // Keep the last chart.
     }
 }
 
@@ -173,5 +212,5 @@ export function openCupAnnouncement(): boolean {
 }
 
 export function useCup() {
-    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, upcoming, upcomingProbed }
+    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, upcoming, upcomingProbed, timeline, timelineReady, barHistory }
 }

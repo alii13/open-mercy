@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestMedal, cupCard, cupChampion, cupClock, cupCountdown, cupWeekLabel, knockoutCard, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
+import { bestMedal, cupCard, cupChampion, cupClock, cupCountdown, cupMomentText, cupWeekLabel, knockoutCard, momentAgo, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -126,5 +126,29 @@ describe('cup week label', () => {
     it('names the cup week from Monday to Sunday, with the year', () => {
         expect(cupWeekLabel('2026-12-14T00:00:00Z')).toBe('14 TO 20 DEC 2026')
         expect(cupWeekLabel('2026-12-28T00:00:00Z')).toBe('28 DEC TO 3 JAN 2027')
+    })
+})
+
+describe('the race timeline', () => {
+    const at = '2026-12-24T12:00:00Z'
+    const moment = (over: Partial<CupMoment>): CupMoment => ({ kind: 'in', user_id: 'u1', username: 'SavageViper', share_code: 'abc', value: 50, at, total: 24, ...over })
+
+    it('says who got in, and which spot they took while spots are left', () => {
+        expect(cupMomentText(moment({ value: 50 }))).toEqual({ name: 'SavageViper', text: 'took spot #50', tag: 'TOP 50' })
+        expect(cupMomentText(moment({ value: 61 }))).toEqual({ name: 'SavageViper', text: 'passed the bar', tag: 'IN' })
+    })
+
+    it('names a new leader, the bar rising, and the moment the bar starts to move', () => {
+        expect(cupMomentText(moment({ kind: 'lead', value: 9800 }))).toEqual({ name: 'SavageViper', text: 'took the lead', tag: '#1' })
+        expect(cupMomentText(moment({ kind: 'bar', user_id: null, username: null, value: 5120 }))).toEqual({ name: null, text: 'The bar rose to 5,120', tag: 'BAR' })
+        expect(cupMomentText(moment({ kind: 'full', user_id: null, username: null, value: 4500 }))).toEqual({ name: null, text: '50 players passed 4,500. The bar starts rising', tag: 'BAR' })
+    })
+
+    it('says how long ago in minutes, then hours, then the weekday', () => {
+        const now = Date.parse(at)
+        expect(momentAgo(at, now + 30_000)).toBe('now')
+        expect(momentAgo(at, now + 2 * 60_000)).toBe('2m')
+        expect(momentAgo(at, now + 3 * 3_600_000)).toBe('3h')
+        expect(momentAgo('2026-12-21T09:12:00Z', now)).toMatch(/^(Sun|Mon)$/)
     })
 })

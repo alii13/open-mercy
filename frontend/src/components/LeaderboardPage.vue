@@ -9,7 +9,7 @@
       <span class="lb-topbar-spacer" aria-hidden="true"></span>
     </header>
 
-    <div class="lb-body">
+    <div class="lb-body" :class="{ 'lb-body--cup': tab === 'cup' && !!cup }">
       <div class="lb-tabs-wrap">
         <div class="lb-tabs" role="tablist">
           <button
@@ -53,18 +53,13 @@
         </div>
       </div>
 
-      <!-- The cup's own board: cup points only, back to zero every Monday. -->
+      <!-- The cup's own board: cup points only, back to zero every Monday.
+           One slim line on phones; on a wide screen the right column carries it. -->
       <section v-if="tab === 'cup' && cup" class="lb-cup" aria-label="Mercy Cup">
-        <img v-if="cupMedal(cup.id)" :src="cupMedal(cup.id)!" alt="" class="lb-cup-medal" width="44" height="44" />
-        <span class="lb-cup-titles">
-          <span class="lb-cup-title">Mercy Cup #{{ cup.id }}</span>
-          <span class="lb-cup-sub">{{ cupClosed ? 'The race is closed' : `Closes ${cupTime(cup.closes_at)}` }}</span>
-          <button type="button" class="lb-cup-rules" @click="openCupRules">How it works</button>
-        </span>
-        <span class="lb-cup-bar">
-          <span class="lb-cup-bar-value">{{ cup.bar.toLocaleString('en-US') }}</span>
-          <span class="lb-cup-bar-label">{{ cupBarLabel }}</span>
-        </span>
+        <img v-if="cupMedal(cup.id)" :src="cupMedal(cup.id)!" alt="" class="lb-cup-medal" width="28" height="28" />
+        <span class="lb-cup-title">MERCY CUP #{{ cup.id }}</span>
+        <span class="lb-cup-bar">Bar <b>{{ cup.bar.toLocaleString('en-US') }}</b></span>
+        <button type="button" class="lb-cup-rules" @click="openCupRules">How it works</button>
       </section>
       <button v-if="tab === 'cup' && hasKnockout" type="button" class="lb-cup-toggle" @click="cupView = cupView === 'knockout' ? 'race' : 'knockout'">
         {{ cupView === 'knockout' ? 'See the final race standings' : 'Back to the knockout' }}
@@ -127,6 +122,14 @@
           </component>
         </div>
 
+        <!-- The race so far, between the podium and everyone else. Phones only:
+             wide screens show it in the right column. -->
+        <section v-if="tab === 'cup' && timelineReady && timeline.length" class="lb-race lb-race--inline" aria-label="The race so far">
+          <span class="lb-race-head"><span class="lb-race-label">THE RACE SO FAR</span><span class="lb-race-live"><span class="lb-race-dot" aria-hidden="true"></span>LIVE</span></span>
+          <CupTimeline :moments="timeline" :limit="3" :now="now" :badge-for="badgeFor" />
+          <button v-if="timelineTotal > 3" type="button" class="lb-race-all" @click="openTimeline">See all {{ timelineTotal }} moments <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
+        </section>
+
         <!-- Everyone else -->
         <ol v-if="rest.length" ref="listEl" class="lb-list" :class="{ 'lb-list--cup': tab === 'cup' }">
           <template v-for="row in rest" :key="row.rank">
@@ -187,9 +190,57 @@
           </button>
         </div>
       </section>
+      <!-- Wide screens: the cup, your race, the bar, the race so far and the prize, beside the standings. -->
+      <aside v-if="tab === 'cup' && cup && raceCard" class="lb-rail" aria-label="Mercy Cup">
+        <section class="lb-w lb-w--cup">
+          <span class="lb-w-cup">
+            <img v-if="cupMedal(cup.id)" :src="cupMedal(cup.id)!" alt="" width="44" height="44" />
+            <span class="lb-w-cup-titles">
+              <span class="lb-w-cup-name">MERCY CUP #{{ cup.id }}</span>
+              <span class="lb-w-quiet">The top 50 play the knockout on the weekend</span>
+            </span>
+          </span>
+          <span class="lb-w-row">
+            <span v-if="railCountdown" class="lb-w-quiet">{{ railCountdown.label }} <b class="lb-w-strong">{{ cupClock(railCountdown.at - now) }}</b></span>
+            <span v-else class="lb-w-quiet">The race is closed</span>
+            <button type="button" class="lb-w-link" @click="openCupRules">How it works <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
+          </span>
+        </section>
+
+        <section class="lb-w">
+          <span class="lb-w-label">YOUR RACE</span>
+          <span class="lb-w-hero"><span class="lb-w-hero-value">{{ raceCard.hero }}</span><span class="lb-w-hero-label">{{ raceCard.heroLabel }}</span></span>
+          <template v-if="raceCard.progress">
+            <span class="lb-w-track"><span class="lb-w-fill" :style="{ width: raceFill }"></span></span>
+            <span class="lb-w-row lb-w-quiet"><span>You · {{ raceCard.progress.mine.toLocaleString('en-US') }}</span><span>{{ raceCard.progress.label }}</span></span>
+          </template>
+        </section>
+
+        <section class="lb-w">
+          <span class="lb-w-row"><span class="lb-w-label">THE BAR</span><span class="lb-w-quiet">{{ cupBarLabel }}</span></span>
+          <span class="lb-w-hero"><span class="lb-w-bar">{{ cup.bar.toLocaleString('en-US') }}</span><span v-if="barRise > 0" class="lb-w-up">+{{ barRise.toLocaleString('en-US') }} since the start</span></span>
+          <svg v-if="barChart" class="lb-w-chart" :viewBox="`0 0 ${barChart.w} ${barChart.h}`" preserveAspectRatio="none" aria-hidden="true">
+            <path :d="barChart.area" class="lb-w-chart-area" />
+            <path :d="barChart.line" class="lb-w-chart-line" />
+          </svg>
+        </section>
+
+        <section v-if="timelineReady && timeline.length" class="lb-w">
+          <span class="lb-w-row"><span class="lb-w-label">THE RACE SO FAR</span><span class="lb-race-live"><span class="lb-race-dot" aria-hidden="true"></span>LIVE</span></span>
+          <CupTimeline :moments="timeline" :limit="5" :now="now" :badge-for="badgeFor" />
+          <button v-if="timelineTotal > 5" type="button" class="lb-race-all" @click="openTimeline">See all {{ timelineTotal }} moments <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
+        </section>
+
+        <section class="lb-w lb-w--prize">
+          <span class="lb-w-label">WHAT YOU WIN</span>
+          <span class="lb-w-prize"><span class="lb-w-2x">2X</span><span class="lb-w-cup-titles"><span class="lb-w-cup-name">POINTS ON EVERYTHING</span><span class="lb-w-quiet">24h for 1st · 12h for 2nd · 6h for 3rd</span></span></span>
+        </section>
+      </aside>
     </div>
 
     <SiteFooter />
+
+    <CupTimelineSheet v-if="timelineOpen && cup" :cup-id="cup.id" :now="now" :wide="sheetWide" :badge-for="badgeFor" @close="timelineOpen = false" />
 
     <CupSheet v-if="cupRulesOpen && cup" :cup="cup" @close="cupRulesOpen = false" />
   </div>
@@ -197,7 +248,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
-import { ChevronLeft, Crown, Shield, Zap } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Crown, Shield, Zap } from 'lucide-vue-next'
 import gsap from 'gsap'
 import { useLeaderboard, type DailyRow, type WeeklyRow } from '../composables/useLeaderboard'
 import { useMotion } from '../composables/useMotion'
@@ -213,9 +264,12 @@ import { track } from '../utils/analytics'
 import Avatar from './Avatar.vue'
 import BadgedName from './BadgedName.vue'
 import CupSheet from './CupSheet.vue'
+import { useScreenSize } from '../composables/useScreenSize'
 import CupKnockout from './CupKnockout.vue'
-import { loadCup, loadCupBoard, useCup } from '../composables/useCup'
-import { CUP_SPOTS, cupMedal, cupTime, shortCountdown, type CupBoardRow } from '../utils/cup'
+import { loadBarHistory, loadCup, loadCupBoard, useCup } from '../composables/useCup'
+import CupTimeline from './CupTimeline.vue'
+import CupTimelineSheet from './CupTimelineSheet.vue'
+import { CUP_SPOTS, cupCard, cupClock, cupCountdown, cupMedal, shortCountdown, type CupBoardRow } from '../utils/cup'
 import { fetchListMedals, listMedal } from '../composables/useCupPrizes'
 
 defineEmits<{ (e: 'back'): void }>()
@@ -236,7 +290,7 @@ const listEl = ref<HTMLElement | null>(null)
 const motion = useMotion()
 
 // The all-time board renders itself, so `rows` only ever feeds the podium.
-const { cup, board: cupBoard, probed: cupProbed, knockoutBoard } = useCup()
+const { cup, board: cupBoard, probed: cupProbed, knockoutBoard, timeline, timelineReady, barHistory } = useCup()
 /** After the close the cup tab shows the knockout, with the race one tap away. */
 const hasKnockout = computed(() => !!knockoutBoard.value?.rounds.length)
 const cupView = ref<'knockout' | 'race'>('knockout')
@@ -356,10 +410,46 @@ const cupClosed = computed(() => !!cup.value && now.value >= Date.parse(cup.valu
 const cupBarLabel = computed(() => {
     const c = cup.value
     if (!c) return ''
-    if (cupClosed.value) return 'the final bar'
-    if (!c.bar_live) return `the bar · ${Math.max(0, CUP_SPOTS - c.above_bar)} spots left`
-    return c.next_rise_at ? `the bar · rises in ${shortCountdown(Date.parse(c.next_rise_at) - now.value)}` : 'the bar · set until the close'
+    if (cupClosed.value) return 'The final bar'
+    if (!c.bar_live) return `${Math.max(0, CUP_SPOTS - c.above_bar)} spots left`
+    return c.next_rise_at ? `Rises in ${shortCountdown(Date.parse(c.next_rise_at) - now.value)}` : 'Set until the close'
 })
+// ── The cup's right column and timeline ───────────────────────────────────
+const raceCard = computed(() => (cup.value ? cupCard(cup.value, now.value) : null))
+const raceFill = computed(() => {
+    const p = raceCard.value?.progress
+    return p ? `${Math.min(100, Math.round((p.mine / p.target) * 100))}%` : '0%'
+})
+const railCountdown = computed(() => (cup.value ? cupCountdown(cup.value.closes_at, now.value) : null))
+const barRise = computed(() => (cup.value ? cup.value.bar - cup.value.start_bar : 0))
+/** The bar hour by hour as a step line, once it has moved at least once. */
+const barChart = computed(() => {
+    const pts = barHistory.value.map(h => h.bar)
+    if (pts.length < 2 || pts[pts.length - 1] === pts[0]) return null
+    const w = 320, h = 72
+    const min = Math.min(...pts), max = Math.max(...pts)
+    const y = (v: number) => Math.round(h - 4 - ((v - min) / (max - min)) * (h - 8))
+    const x = (i: number) => Math.round((i / (pts.length - 1)) * w)
+    const line = pts.map((v, i) => (i ? `H${x(i)}V${y(v)}` : `M0,${y(v)}`)).join('')
+    return { w, h, line, area: `${line}V${h}H0Z` }
+})
+const timelineTotal = computed(() => timeline.value[0]?.total ?? timeline.value.length)
+const timelineOpen = ref(false)
+const { screenWidth } = useScreenSize()
+const sheetWide = computed(() => screenWidth.value >= 760)
+function openTimeline() {
+    if (cup.value) track('cup_timeline_opened', { cup: cup.value.id })
+    timelineOpen.value = true
+}
+function badgeFor(uid: string) {
+    return badges.value[uid]
+}
+// Timeline players get their level shields too.
+watch(timeline, (ms) => {
+    const ids = ms.map(m => m.user_id).filter((x): x is string => !!x)
+    if (ids.length) void fetchBadges(ids)
+})
+
 function openCupRules() {
     if (!cup.value) return
     track('cup_rules_opened', { cup: cup.value.id })
@@ -416,6 +506,7 @@ async function loadCupTab() {
     try {
         await loadCup(authStore.user?.id ?? null)
         if (tab.value === 'cup') await loadCupBoard()
+        if (tab.value === 'cup' && cup.value) void loadBarHistory(cup.value.id)
     } finally {
         cupLoading.value = false
     }
@@ -829,45 +920,42 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
   display: flex;
   align-items: center;
   gap: var(--spacing-3);
-  margin-bottom: var(--spacing-4);
-  padding: var(--spacing-3) var(--spacing-4);
+  min-height: 52px;
+  padding: var(--spacing-1) var(--spacing-4) var(--spacing-1) var(--spacing-3);
   background:
     radial-gradient(100% 90% at 0% 0%, color-mix(in srgb, var(--color-cup) 12%, transparent), transparent 70%),
     var(--surface-metal-dark);
   border: 1px solid color-mix(in srgb, var(--color-cup) 28%, transparent);
   border-radius: var(--radius-lg);
   font-family: var(--font-body);
+  white-space: nowrap;
 }
 
 .lb-cup-medal {
   flex: none;
-  width: 44px;
-  height: 44px;
-}
-
-.lb-cup-titles {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--spacing-1);
+  width: 28px;
+  height: 28px;
 }
 
 .lb-cup-title {
+  font-family: var(--font-display);
   font-size: var(--text-base);
-  font-weight: 600;
   color: var(--text-primary);
 }
 
-.lb-cup-sub {
+.lb-cup-bar {
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
+.lb-cup-bar b {
+  color: var(--color-cup);
+  font-variant-numeric: tabular-nums;
+}
+
 .lb-cup-rules {
   min-height: 44px;
-  margin: calc(-1 * var(--spacing-3)) 0;
+  margin-left: auto;
   padding: 0;
   border: none;
   background: none;
@@ -875,56 +963,252 @@ onUnmounted(() => { if (ticker) clearInterval(ticker) })
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-cup);
-  text-decoration: underline;
-  text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.lb-cup-bar {
-  flex: none;
+/* The cup tab breathes like the lobby: one gap between every block, so the
+   podium drops its own padding there. */
+.lb-body--cup {
+  gap: var(--spacing-6);
+}
+
+.lb-body--cup .lb-podium {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.lb-race {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: var(--spacing-1);
+  gap: var(--spacing-2);
+  padding: var(--spacing-4);
+  background: var(--surface-metal-dark);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-lg);
 }
 
-.lb-cup-bar-value {
-  font-size: var(--text-2xl);
-  font-weight: 700;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-cup);
+.lb-race-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
-.lb-cup-bar-label {
+.lb-race-label,
+.lb-w-label {
   font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
   color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 
-.lb-bar-line {
+.lb-race-live {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
-  padding: var(--spacing-2) 0;
-  font-family: var(--font-body);
+  gap: var(--spacing-1);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.12em;
+  color: color-mix(in srgb, var(--color-neon-green) 85%, white);
+}
+
+.lb-race-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-neon-green);
+}
+
+.lb-race-all {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-cup);
+  cursor: pointer;
+}
+
+/* The right column exists only on wide screens. */
+.lb-rail {
+  display: none;
+}
+
+.lb-w {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4);
+  background: var(--surface-metal-dark);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-lg);
+}
+
+.lb-w--cup,
+.lb-w--prize {
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--color-cup) 12%, transparent), transparent 60%),
+    var(--surface-metal-dark);
+  border-color: color-mix(in srgb, var(--color-cup) 28%, transparent);
+}
+
+.lb-w-cup,
+.lb-w-prize {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+
+.lb-w-cup-titles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.lb-w-cup-name {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  color: var(--text-primary);
+}
+
+.lb-w-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+
+.lb-w-quiet {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.lb-w-strong {
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-w-link {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-cup);
+  cursor: pointer;
+}
+
+.lb-w-hero {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--spacing-2) var(--spacing-3);
+}
+
+.lb-w-hero-value,
+.lb-w-2x {
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  line-height: 1;
   color: var(--color-cup);
 }
 
-.lb-bar-line::before,
-.lb-bar-line::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--color-cup-dim);
+.lb-w-2x {
+  font-size: var(--text-display);
 }
 
-.lb-row.below {
-  opacity: 0.55;
+.lb-w-hero-label {
+  font-size: var(--text-base);
+  color: var(--text-primary);
+}
+
+.lb-w-bar {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  line-height: 1;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-w-up {
+  font-size: var(--text-sm);
+  color: color-mix(in srgb, var(--color-neon-green) 85%, white);
+}
+
+.lb-w-track {
+  display: block;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-concrete-light);
+  overflow: hidden;
+}
+
+.lb-w-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-cup);
+}
+
+.lb-w-chart {
+  display: block;
+  width: 100%;
+  height: 72px;
+}
+
+.lb-w-chart-area {
+  fill: color-mix(in srgb, var(--color-cup) 12%, transparent);
+}
+
+.lb-w-chart-line {
+  fill: none;
+  stroke: var(--color-cup);
+  stroke-width: 2;
+}
+
+/* Wide screens: standings on the left, the cup's cards on the right. */
+@media (min-width: 1180px) {
+  .lb-body--cup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    column-gap: var(--spacing-6);
+    align-items: start;
+    max-width: 1120px;
+  }
+
+  .lb-body--cup > * {
+    grid-column: 1;
+  }
+
+  .lb-body--cup > .lb-tabs-wrap {
+    grid-column: 1 / -1;
+  }
+
+  .lb-body--cup > .lb-cup,
+  .lb-body--cup .lb-race--inline {
+    display: none;
+  }
+
+  .lb-body--cup > .lb-rail {
+    grid-column: 2;
+    grid-row: 2 / span 6;
+    position: sticky;
+    top: var(--spacing-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-4);
+  }
 }
 
 .lb-cup-toggle {

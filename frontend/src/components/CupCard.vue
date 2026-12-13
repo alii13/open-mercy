@@ -66,6 +66,12 @@
       </span>
     </span>
 
+    <span v-if="latest" class="cup-tick">
+      <span class="cup-tick-dot" aria-hidden="true"></span>
+      <span class="cup-tick-text"><b v-if="latestLine!.name">{{ latestLine!.name }}</b> {{ latestLine!.text }}</span>
+      <span class="cup-tick-ago">{{ momentAgo(latest.at, now) }}</span>
+    </span>
+
     <span v-if="champion && !card.closed && !cup.bar_live" class="cup-footnote">Mercy Cup #{{ cup.id - 1 }} champion: <span class="cup-champion">{{ champion }}</span></span>
   </button>
 
@@ -97,14 +103,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronRight, Trophy } from 'lucide-vue-next'
 import { checkInCup, loadCup, pollCupLive, useCup } from '../composables/useCup'
-import { cupAnnouncedKey, cupCard, cupClock, cupCountdown, cupMedal, cupTime, knockoutCard, TIER_BY_PLACE } from '../utils/cup'
+import { cupAnnouncedKey, cupCard, cupClock, cupCountdown, cupMedal, cupMomentText, cupTime, knockoutCard, momentAgo, TIER_BY_PLACE } from '../utils/cup'
 import { loadMyPrizes, myPrizes, startCupBoost } from '../composables/useCupPrizes'
 import { openAccountModal } from '../composables/useAccountModal'
 import { useAuthStore } from '../stores/authStore'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
-const { cup, knockout, knockoutBoard, live, champion, upcoming, announceOpen } = useCup()
+const { cup, knockout, knockoutBoard, live, champion, upcoming, announceOpen, timeline, timelineReady } = useCup()
 
 const ROUND_NAMES = { 1: 'ROUND 1', 2: 'SEMI-FINAL', 3: 'FINAL' } as const
 /** A round being played this weekend, for players outside the knockout. */
@@ -130,6 +136,9 @@ let ticker: number | undefined
 
 const card = computed(() => (cup.value ? cupCard(cup.value, now.value) : null))
 const countdown = computed(() => (cup.value ? cupCountdown(cup.value.closes_at, now.value) : null))
+// The newest moment of the race, as one line under the numbers.
+const latest = computed(() => (timelineReady.value && cup.value ? timeline.value[0] ?? null : null))
+const latestLine = computed(() => (latest.value ? cupMomentText(latest.value) : null))
 const koRow = computed(() => (knockout.value && knockout.value.status !== 'removed' ? knockout.value : null))
 // The next cup, until its race opens and current_cup takes over the card.
 const pre = computed(() => {
@@ -549,6 +558,43 @@ onUnmounted(() => {
   display: none;
 }
 
+/* The race's newest moment: one line, under the numbers. */
+.cup-tick {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding-top: var(--spacing-3);
+  border-top: 1px solid var(--bg-concrete-light);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.cup-tick-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-neon-green);
+}
+
+.cup-tick-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cup-tick-text b {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cup-tick-ago {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-secondary);
+}
+
 /* Wide lobby: one compact row across the cup slot. The head and its titles
    dissolve so their parts line up in that row. */
 @media (min-width: 1180px) {
@@ -609,9 +655,20 @@ onUnmounted(() => {
     font-size: var(--text-2xl);
   }
 
+  .cup-card--race {
+    flex-wrap: wrap;
+    row-gap: var(--spacing-2);
+  }
+
   .cup-card--race .cup-progress,
   .cup-card--race .cup-footnote {
     display: none;
+  }
+
+  /* The timeline line takes the full width under the row. */
+  .cup-card--race .cup-tick {
+    order: 6;
+    flex-basis: 100%;
   }
 
   .cup-card--race .cup-sub,
