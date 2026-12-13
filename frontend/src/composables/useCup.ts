@@ -127,7 +127,25 @@ const liveWatchers = ref(0)
 const momentTick = ref(0)
 let liveChannel: RealtimeChannel | null = null
 let lastLiveRefresh = 0
+let trailingRefresh: ReturnType<typeof setTimeout> | null = null
 const LIVE_REFRESH_MS = 20_000
+
+/** Re-read the cup's numbers and tell the standings to follow; a burst inside the wait gets one refresh at its end. */
+function refreshAfterMoment(): void {
+    const wait = LIVE_REFRESH_MS - (Date.now() - lastLiveRefresh)
+    if (wait > 0) {
+        trailingRefresh ??= setTimeout(() => { trailingRefresh = null; refreshAfterMoment() }, wait)
+        return
+    }
+    lastLiveRefresh = Date.now()
+    void loadCup(loadedFor ?? null, true)
+    momentTick.value++
+}
+
+function closeLive(): void {
+    if (trailingRefresh) { clearTimeout(trailingRefresh); trailingRefresh = null }
+    if (liveChannel) { void supabase.removeChannel(liveChannel); liveChannel = null }
+}
 
 export function watchCupLive(): () => void {
     liveWatchers.value++
@@ -139,8 +157,10 @@ export function watchCupLive(): () => void {
     }
 }
 
-watch(() => (liveWatchers.value > 0 && cup.value ? cup.value.id : 0), (cupId) => {
-    if (liveChannel) { void supabase.removeChannel(liveChannel); liveChannel = null }
+// Only once a timeline read has worked: before mercy-cup-timeline.sql runs there
+// is nothing to push and no policy to let the private channel join.
+watch(() => (liveWatchers.value > 0 && cup.value && timelineReady.value ? cup.value.id : 0), (cupId) => {
+    closeLive()
     if (!cupId) return
     const ch = supabase
         .channel(`cup:${cupId}`, { config: { private: true } })
@@ -149,15 +169,15 @@ watch(() => (liveWatchers.value > 0 && cup.value ? cup.value.id : 0), (cupId) =>
             if (next === timeline.value) return
             timeline.value = next
             timelineReady.value = true
-            if (Date.now() - lastLiveRefresh < LIVE_REFRESH_MS) return
-            lastLiveRefresh = Date.now()
-            void loadCup(loadedFor ?? null, true)
-            momentTick.value++
+            refreshAfterMoment()
         })
     liveChannel = ch
     ch.subscribe((status: string) => {
+        if (liveChannel !== ch) return
         // Moments pushed while the socket was down are never replayed: read them.
-        if (liveChannel === ch && status === 'SUBSCRIBED') void loadTimeline(cupId, Math.max(5, timelineRows), true)
+        if (status === 'SUBSCRIBED') void loadTimeline(cupId, Math.max(5, timelineRows), true)
+        // A refused join would otherwise retry every few seconds for the whole visit.
+        else if (status === 'CHANNEL_ERROR') closeLive()
     })
 })
 
