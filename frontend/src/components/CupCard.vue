@@ -641,8 +641,9 @@ onUnmounted(() => {
     white-space: nowrap;
   }
 
+  /* Takes the slack on row one and cuts a long line short rather than wrap. */
   .cup-card--race .cup-hero {
-    flex: 0 1 auto;
+    flex: 1 1 0;
     min-width: 0;
   }
 
