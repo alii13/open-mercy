@@ -32,7 +32,7 @@ export type IntentAction =
 
 export type ClientMsg =
     | { t: 'auth'; token: string; name: string; skin?: string }
-    | { t: 'ping'; now: number }
+    | { t: 'ping'; now?: number }
     | { t: 'leave' }
     | { t: 'rename'; name: string }
     | { t: 'kick'; userId: string }
@@ -131,7 +131,7 @@ export type ServerMsg =
     // cannot bend it; absent = no countdown.
     // spots: each seated player's last spot on the 3D table, for a late joiner.
     | { t: 'presence'; players: PresencePlayer[]; autoStartInMs?: number; spots?: Record<string, [number, number]> }
-    | { t: 'pong'; now: number }
+    | { t: 'pong'; now?: number }
     | { t: 'snapshot'; seq: number; game: PersonalView }
     | { t: 'event'; seq: number; ev: GameEvent; intentId?: string }
     | { t: 'voice-token'; token: string; meetingId: string }

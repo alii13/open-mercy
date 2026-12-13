@@ -407,7 +407,11 @@ export class GameRoomDO {
     // Cup tables' live state for /cup/live, by room code; only '!cup' uses this.
     private cupLive = new Map<string, { at: number; status: unknown }>()
 
-    constructor(private ctx: DurableObjectState, private env: Env) {}
+    constructor(private ctx: DurableObjectState, private env: Env) {
+        // Clients ping every 25 seconds. The runtime answers this exact text
+        // itself, so a ping never wakes a hibernating room.
+        ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'))
+    }
 
     private async loadGame(): Promise<GameRecord | null> {
         if (this.game === undefined) {

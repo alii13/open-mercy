@@ -7,7 +7,7 @@
  * game-server's own gate.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { PersonalView, ServerMsg } from '@protocol'
 import type { Card } from '../../types/card'
@@ -1163,5 +1163,172 @@ describe('what a reload brings back', () => {
         ws.receive({ t: 'snapshot', seq: 1, game: playingView() })
         await Promise.resolve()
         expect(stored()).toBe('AB12CD')
+    })
+})
+
+describe('reconnects', () => {
+    // A page the store can hear: wake-ups (visibilitychange) and the network
+    // coming back (online). Fresh per test so an earlier test's store stays deaf.
+    function page() {
+        const win = new EventTarget()
+        const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState })
+        vi.stubGlobal('window', win)
+        vi.stubGlobal('document', doc)
+        return {
+            hide() { doc.visibilityState = 'hidden'; doc.dispatchEvent(new Event('visibilitychange')) },
+            show() { doc.visibilityState = 'visible'; doc.dispatchEvent(new Event('visibilitychange')) },
+            online() { win.dispatchEvent(new Event('online')) },
+        }
+    }
+
+    async function socketNumber(n: number) {
+        for (let i = 0; i < 60 && FakeWebSocket.instances.length < n; i++) await Promise.resolve()
+        return FakeWebSocket.instances[n - 1]
+    }
+
+    const intentsSent = () => FakeWebSocket.instances
+        .flatMap(s => s.sent.map(m => JSON.parse(m) as { t: string }))
+        .filter(m => m.t === 'intent').length
+
+    const lastFrame = (ws: FakeWebSocket) => ws.lastSent<{ t: string }>().t
+
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => {
+        vi.useRealTimers()
+        vi.stubGlobal('window', undefined)
+        vi.stubGlobal('document', undefined)
+    })
+
+    async function rejoin(n: number, game: PersonalView, seq: number) {
+        const again = (await socketNumber(n))!
+        again.open()
+        again.receive({ t: 'hello', roomCode: 'AB12CD', userId: 'me', hostUserId: 'me' })
+        again.receive({ t: 'snapshot', seq, game })
+        return again
+    }
+
+    it('shows a play the server took before the drop once, and never sends it again', async () => {
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+        ws.receive({ t: 'snapshot', seq: 2, game: playingView() })
+        await mp.playCard(red5)
+
+        // The room applied the play, then the socket died before the reply.
+        ws.close()
+        await vi.advanceTimersByTimeAsync(1_000)
+        const applied = playingView({ currentPlayerId: 'opp', discardTop: red5 })
+        applied.you!.hand = [blue3]
+        applied.players[0]!.handCount = 1
+        await rejoin(2, applied, 3)
+
+        expect(mp.myPlayer?.hand.map(c => c.id)).toEqual(['c-b3'])
+        expect(mp.isMyTurn).toBe(false)
+        expect(mp.actionInProgress).toBe(false)
+        expect(intentsSent()).toBe(1)
+    })
+
+    it('puts a play the server never got back in the hand, with the turn still yours', async () => {
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+        ws.receive({ t: 'snapshot', seq: 2, game: playingView() })
+        await mp.playCard(red5)
+
+        ws.close()
+        await vi.advanceTimersByTimeAsync(1_000)
+        await rejoin(2, playingView(), 2)
+
+        expect(mp.myPlayer?.hand.map(c => c.id)).toEqual(['c-r5', 'c-b3'])
+        expect(mp.isMyTurn).toBe(true)
+        expect(mp.actionInProgress).toBe(false)
+        expect(intentsSent()).toBe(1)
+    })
+
+    it('pings an open socket and replaces it when the ping goes unanswered', async () => {
+        page()
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+
+        await vi.advanceTimersByTimeAsync(25_000)
+        // Byte for byte what the room's auto-reply matches (game-server/src/index.ts).
+        expect(ws.sent[ws.sent.length - 1]).toBe('{"t":"ping"}')
+        await vi.advanceTimersByTimeAsync(25_000)
+
+        expect(await socketNumber(2)).toBeDefined()
+        expect(mp.roomCode).toBe('AB12CD')
+    })
+
+    it('keeps a socket that answers its pings', async () => {
+        page()
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+
+        await vi.advanceTimersByTimeAsync(25_000)
+        ws.receive({ t: 'pong' })
+        await vi.advanceTimersByTimeAsync(25_000)
+
+        expect(lastFrame(ws)).toBe('ping')
+        expect(FakeWebSocket.instances.length).toBe(1)
+    })
+
+    it('checks the socket the moment the page comes back, and replaces a dead one', async () => {
+        const p = page()
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+
+        p.hide()
+        await vi.advanceTimersByTimeAsync(120_000)
+        expect(ws.sent.some(m => JSON.parse(m).t === 'ping')).toBe(false)
+
+        p.show()
+        expect(ws.lastSent()).toEqual({ t: 'ping' })
+        await vi.advanceTimersByTimeAsync(5_000)
+
+        expect(await socketNumber(2)).toBeDefined()
+    })
+
+    it('leaves a reconnect alone while it signs in, so no ping reaches an unsigned socket', async () => {
+        const p = page()
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+
+        ws.close()
+        await vi.advanceTimersByTimeAsync(1_000)
+        const again = (await socketNumber(2))!
+        again.open()
+        p.show()
+        p.online()
+        await vi.advanceTimersByTimeAsync(5_000)
+
+        expect(again.sent.map(m => JSON.parse(m).t)).toEqual(['auth'])
+        expect(FakeWebSocket.instances.length).toBe(2)
+        expect(mp.roomCode).toBe('AB12CD')
+    })
+
+    it('keeps a healthy socket when the network blips just before a heartbeat', async () => {
+        const p = page()
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+
+        await vi.advanceTimersByTimeAsync(24_900)
+        p.online()
+        await vi.advanceTimersByTimeAsync(200)
+        ws.receive({ t: 'pong' })
+        await vi.advanceTimersByTimeAsync(30_000)
+
+        expect(FakeWebSocket.instances.length).toBe(1)
+    })
+
+    it('reconnects at once when the network comes back, instead of waiting out the backoff', async () => {
+        const p = page()
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+
+        ws.close()
+        p.online()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(await socketNumber(2)).toBeDefined()
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(FakeWebSocket.instances.length).toBe(2)
     })
 })
