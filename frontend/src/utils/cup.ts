@@ -39,10 +39,41 @@ export interface CupCard {
     heroLabel: string
     /** Your points against the starting bar, shown until the bar starts to rise. */
     progress: { mine: number; target: number; label: string } | null
-    footnote: string
 }
 
 const num = (n: number) => n.toLocaleString('en-US')
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+
+/** The cup's live clock: 10:42:48 under a day, 3d 19h 11m above. */
+export function cupClock(ms: number): string {
+    const s = Math.max(0, Math.floor(ms / 1000))
+    const d = Math.floor(s / 86_400)
+    const h = Math.floor((s % 86_400) / 3600)
+    const m = Math.floor((s % 3600) / 60)
+    return d > 0 ? `${d}d ${pad2(h)}h ${pad2(m)}m` : `${pad2(h)}:${pad2(m)}:${pad2(s % 60)}`
+}
+
+/**
+ * Hours after the race closes that each knockout round starts. Mirrors the
+ * cup_rounds rows mercy-cup-knockout.sql inserts at the close (23, 47, 48).
+ */
+const ROUND_STARTS: { label: string; hours: number }[] = [
+    { label: 'Round 1 starts in', hours: 23 },
+    { label: 'Semi-final starts in', hours: 47 },
+    { label: 'Final starts in', hours: 48 },
+]
+
+/** What the cup card counts down to now: the close, then each round; null once the final starts. */
+export function cupCountdown(closesAt: string, now: number): { label: string; at: number } | null {
+    const close = Date.parse(closesAt)
+    if (now < close) return { label: 'Closes in', at: close }
+    for (const r of ROUND_STARTS) {
+        const at = close + r.hours * 3_600_000
+        if (now < at) return { label: r.label, at }
+    }
+    return null
+}
 
 /** Minutes and seconds, for a wait of under an hour. */
 export function shortCountdown(ms: number): string {
@@ -60,12 +91,11 @@ export function cupCard(cup: CupRow, now: number): CupCard {
             closed: true,
             hero: rank ? `#${rank}` : num(cup.players),
             heroLabel: inTop
-                ? 'You made the top 50. The knockout is this weekend'
+                ? 'You made the top 50'
                 : rank
                     ? `You finished #${rank} of ${num(cup.players)}. The top 50 play this weekend`
                     : 'players this week. The top 50 play this weekend',
             progress: null,
-            footnote: '',
         }
     }
 
@@ -80,23 +110,17 @@ export function cupCard(cup: CupRow, now: number): CupCard {
                 target: cup.start_bar,
                 label: gap > 0 ? `${num(gap)} to get in at ${num(cup.start_bar)}` : `You're in at ${num(cup.start_bar)}`,
             },
-            footnote: 'Every game you finish counts. Once 50 players pass the bar, it rises every hour.',
         }
     }
 
-    const footnote = cup.next_rise_at
-        ? `The bar rises in ${shortCountdown(Date.parse(cup.next_rise_at) - now)}`
-        : 'The bar stays put until the close'
-
     if (rank && mine >= cup.bar) {
-        return { closed: false, hero: `#${rank}`, heroLabel: `You're in, ${num(mine - cup.bar)} above the bar`, progress: null, footnote }
+        return { closed: false, hero: `#${rank}`, heroLabel: `You're in, ${num(mine - cup.bar)} above the bar`, progress: null }
     }
     return {
         closed: false,
         hero: rank ? `#${rank}` : num(cup.bar),
         heroLabel: rank ? `${num(cup.bar - mine)} to get in at ${num(cup.bar)}` : 'points to get in. Every game counts',
         progress: null,
-        footnote,
     }
 }
 
@@ -122,23 +146,8 @@ export function bestMedal<T extends { cup_id: number; place: number; show?: bool
         .reduce<T | null>((best, m) => (!best || m.place < best.place || (m.place === best.place && m.cup_id > best.cup_id) ? m : best), null)
 }
 
-/** How many times this device has shown the cup announcement, and the last day it did. */
-export interface CupAnnounceSeen {
-    count: number
-    day: string
-}
-
 /** The cup the lobby announces: the next one, from before it opens until its race closes (upcoming_cup). */
 export type UpcomingCup = Pick<CupRow, 'id' | 'starts_at' | 'closes_at' | 'start_bar'>
-
-/**
- * The cup announcement shows twice, on two different days, then never again.
- * The second showing waits until the race has started, so a player who first
- * saw it before the start is reminded when they can play.
- */
-export function cupAnnounceDue(seen: CupAnnounceSeen | null, today: string, started: boolean): boolean {
-    return !seen || (seen.count < 2 && seen.day !== today && started)
-}
 
 const UTC_MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' })
 

@@ -36,7 +36,7 @@
   <button
     v-else-if="cup && card"
     type="button"
-    class="cup-card"
+    class="cup-card cup-card--race"
     :aria-label="`Mercy Cup #${cup.id}. ${card.hero} ${card.heroLabel}. Open the cup standings`"
     @click="open"
   >
@@ -45,8 +45,12 @@
       <Trophy v-else :size="20" :stroke-width="2" class="cup-medal-icon" aria-hidden="true" />
       <span class="cup-titles">
         <span class="cup-title">Mercy Cup #{{ cup.id }}</span>
-        <span class="cup-sub">{{ card.closed ? 'Qualifier closed' : `Qualifier closes ${cupTime(cup.closes_at)}` }}</span>
+        <span class="cup-sub">
+          <template v-if="countdown">{{ countdown.label }} <span class="cup-clock">{{ cupClock(countdown.at - now) }}</span></template>
+          <template v-else>Qualifier closed</template>
+        </span>
       </span>
+      <span class="cup-link">Standings <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></span>
     </span>
 
     <span class="cup-hero">
@@ -62,10 +66,29 @@
       </span>
     </span>
 
-    <span class="cup-foot">
-      <span v-if="champion && !card.closed && !cup.bar_live" class="cup-footnote">Mercy Cup #{{ cup.id - 1 }} champion: <span class="cup-champion">{{ champion }}</span></span>
-      <span v-else class="cup-footnote">{{ card.footnote }}</span>
-      <span class="cup-link">Standings <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></span>
+    <span v-if="champion && !card.closed && !cup.bar_live" class="cup-footnote">Mercy Cup #{{ cup.id - 1 }} champion: <span class="cup-champion">{{ champion }}</span></span>
+  </button>
+
+  <!-- Before the race opens: count down to it. Tapping opens the cup popup. -->
+  <button
+    v-else-if="pre"
+    type="button"
+    class="cup-card cup-card--pre"
+    :aria-label="`Mercy Cup #${pre.id} starts in ${cupClock(Date.parse(pre.starts_at) - now)}. See how it works`"
+    @click="openAnnouncement"
+  >
+    <img v-if="preMedal" :src="preMedal" alt="" class="cup-medal cup-medal--pre" width="56" height="56" />
+    <span class="cup-pre-titles">
+      <span class="cup-eyebrow">MERCY CUP #{{ pre.id }}</span>
+      <span class="cup-pre-when">
+        <span class="cup-pre-label">STARTS IN</span>
+        <span class="cup-pre-clock">{{ cupClock(Date.parse(pre.starts_at) - now) }}</span>
+      </span>
+      <span class="cup-sub">Top 3 win 2x points on everything</span>
+    </span>
+    <span class="cup-pre-go">
+      <span class="cup-pre-go-text">See the cup</span>
+      <ChevronRight :size="16" :stroke-width="2" aria-hidden="true" />
     </span>
   </button>
 </template>
@@ -74,14 +97,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronRight, Trophy } from 'lucide-vue-next'
 import { checkInCup, loadCup, pollCupLive, useCup } from '../composables/useCup'
-import { cupCard, cupMedal, cupTime, knockoutCard, TIER_BY_PLACE } from '../utils/cup'
+import { cupCard, cupClock, cupCountdown, cupMedal, cupTime, knockoutCard, TIER_BY_PLACE } from '../utils/cup'
 import { loadMyPrizes, myPrizes, startCupBoost } from '../composables/useCupPrizes'
 import { openAccountModal } from '../composables/useAccountModal'
 import { useAuthStore } from '../stores/authStore'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
-const { cup, knockout, knockoutBoard, live, champion } = useCup()
+const { cup, knockout, knockoutBoard, live, champion, upcoming, announceOpen } = useCup()
 
 const ROUND_NAMES = { 1: 'ROUND 1', 2: 'SEMI-FINAL', 3: 'FINAL' } as const
 /** A round being played this weekend, for players outside the knockout. */
@@ -106,6 +129,17 @@ const now = ref(Date.now())
 let ticker: number | undefined
 
 const card = computed(() => (cup.value ? cupCard(cup.value, now.value) : null))
+const countdown = computed(() => (cup.value ? cupCountdown(cup.value.closes_at, now.value) : null))
+// The next cup, until its race opens and current_cup takes over the card.
+const pre = computed(() => {
+    const u = upcoming.value
+    return !cup.value && !knockout.value && u && now.value < Date.parse(u.starts_at) ? u : null
+})
+const preMedal = computed(() => (pre.value ? cupMedal(pre.value.id) ?? cupMedal(1) : null))
+function openAnnouncement() {
+    if (pre.value) track('cup_countdown_opened', { cup: pre.value.id })
+    announceOpen.value = true
+}
 // A removed entry shows the race card, like anyone outside the knockout.
 const koRow = computed(() => (knockout.value && knockout.value.status !== 'removed' ? knockout.value : null))
 const ko = computed(() => (koRow.value ? knockoutCard(koRow.value, now.value) : null))
@@ -417,20 +451,10 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
-.cup-foot {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--spacing-3);
-  padding-top: var(--spacing-3);
-  border-top: 1px solid var(--bg-concrete-light);
-}
-
 .cup-footnote {
   font-size: var(--text-sm);
   line-height: 1.4;
   color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
 .cup-champion {
@@ -446,5 +470,158 @@ onUnmounted(() => {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-cup);
+}
+
+/* The live countdown, beside the label that says what it counts to. */
+.cup-clock {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Standings sits at the card's top right, so the card ends with its numbers. */
+.cup-head .cup-link {
+  margin-left: auto;
+  align-self: flex-start;
+}
+
+/* Before the race: the countdown is the hero. */
+.cup-card--pre {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--spacing-4);
+}
+
+.cup-medal--pre {
+  width: 56px;
+  height: 56px;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.5));
+}
+
+.cup-pre-titles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.cup-pre-when {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+}
+
+.cup-pre-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--text-secondary);
+}
+
+.cup-pre-clock {
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cup-pre-go {
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--text-secondary);
+}
+
+.cup-pre-go-text {
+  display: none;
+}
+
+/* Wide lobby: one compact row across the cup slot. The head and its titles
+   dissolve so their parts line up in that row. */
+@media (min-width: 1180px) {
+  .cup-card--race,
+  .cup-card--pre {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--spacing-4);
+    min-height: 64px;
+    padding: var(--spacing-3) var(--spacing-6) var(--spacing-3) var(--spacing-4);
+  }
+
+  .cup-card--race .cup-head,
+  .cup-card--race .cup-titles,
+  .cup-card--pre .cup-pre-titles,
+  .cup-card--pre .cup-pre-when {
+    display: contents;
+  }
+
+  .cup-card--race .cup-medal,
+  .cup-card--pre .cup-medal--pre {
+    width: 40px;
+    height: 40px;
+  }
+
+  .cup-card--race .cup-title,
+  .cup-card--pre .cup-eyebrow {
+    order: 1;
+    font-family: var(--font-display);
+    font-size: var(--text-lg);
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: uppercase;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .cup-card--race .cup-hero,
+  .cup-card--pre .cup-sub {
+    order: 2;
+    padding-left: var(--spacing-4);
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .cup-card--race .cup-hero-value {
+    font-size: var(--text-2xl);
+  }
+
+  .cup-card--race .cup-progress,
+  .cup-card--race .cup-footnote {
+    display: none;
+  }
+
+  .cup-card--race .cup-sub,
+  .cup-card--pre .cup-pre-label {
+    order: 3;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+
+  .cup-card--pre .cup-pre-label {
+    font-size: 11px;
+  }
+
+  .cup-card--pre .cup-pre-clock {
+    order: 4;
+    font-size: var(--text-xl);
+  }
+
+  .cup-card--race .cup-link,
+  .cup-card--pre .cup-pre-go {
+    order: 5;
+    margin-left: 0;
+    align-self: center;
+    padding-left: var(--spacing-4);
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--color-cup);
+  }
+
+  .cup-card--pre .cup-pre-go-text {
+    display: inline;
+  }
 }
 </style>

@@ -72,6 +72,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        // Same day as the seats entry: a full timestamp sorts after the plain date.
+        id: '2026-12-13T18:00Z',
+        level: 'quiet',
+        tag: 'NEW',
+        title: 'Count down to the Mercy Cup',
+        body: 'The lobby now counts down to the cup, to the close of the race and to each knockout round. Tap the card to see how it works and what you can win.',
+        cta: { label: 'SEE THE CUP', cupAnnouncement: true },
+    },
+    {
         id: '2026-12-13',
         level: 'loud',
         tag: 'NEW',
