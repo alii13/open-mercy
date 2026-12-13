@@ -89,13 +89,13 @@
                 <span class="ca-dots" aria-hidden="true"><i /><i /><i class="on" /></span>
                 <template v-if="started">
                   <button :ref="el => (goEls[2] = el as HTMLButtonElement)" type="button" class="ca-go" @click="play">PLAY NOW</button>
-                  <p class="ca-fine">Start your 2x whenever you like within 14 days of the final. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
+                  <p class="ca-fine">Start your 2x within 14 days of the final. Cup points don't double. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
                   <button type="button" class="ca-skip" @click="close(2, 'not_now')">Not now</button>
                 </template>
                 <!-- Before the start a game earns no cup points yet, so there is nothing to play for. -->
                 <template v-else>
                   <button :ref="el => (goEls[2] = el as HTMLButtonElement)" type="button" class="ca-go" @click="close(2, 'got_it')">GOT IT</button>
-                  <p class="ca-fine">Cup points count from {{ startDayLower }}. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
+                  <p class="ca-fine">Cup points count from {{ startDayLower }} and don't double. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
                 </template>
               </div>
             </div>
@@ -109,7 +109,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import { cupClock, cupCountdown, cupMedal, cupWeekLabel, type MedalTier, type UpcomingCup } from '../utils/cup'
+import { CUP_ROUNDS, cupClock, cupCountdown, cupMedal, cupWeekLabel, type MedalTier, type UpcomingCup } from '../utils/cup'
 import { useInertApp } from '../composables/useInertApp'
 import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { PUBLIC_TABLE_RULES } from '../utils/publicTable'
@@ -151,11 +151,7 @@ const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
 const timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
 const at = (hours: number) => new Date(Date.parse(props.cup.closes_at) + hours * 3_600_000)
 const closeLabel = `${dayFmt.format(at(0)).toUpperCase()} ${timeFmt.format(at(0))}`
-const rounds = [
-  { n: 50, name: 'Round 1', hours: 23 },
-  { n: 20, name: 'Semi-final', hours: 47 },
-  { n: 4, name: 'Final', hours: 48 },
-].map(r => ({ ...r, day: dayFmt.format(at(r.hours)).toUpperCase(), time: timeFmt.format(at(r.hours)) }))
+const rounds = CUP_ROUNDS.map(r => ({ n: r.players, name: r.name, day: dayFmt.format(at(r.hours)).toUpperCase(), time: timeFmt.format(at(r.hours)) }))
 // A cup whose medal is not rendered yet borrows cup #1's.
 const medal = (tier: MedalTier, big = false) => cupMedal(props.cup.id, tier, big) ?? cupMedal(1, tier, big)
 const gold = medal('gold', true)
@@ -501,7 +497,7 @@ onUnmounted(() => {
 
 .ca-perk-x {
   font-family: var(--font-display);
-  font-size: 96px;
+  font-size: var(--text-hero);
   line-height: 0.9;
   color: var(--color-cup);
   text-shadow: 0 0 32px color-mix(in srgb, var(--color-cup) 35%, transparent);
@@ -514,9 +510,9 @@ onUnmounted(() => {
 }
 
 .ca-perk-note {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
   color: var(--text-secondary);
 }
 

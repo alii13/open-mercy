@@ -74,7 +74,7 @@
     v-else-if="pre"
     type="button"
     class="cup-card cup-card--pre"
-    :aria-label="`Mercy Cup #${pre.id} starts in ${cupClock(Date.parse(pre.starts_at) - now)}. See how it works`"
+    :aria-label="`Mercy Cup #${pre.id}. See the cup`"
     @click="openAnnouncement"
   >
     <img v-if="preMedal" :src="preMedal" alt="" class="cup-medal cup-medal--pre" width="56" height="56" />
@@ -97,7 +97,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronRight, Trophy } from 'lucide-vue-next'
 import { checkInCup, loadCup, pollCupLive, useCup } from '../composables/useCup'
-import { cupCard, cupClock, cupCountdown, cupMedal, cupTime, knockoutCard, TIER_BY_PLACE } from '../utils/cup'
+import { cupAnnouncedKey, cupCard, cupClock, cupCountdown, cupMedal, cupTime, knockoutCard, TIER_BY_PLACE } from '../utils/cup'
 import { loadMyPrizes, myPrizes, startCupBoost } from '../composables/useCupPrizes'
 import { openAccountModal } from '../composables/useAccountModal'
 import { useAuthStore } from '../stores/authStore'
@@ -130,18 +130,30 @@ let ticker: number | undefined
 
 const card = computed(() => (cup.value ? cupCard(cup.value, now.value) : null))
 const countdown = computed(() => (cup.value ? cupCountdown(cup.value.closes_at, now.value) : null))
+const koRow = computed(() => (knockout.value && knockout.value.status !== 'removed' ? knockout.value : null))
 // The next cup, until its race opens and current_cup takes over the card.
 const pre = computed(() => {
     const u = upcoming.value
-    return !cup.value && !knockout.value && u && now.value < Date.parse(u.starts_at) ? u : null
+    return !cup.value && !koRow.value && u && now.value < Date.parse(u.starts_at) ? u : null
 })
 const preMedal = computed(() => (pre.value ? cupMedal(pre.value.id) ?? cupMedal(1) : null))
+// The moment the countdown hits zero, read the cup that just opened, once.
+let openedFor = 0
+watch(now, (t) => {
+    const u = upcoming.value
+    if (!u || cup.value || openedFor === u.id || t < Date.parse(u.starts_at)) return
+    openedFor = u.id
+    void loadCup(authStore.user?.id ?? null, true)
+})
 function openAnnouncement() {
-    if (pre.value) track('cup_countdown_opened', { cup: pre.value.id })
+    const u = pre.value
+    if (u) {
+        track('cup_countdown_opened', { cup: u.id })
+        // Seen by hand counts as seen: it does not pop up again on the next visit.
+        try { localStorage.setItem(cupAnnouncedKey(u.id), '1') } catch { /* It may show once more. */ }
+    }
     announceOpen.value = true
 }
-// A removed entry shows the race card, like anyone outside the knockout.
-const koRow = computed(() => (knockout.value && knockout.value.status !== 'removed' ? knockout.value : null))
 const ko = computed(() => (koRow.value ? knockoutCard(koRow.value, now.value) : null))
 /** 1st, 2nd or 3rd in the final. */
 const podium = computed(() => {
@@ -513,9 +525,9 @@ onUnmounted(() => {
 }
 
 .cup-pre-label {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
   color: var(--text-secondary);
 }
 
@@ -583,6 +595,16 @@ onUnmounted(() => {
     white-space: nowrap;
   }
 
+  .cup-card--race .cup-hero {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .cup-card--race .cup-hero-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .cup-card--race .cup-hero-value {
     font-size: var(--text-2xl);
   }
@@ -597,10 +619,6 @@ onUnmounted(() => {
     order: 3;
     margin-left: auto;
     white-space: nowrap;
-  }
-
-  .cup-card--pre .cup-pre-label {
-    font-size: 11px;
   }
 
   .cup-card--pre .cup-pre-clock {

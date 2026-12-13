@@ -707,8 +707,9 @@ const authStore = useAuthStore()
 const mpStore = useMultiplayerStore()
 const retention = useRetentionStore()
 const { cup, knockout, knockoutBoard, following, upcoming } = useCup()
-// The cup card also counts down to a cup that has not opened yet.
-const cupComing = computed(() => !!upcoming.value && Date.now() < Date.parse(upcoming.value.starts_at))
+// The cup card also counts down to a cup that has not opened yet. upcoming_cup
+// answers until the race closes, and the card then shows the race itself.
+const cupComing = computed(() => !!upcoming.value)
 const cupFollowClosed = ref(false)
 /** Players outside the knockout who don't follow it yet, once per cup, before round 1. */
 const cupFollow = computed(() => {

@@ -236,6 +236,7 @@ import { Capacitor } from '@capacitor/core'
 import { APP_STORE_URL, checkForUpdate, dismissUpdate, type UpdateNeed } from './utils/appUpdate'
 import { syncReminders } from './composables/useReminders'
 import { localDateString } from './utils/seededRng'
+import { cupAnnouncedKey } from './utils/cup'
 import { fetchDareSender, fetchServerDailyRecord, getDailyRecord } from './utils/dailyChallenge'
 import { dareLink, dareTiming, dealDateLabel, replyMessage, runOf, saveTakenDare, sendText, type DareRun } from './utils/dailyDare'
 import { nextBot } from './utils/botLadder'
@@ -335,7 +336,7 @@ watch(
     if (!ready || cupAnnounceTookVisit.value || !c || Date.now() >= Date.parse(c.closes_at)) return
     // Keyed by cup, so each new cup is announced once. The old cupAnnounceSeen
     // count is ignored on purpose: everyone sees cup #1's reworded popup once more.
-    const key = `cupAnnounced:${c.id}`
+    const key = cupAnnouncedKey(c.id)
     try { if (localStorage.getItem(key)) return } catch { /* Blocked storage: show it. */ }
     try { localStorage.setItem(key, '1') } catch { /* It shows again next visit. */ }
     cupAnnounceTookVisit.value = true

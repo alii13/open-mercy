@@ -58,17 +58,22 @@ export function cupClock(ms: number): string {
  * Hours after the race closes that each knockout round starts. Mirrors the
  * cup_rounds rows mercy-cup-knockout.sql inserts at the close (23, 47, 48).
  */
-const ROUND_STARTS: { label: string; hours: number }[] = [
-    { label: 'Round 1 starts in', hours: 23 },
-    { label: 'Semi-final starts in', hours: 47 },
-    { label: 'Final starts in', hours: 48 },
+export const CUP_ROUNDS: { name: string; label: string; hours: number; players: number }[] = [
+    { name: 'Round 1', label: 'Round 1 starts in', hours: 23, players: 50 },
+    { name: 'Semi-final', label: 'Semi-final starts in', hours: 47, players: 20 },
+    { name: 'Final', label: 'Final starts in', hours: 48, players: 4 },
 ]
+
+/** The device-local flag that retires a cup's popup: shown, or opened by hand, once per cup. */
+export function cupAnnouncedKey(cupId: number): string {
+    return `cupAnnounced:${cupId}`
+}
 
 /** What the cup card counts down to now: the close, then each round; null once the final starts. */
 export function cupCountdown(closesAt: string, now: number): { label: string; at: number } | null {
     const close = Date.parse(closesAt)
     if (now < close) return { label: 'Closes in', at: close }
-    for (const r of ROUND_STARTS) {
+    for (const r of CUP_ROUNDS) {
         const at = close + r.hours * 3_600_000
         if (now < at) return { label: r.label, at }
     }
