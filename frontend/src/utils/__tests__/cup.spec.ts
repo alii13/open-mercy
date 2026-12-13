@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestMedal, cupCard, cupChampion, cupClock, cupCountdown, cupMomentText, cupWeekLabel, knockoutCard, momentAgo, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
+import { bestMedal, cupCard, cupChampion, cupClock, cupCountdown, cupMomentText, cupWeekLabel, knockoutCard, momentAgo, withLiveMoment, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -150,5 +150,21 @@ describe('the race timeline', () => {
         expect(momentAgo(at, now + 2 * 60_000)).toBe('2m')
         expect(momentAgo(at, now + 3 * 3_600_000)).toBe('3h')
         expect(momentAgo('2026-12-21T09:12:00Z', now)).toMatch(/^(Sun|Mon)$/)
+    })
+})
+
+describe('a live moment', () => {
+    const m = (over: Partial<CupMoment>): CupMoment => ({ kind: 'in', user_id: 'u1', username: 'A', share_code: null, value: 40, at: '2026-12-24T12:00:00Z', total: 3, ...over })
+
+    it('goes on top and counts toward the total', () => {
+        const prev = [m({ at: '2026-12-24T11:00:00Z' }), m({ at: '2026-12-24T10:00:00Z' })]
+        const next = withLiveMoment(prev, { kind: 'lead', user_id: 'u2', username: 'B', share_code: null, value: 9000, at: '2026-12-24T12:05:00Z' })
+        expect(next.map(x => x.kind)).toEqual(['lead', 'in', 'in'])
+        expect(next[0]!.total).toBe(4)
+    })
+
+    it('is ignored when the timeline already has it', () => {
+        const prev = [m({})]
+        expect(withLiveMoment(prev, { kind: 'in', user_id: 'u1', username: 'A', share_code: null, value: 40, at: '2026-12-24T12:00:00Z' })).toBe(prev)
     })
 })

@@ -102,7 +102,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronRight, Trophy } from 'lucide-vue-next'
-import { checkInCup, loadCup, pollCupLive, useCup } from '../composables/useCup'
+import { checkInCup, loadCup, pollCupLive, useCup, watchCupLive } from '../composables/useCup'
 import { cupAnnouncedKey, cupCard, cupClock, cupCountdown, cupMedal, cupMomentText, cupTime, knockoutCard, momentAgo, TIER_BY_PLACE } from '../utils/cup'
 import { loadMyPrizes, myPrizes, startCupBoost } from '../composables/useCupPrizes'
 import { openAccountModal } from '../composables/useAccountModal'
@@ -253,12 +253,16 @@ watch(now, (t) => {
     void loadCup(authStore.user?.id ?? null, true)
 })
 
+// The race's moments arrive live while the card is on screen.
+let releaseLive: (() => void) | null = null
 onMounted(() => {
+    releaseLive = watchCupLive()
     void loadCup(authStore.user?.id ?? null)
     // The bar countdown is shown to the second.
     ticker = window.setInterval(() => { now.value = Date.now() }, 1000)
 })
 onUnmounted(() => {
+    releaseLive?.()
     if (ticker) clearInterval(ticker)
     stopLive?.()
 })

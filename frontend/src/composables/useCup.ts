@@ -6,9 +6,10 @@
  * and every cup surface hidden.
  */
 
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
-import { cupChampion, type CupBoardRow, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable, type UpcomingCup } from '../utils/cup'
+import { cupChampion, withLiveMoment, type CupBoardRow, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable, type UpcomingCup } from '../utils/cup'
 
 const GAME_SERVER = (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || 'https://uno-game-server.shekhaliul44.workers.dev'
 
@@ -113,6 +114,52 @@ export async function loadTimeline(cupId: number, rows = 5, force = false): Prom
         // Offline: keep the last moments.
     }
 }
+
+/**
+ * Live moments, pushed by mercy-cup-timeline.sql on the private topic cup:<id>
+ * the instant they happen. One channel is shared by everything on screen that
+ * shows the race: each caller of watchCupLive holds it open, and it closes when
+ * the last one lets go. A moment also refreshes the cup's numbers and the
+ * standings, at most every 20 seconds, so spots left and ranks keep up.
+ */
+const liveWatchers = ref(0)
+/** Bumped on every live moment, so a screen showing the standings can re-read them. */
+const momentTick = ref(0)
+let liveChannel: RealtimeChannel | null = null
+let lastLiveRefresh = 0
+const LIVE_REFRESH_MS = 20_000
+
+export function watchCupLive(): () => void {
+    liveWatchers.value++
+    let released = false
+    return () => {
+        if (released) return
+        released = true
+        liveWatchers.value--
+    }
+}
+
+watch(() => (liveWatchers.value > 0 && cup.value ? cup.value.id : 0), (cupId) => {
+    if (liveChannel) { void supabase.removeChannel(liveChannel); liveChannel = null }
+    if (!cupId) return
+    const ch = supabase
+        .channel(`cup:${cupId}`, { config: { private: true } })
+        .on('broadcast', { event: 'moment' }, ({ payload }) => {
+            const next = withLiveMoment(timeline.value, payload as Omit<CupMoment, 'total'>)
+            if (next === timeline.value) return
+            timeline.value = next
+            timelineReady.value = true
+            if (Date.now() - lastLiveRefresh < LIVE_REFRESH_MS) return
+            lastLiveRefresh = Date.now()
+            void loadCup(loadedFor ?? null, true)
+            momentTick.value++
+        })
+    liveChannel = ch
+    ch.subscribe((status: string) => {
+        // Moments pushed while the socket was down are never replayed: read them.
+        if (liveChannel === ch && status === 'SUBSCRIBED') void loadTimeline(cupId, Math.max(5, timelineRows), true)
+    })
+})
 
 /** The bar hour by hour, for the board's chart: once per cup and visit, moved on only hourly. */
 let barHistoryFor = 0
@@ -223,5 +270,5 @@ export function openCupAnnouncement(): boolean {
 }
 
 export function useCup() {
-    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, upcoming, upcomingProbed, timeline, timelineReady, barHistory }
+    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, upcoming, upcomingProbed, timeline, timelineReady, barHistory, momentTick }
 }

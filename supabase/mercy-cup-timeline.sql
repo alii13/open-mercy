@@ -9,6 +9,10 @@
 -- A moment is written once, when it happens. Writes are cheap (indexed reads
 -- on cup_points) and wrapped, so a failed write never costs a player their
 -- tally or the bar its hour.
+--
+-- Each moment is also pushed live on the private Realtime topic cup:<id>.
+-- The one policy below lets any player receive on cup topics and nobody send,
+-- so no one can broadcast a fake moment to everyone else.
 
 begin;
 
@@ -229,5 +233,51 @@ $$;
 
 revoke execute on function public.cup_bar_history(int) from public;
 grant execute on function public.cup_bar_history(int) to anon, authenticated;
+
+-- Push every new moment to the players watching, with the name the app shows.
+create or replace function public.cup_events_broadcast()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    who_name text;
+    who_code text;
+begin
+    if new.user_id is not null then
+        select coalesce(p.username, 'PLAYER'), p.share_code into who_name, who_code
+        from profiles p where p.id = new.user_id;
+        who_name := coalesce(who_name, 'PLAYER');
+    end if;
+    perform realtime.send(
+        jsonb_build_object(
+            'kind', new.kind,
+            'user_id', new.user_id,
+            'username', who_name,
+            'share_code', who_code,
+            'value', new.value,
+            'at', new.at
+        ),
+        'moment', 'cup:' || new.cup_id, true);
+    return null;
+exception when others then
+    -- A moment that fails to push is still on the timeline for the next read.
+    return null;
+end;
+$$;
+
+revoke execute on function public.cup_events_broadcast() from public, anon, authenticated;
+
+create or replace trigger cup_events_broadcast
+after insert on public.cup_events
+for each row execute function public.cup_events_broadcast();
+
+-- Receive-only: players can listen on cup topics; there is no insert policy,
+-- so a client can never send on them.
+drop policy if exists "cup moments: anyone can listen" on realtime.messages;
+create policy "cup moments: anyone can listen"
+on realtime.messages for select to anon, authenticated
+using (realtime.topic() like 'cup:%' and realtime.messages.extension = 'broadcast');
 
 commit;

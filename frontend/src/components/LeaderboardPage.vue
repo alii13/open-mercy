@@ -271,7 +271,7 @@ import BadgedName from './BadgedName.vue'
 import CupSheet from './CupSheet.vue'
 import { useScreenSize } from '../composables/useScreenSize'
 import CupKnockout from './CupKnockout.vue'
-import { loadBarHistory, loadCup, loadCupBoard, useCup } from '../composables/useCup'
+import { loadBarHistory, loadCup, loadCupBoard, useCup, watchCupLive } from '../composables/useCup'
 import CupTimeline from './CupTimeline.vue'
 import CupTimelineSheet from './CupTimelineSheet.vue'
 import { CUP_SPOTS, cupCard, cupClock, cupCountdown, cupMedal, shortCountdown, type CupBoardRow } from '../utils/cup'
@@ -295,7 +295,7 @@ const listEl = ref<HTMLElement | null>(null)
 const motion = useMotion()
 
 // The all-time board renders itself, so `rows` only ever feeds the podium.
-const { cup, board: cupBoard, probed: cupProbed, knockoutBoard, timeline, timelineReady, barHistory } = useCup()
+const { cup, board: cupBoard, probed: cupProbed, knockoutBoard, timeline, timelineReady, barHistory, momentTick } = useCup()
 /** After the close the cup tab shows the knockout, with the race one tap away. */
 const hasKnockout = computed(() => !!knockoutBoard.value?.rounds.length)
 const cupView = ref<'knockout' | 'race'>('knockout')
@@ -439,6 +439,15 @@ const barChart = computed(() => {
     return { w, h, line, area: `${line}V${h}H0Z` }
 })
 const timelineTotal = computed(() => timeline.value[0]?.total ?? timeline.value.length)
+// Live while the cup tab is open: moments arrive as they happen, and a moment
+// re-reads the standings (useCup spaces those reads at least 20 seconds apart).
+let releaseLive: (() => void) | null = null
+watch(tab, (t) => {
+    if (t === 'cup' && !releaseLive) releaseLive = watchCupLive()
+    else if (t !== 'cup' && releaseLive) { releaseLive(); releaseLive = null }
+}, { immediate: true })
+onUnmounted(() => { releaseLive?.(); releaseLive = null })
+watch(momentTick, () => { if (tab.value === 'cup') void loadCupBoard() })
 const timelineOpen = ref(false)
 const { screenWidth } = useScreenSize()
 const sheetWide = computed(() => screenWidth.value >= 760)

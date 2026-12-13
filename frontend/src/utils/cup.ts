@@ -339,3 +339,9 @@ export function momentAgo(at: string, now: number): string {
     if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h`
     return WEEKDAY.format(new Date(at))
 }
+
+/** The timeline with a pushed moment on top, counted in the total; unchanged if it is already there. */
+export function withLiveMoment(prev: CupMoment[], m: Omit<CupMoment, 'total'>): CupMoment[] {
+    if (prev.some(x => x.kind === m.kind && x.at === m.at && x.user_id === m.user_id)) return prev
+    return [{ ...m, total: (prev[0]?.total ?? prev.length) + 1 }, ...prev]
+}

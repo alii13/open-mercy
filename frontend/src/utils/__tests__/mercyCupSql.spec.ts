@@ -88,6 +88,15 @@ describe('the Mercy Cup timeline SQL', () => {
         }
     })
 
+    it('pushes each moment on a private channel players can read but never send to', () => {
+        const push = tl.match(/create or replace function public\.cup_events_broadcast\(\)[\s\S]*?\$\$;/)?.[0] ?? ''
+        expect(push).toMatch(/realtime\.send\([\s\S]*'moment',\s*'cup:' \|\| new\.cup_id,\s*true\)/)
+        expect(push).toMatch(/exception when others then[\s\S]*return null;/)
+        expect(tl).toMatch(/after insert on public\.cup_events/)
+        expect(tl).toMatch(/on realtime\.messages for select to anon, authenticated\s+using \(realtime\.topic\(\) like 'cup:%' and realtime\.messages\.extension = 'broadcast'\)/)
+        expect(tl).not.toMatch(/on realtime\.messages for (insert|update|delete|all)/)
+    })
+
     it('opens only the two read functions to the app', () => {
         expect(tl).toMatch(/revoke all on table public\.cup_events from anon, authenticated;/)
         expect(tl).toMatch(/grant execute on function public\.cup_timeline\(int, int\) to anon, authenticated;/)
