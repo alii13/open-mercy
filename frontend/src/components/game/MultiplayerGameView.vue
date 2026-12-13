@@ -351,6 +351,7 @@
     <TurnOrderPanel
       :open="tableOpen"
       :rows="tableRows"
+      :seated="!!meId"
       :direction="direction === -1 ? -1 : 1"
       :wide="wideHeader"
       :anchor="tableAnchor"
@@ -617,14 +618,15 @@ const pillSeat = computed(() => {
 })
 const neighbours = computed(() => {
   const { prevId, nextId } = geometry.value
-  if (!meId.value || mpStore.isViewer || !nextId) return null
+  if (!meId.value || mpStore.isViewer || amEliminated.value || !nextId) return null
   return { left: prevId && prevId !== nextId ? seatOf(prevId) : null, right: seatOf(nextId) }
 })
 
 // The card you are about to play, and who it lands on.
 const aimedCard = ref<Card | null>(null)
+watch(isMyTurn, (mine) => { if (!mine) aimedCard.value = null })
 function aimTextFor(card: Card) {
-  const aim = aimFor(card, ring.value, mpStore.playersLeft, drawStack.value)
+  const aim = aimFor(card, ring.value, seatPlayers.value.length, drawStack.value)
   if (!aim) return null
   const targetId = 'targetId' in aim ? aim.targetId : null
   return { targetId, ...aimCopy(aim, targetId ? playerName(targetId) : '') }
@@ -649,10 +651,14 @@ function toggleTable() {
   tableOpen.value = !tableOpen.value
 }
 const tableRows = computed(() => {
-  if (!meId.value) return seatOrder.value.map(id => seatOf(id))
-  const live = ring.value.order
-  const out = seatOrder.value.filter(id => id !== meId.value && !live.includes(id))
-  return [seatOf(meId.value), ...live.map(id => seatOf(id)), ...out.map(id => seatOf(id))]
+  // Seated players count from themselves; a viewer counts from whoever is playing.
+  const from = meId.value || currentPlayerId.value || seatOrder.value[0]
+  if (!from) return []
+  const live = meId.value
+    ? ring.value.order
+    : turnRing(seatPlayers.value, from, mpStore.eliminatedIds, playDirection.value).order
+  const out = seatOrder.value.filter(id => id !== from && !live.includes(id))
+  return [from, ...live, ...out].map(id => seatOf(id))
 })
 
 // Tapping any seat opens that player's sheet: profile, add friend, mute, remove, report.
@@ -887,7 +893,8 @@ watch(() => mpStore.lastRemotePlay, (play) => {
       .filter(o => !mpStore.eliminatedIds.has(o.user_id) && o.user_id !== play.userId)
       .map(o => opponentChipEl(o.user_id))
       .filter((el): el is HTMLElement => !!el)
-    setTimeout(() => skipEveryoneShockwave(discardEl, victims), 480)
+    // Players with no seat on screen all fall back to +N: hit it once.
+    setTimeout(() => skipEveryoneShockwave(discardEl, [...new Set(victims)]), 480)
   }
 })
 
@@ -899,7 +906,7 @@ function triggerOwnSkipEveryone(card: Card) {
     .filter(o => !mpStore.eliminatedIds.has(o.user_id))
     .map(o => opponentChipEl(o.user_id))
     .filter((el): el is HTMLElement => !!el)
-  setTimeout(() => skipEveryoneShockwave(discardEl, victims), 480)
+  setTimeout(() => skipEveryoneShockwave(discardEl, [...new Set(victims)]), 480)
 }
 
 // Turn handoff — banner the FIRST time the turn lands on us each game
@@ -915,10 +922,11 @@ watch(isMyTurn, (mine, was) => {
     showTurnBanner()
   }
 })
+// After the DOM update, so the phone's turn pill already carries the new player's seat.
 watch(() => currentGame.value?.current_player_id, (id, prev) => {
   if (!id || id === prev || gameStatus.value !== 'playing') return
   if (id !== authStore.user?.id) pulseSeat(opponentChipEl(id))
-})
+}, { flush: 'post' })
 
 // Watch for draw stack increases - shake screen on any increase
 // (the special-card sting is fired centrally by the topCard watcher below)
@@ -1564,7 +1572,7 @@ async function handleUpgrade() {
   border-radius: var(--radius-pill);
   color: var(--text-primary);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 700;
   cursor: pointer;
 }

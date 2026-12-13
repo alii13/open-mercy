@@ -29,8 +29,12 @@ export type Aim =
     | { kind: 'roulette'; targetId: string }
     | { kind: 'skipAll' }
 
-/** Who the card hits if you play it now. A reverse names who plays next once it lands. */
-export function aimFor(card: Card, ring: TurnRing, livePlayers: number, drawStack: number): Aim | null {
+/**
+ * Who the card hits if you play it now. A reverse names who plays next once it lands.
+ * `seatedPlayers` counts everyone dealt in, knocked out or not: the engine's
+ * two-player reverse rule (handleReverse) counts seats, not survivors.
+ */
+export function aimFor(card: Card, ring: TurnRing, seatedPlayers: number, drawStack: number): Aim | null {
     const { nextId, prevId } = ring
     if (!nextId || !prevId) return null
     switch (card.type) {
@@ -44,7 +48,7 @@ export function aimFor(card: Card, ring: TurnRing, livePlayers: number, drawStac
         case 'skip':
             return { kind: 'skip', targetId: nextId }
         case 'reverse':
-            return livePlayers === 2 ? { kind: 'skip', targetId: nextId } : { kind: 'reverse', targetId: prevId }
+            return seatedPlayers === 2 ? { kind: 'skip', targetId: nextId } : { kind: 'reverse', targetId: prevId }
         case 'wildColorRoulette':
             return { kind: 'roulette', targetId: nextId }
         case 'skipEveryone':

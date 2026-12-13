@@ -354,6 +354,10 @@ watch(
   () => (previewPlayable.value ? previewCard.value : null) ?? hoverCard.value,
   (card) => emit('aim', card),
 )
+// A played or drawn card shifts every index under the pointer, and the card
+// that left never fires mouseleave: drop the hover rather than aim at a neighbour.
+watch(() => props.cards.map(c => c.id).join(), () => { hoverIndex.value = -1 })
+onUnmounted(() => emit('aim', null))
 
 const previewHint = computed(() => {
   if (previewAim.value) return previewAim.value.text

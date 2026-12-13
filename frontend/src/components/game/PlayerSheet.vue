@@ -1,9 +1,12 @@
 <template>
   <Teleport to="body">
     <Transition name="player-sheet">
-      <div v-if="seat" class="ps-overlay" :class="{ wide }" @pointerdown.self="$emit('close')" @keydown.esc="$emit('close')">
+      <div v-if="seat" class="ps-overlay" :class="{ wide }" @pointerdown.self="$emit('close')">
         <div ref="sheetEl" class="ps-sheet" role="dialog" aria-modal="true" aria-labelledby="player-sheet-name" tabindex="-1">
           <span class="ps-grabber" aria-hidden="true"></span>
+          <button type="button" class="ps-close" aria-label="Close" @click="$emit('close')">
+            <X :size="20" :stroke-width="2" aria-hidden="true" />
+          </button>
 
           <div class="ps-top">
             <Avatar :uid="seat.uid" :name="seat.name" :size="72" />
@@ -38,7 +41,7 @@
             v-if="canAdd"
             type="button"
             class="ps-add"
-            :disabled="social.pendingIds.has(seat.uid) || !!addState"
+            :disabled="social.pendingIds.has(seat.uid) || FINAL_ADD_STATES.has(addState ?? '')"
             @click="add"
           >{{ addState ?? 'Add friend' }}</button>
 
@@ -64,13 +67,15 @@
 </template>
 
 <script setup lang="ts">
-import { Flag, UserX, Volume1, VolumeX } from 'lucide-vue-next'
-import { computed, nextTick, ref, watch } from 'vue'
+import { Flag, UserX, Volume1, VolumeX, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Avatar from '../Avatar.vue'
 import Badge from '../Badge.vue'
 import { supabase } from '../../lib/supabase'
 import { useSocialStore } from '../../stores/socialStore'
+import { useInertApp } from '../../composables/useInertApp'
 import type { ProfileAggregates } from '../../utils/gameStats'
+import { rankInk } from '../../utils/badges'
 import type { Seat } from './PhoneSeats.vue'
 
 const props = defineProps<{
@@ -82,7 +87,9 @@ const props = defineProps<{
   canKick: boolean
 }>()
 
-defineEmits<{ close: []; voiceMute: []; kick: []; report: [] }>()
+const emit = defineEmits<{ close: []; voiceMute: []; kick: []; report: [] }>()
+
+useInertApp(() => !!props.seat)
 
 const social = useSocialStore()
 const sheetEl = ref<HTMLElement | null>(null)
@@ -90,7 +97,7 @@ const loading = ref(false)
 const profile = ref<(ProfileAggregates & { member_since: string }) | null>(null)
 const addState = ref<string | null>(null)
 
-const rankColor = computed(() => props.seat?.badge ? `color-mix(in srgb, ${props.seat.badge.color} 85%, white)` : undefined)
+const rankColor = computed(() => props.seat?.badge ? rankInk(props.seat.badge.color) : undefined)
 const toNext = computed(() => {
   const p = props.seat?.badgeProgress
   return p ? Math.max(0, p.needed - p.have) : 0
@@ -105,13 +112,36 @@ const winRate = computed(() => {
 const canAdd = computed(() => !!props.seat && !props.isMe && !social.unavailable
   && (!social.knownIds.has(props.seat.uid) || !!addState.value))
 
+/** Outcomes a second press cannot improve; the same set as the game-over screen. */
+const FINAL_ADD_STATES = new Set(['Request sent', 'Friends', 'Already asked', 'Too many today', 'Ask later'])
+
+// Same contract as PhotoSheet: Escape works wherever focus is, and focus goes
+// back to the seat that opened the sheet.
+let opener: HTMLElement | null = null
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') emit('close')
+}
+onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
+
 /** Bumped per open, so a slow answer for the last player never lands on this one. */
 let seq = 0
-watch(() => props.seat?.uid, async (uid) => {
+watch(() => props.seat?.uid, async (uid, prevUid) => {
   const mine = ++seq
   profile.value = null
   addState.value = null
-  if (!uid) return
+  if (!uid) {
+    document.removeEventListener('keydown', onKeydown)
+    await nextTick()
+    opener?.focus?.()
+    opener = null
+    return
+  }
+  if (!prevUid) {
+    opener = document.activeElement as HTMLElement | null
+    document.addEventListener('keydown', onKeydown)
+  }
+  // Someone may have answered a request since the list was read.
+  if (!social.unavailable) void social.catchUp()
   await nextTick()
   sheetEl.value?.focus()
   loading.value = true
@@ -129,14 +159,17 @@ watch(() => props.seat?.uid, async (uid) => {
 })
 
 async function add() {
-  if (!props.seat) return
-  const result = await social.sendRequest(props.seat.uid)
+  const uid = props.seat?.uid
+  if (!uid) return
+  const mine = seq
+  const result = await social.sendRequest(uid)
+  if (mine !== seq) return
   addState.value = result === 'sent' ? 'Request sent'
     : result === 'accepted' ? 'Friends'
     : result === 'rate_limited' ? 'Too many today'
     : result === 'already' ? 'Already asked'
     : result === 'declined' ? 'Ask later'
-    : null
+    : 'Try again'
 }
 </script>
 
@@ -166,7 +199,7 @@ async function add() {
   max-height: 90vh;
   overflow-y: auto;
   padding: var(--spacing-3) var(--spacing-6) calc(var(--spacing-8) + env(safe-area-inset-bottom));
-  background: #121416;
+  background: var(--surface-metal-dark);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-bottom: none;
   border-radius: 20px 20px 0 0;
@@ -180,6 +213,32 @@ async function add() {
   padding-bottom: var(--spacing-6);
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-lg);
+}
+
+.ps-sheet {
+  position: relative;
+}
+
+.ps-close {
+  position: absolute;
+  top: var(--spacing-3);
+  right: var(--spacing-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.ps-close:hover,
+.ps-close:focus-visible {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .ps-grabber {
@@ -218,11 +277,11 @@ async function add() {
 }
 
 .ps-since {
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .ps-rank {
@@ -254,11 +313,11 @@ async function add() {
 .ps-progress-labels {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .ps-progress-track {
@@ -295,7 +354,7 @@ async function add() {
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .ps-stats dd {

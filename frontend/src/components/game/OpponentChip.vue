@@ -12,7 +12,7 @@
     :class="{ active: isActive, aimed: !!aim, hostile: aim?.hostile, selectable: isSelectable, reportable: reportable && !isSelectable, eliminated: isEliminated, disconnected: isDisconnected, danger: !isEliminated && cardCount >= 20 }"
     :role="isSelectable || reportable ? 'button' : undefined"
     :tabindex="isSelectable || reportable ? 0 : undefined"
-    :aria-label="`${name}, ${cardCount} cards${isActive ? ', current turn' : ''}${reportable && !isSelectable ? '. Report or block' : ''}`"
+    :aria-label="`${name}, ${isEliminated ? 'out' : `${cardCount} cards`}${isActive ? ', current turn' : ''}${aim ? `, ${aim.label.toLowerCase()}` : ''}${reportable && !isSelectable ? '. Open player details' : ''}`"
     @click="$emit('click')"
     @keydown.enter.prevent="(isSelectable || reportable) && $emit('click')"
     @keydown.space.prevent="(isSelectable || reportable) && $emit('click')"
@@ -30,8 +30,7 @@
       <span class="name">{{ name }}
         <span v-if="inVoice" class="voice-dot" :class="{ speaking: isSpeaking }" title="In voice"></span>
       </span>
-      <!-- Tier colours are picked for the shield art; text needs them lifted toward white. -->
-      <span v-if="badge" class="rank" :style="{ color: `color-mix(in srgb, ${badge.color} 85%, white)` }">{{ badge.title }}</span>
+      <span v-if="badge" class="rank" :style="{ color: rankInk(badge.color) }">{{ badge.title }}</span>
       <span v-if="isDisconnected && !isEliminated" class="card-count dc-text">DISCONNECTED</span>
       <span v-else-if="isEliminated" class="card-count eliminated-text">{{ timedOut ? 'TIMED OUT' : 'OUT' }}</span>
       <span v-else-if="aim" class="card-count aim-text">{{ aim.label }}</span>
@@ -69,7 +68,7 @@ import { Volume1, VolumeX, X } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { MAX_TURN_TIMEOUTS } from '@protocol'
 import Avatar from '../Avatar.vue'
-import type { Badge as BadgeType, Progress } from '../../utils/badges'
+import { rankInk, type Badge as BadgeType, type Progress } from '../../utils/badges'
 
 const props = defineProps<{
   name: string
@@ -89,7 +88,7 @@ const props = defineProps<{
   inVoice?: boolean
   isSpeaking?: boolean
   canVoiceMute?: boolean
-  /** Tapping the seat opens the report dialog (multiplayer, where players are real people). */
+  /** Tapping the seat opens the player sheet (multiplayer, where players are real people). */
   reportable?: boolean
   voiceMuted?: boolean
   voiceMuteTitle?: string

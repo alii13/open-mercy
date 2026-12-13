@@ -37,6 +37,7 @@ defineEmits<{ open: [uid: string]; table: [] }>()
 .turn-pill {
   display: flex;
   align-items: center;
+  gap: var(--spacing-1);
   min-width: 0;
   height: 48px;
   padding: 0 var(--spacing-1) 0 var(--spacing-2);
@@ -70,7 +71,7 @@ defineEmits<{ open: [uid: string]; table: [] }>()
   border-radius: var(--radius-pill);
   color: var(--text-primary);
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 700;
   cursor: pointer;
 }

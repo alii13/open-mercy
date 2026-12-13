@@ -4,7 +4,7 @@
     type="button"
     class="seat-chip"
     :class="[`seat-chip--${align}`, { 'is-turn': isTurn, 'is-out': isEliminated }]"
-    :data-seat="uid"
+    :data-seat="seatTarget ? uid : undefined"
     :aria-label="ariaLabel"
     @click="$emit('open')"
   >
@@ -30,7 +30,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Avatar from '../Avatar.vue'
-import type { Badge as BadgeType, Progress } from '../../utils/badges'
+import { rankInk, type Badge as BadgeType, type Progress } from '../../utils/badges'
 
 const props = withDefaults(defineProps<{
   uid: string
@@ -49,12 +49,13 @@ const props = withDefaults(defineProps<{
   aim?: { label: string; hostile: boolean } | null
   align?: 'left' | 'right'
   avatarSize?: number
-}>(), { align: 'left', avatarSize: 32, aim: null })
+  /** False in lists, so flying cards and chat bubbles never target a row in a sheet. */
+  seatTarget?: boolean
+}>(), { align: 'left', avatarSize: 32, aim: null, seatTarget: true })
 
 defineEmits<{ open: [] }>()
 
-// Tier colours are picked for the shield art; text needs them lifted toward white.
-const rankColor = computed(() => props.badge ? `color-mix(in srgb, ${props.badge.color} 85%, white)` : undefined)
+const rankColor = computed(() => props.badge ? rankInk(props.badge.color) : undefined)
 
 const avatarState = computed(() => {
   if (props.isEliminated) return 'out'
@@ -105,7 +106,7 @@ const ariaLabel = computed(() => {
 
 .seat-chip-name {
   font-family: var(--font-body);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 700;
   line-height: 1.1;
   color: var(--text-primary);
