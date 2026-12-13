@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestMedal, cupAnnounceDue, cupCard, cupChampion, cupWeekLabel, knockoutCard, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
+import { bestMedal, cupCard, cupChampion, cupClock, cupCountdown, cupWeekLabel, knockoutCard, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -31,7 +31,6 @@ describe('the cup card', () => {
             hero: '#44',
             heroLabel: "You're in, 130 above the bar",
             progress: null,
-            footnote: 'The bar rises in 40:00',
         })
         expect(cupCard(cup({ ...live, my_rank: 53, my_points: 4980 }), NOW)).toMatchObject({
             hero: '#53',
@@ -42,7 +41,25 @@ describe('the cup card', () => {
     it('says the race is over after the close', () => {
         const card = cupCard(cup({ my_rank: 44, my_points: 5230 }), Date.parse('2026-12-25T16:30:00Z'))
         expect(card.closed).toBe(true)
-        expect(card.heroLabel).toBe('You made the top 50. The knockout is this weekend')
+        expect(card.heroLabel).toBe('You made the top 50')
+    })
+})
+
+describe('the cup countdown', () => {
+    it('ticks in seconds under a day, and in days, hours and minutes above', () => {
+        expect(cupClock((10 * 3600 + 42 * 60 + 48) * 1000)).toBe('10:42:48')
+        expect(cupClock(((3 * 24 + 19) * 3600 + 11 * 60 + 30) * 1000)).toBe('3d 19h 11m')
+        expect(cupClock(-5000)).toBe('00:00:00')
+    })
+
+    it('counts down to the close, then to each knockout round, then stops', () => {
+        const closes = '2026-12-25T16:00:00Z'
+        const at = (iso: string) => cupCountdown(closes, Date.parse(iso))
+        expect(at('2026-12-24T16:00:00Z')).toEqual({ label: 'Closes in', at: Date.parse('2026-12-25T16:00:00Z') })
+        expect(at('2026-12-25T17:00:00Z')).toEqual({ label: 'Round 1 starts in', at: Date.parse('2026-12-26T15:00:00Z') })
+        expect(at('2026-12-26T16:00:00Z')).toEqual({ label: 'Semi-final starts in', at: Date.parse('2026-12-27T15:00:00Z') })
+        expect(at('2026-12-27T15:30:00Z')).toEqual({ label: 'Final starts in', at: Date.parse('2026-12-27T16:00:00Z') })
+        expect(at('2026-12-27T16:30:00Z')).toBeNull()
     })
 })
 
@@ -105,20 +122,7 @@ describe('cup champion and best medal', () => {
     })
 })
 
-describe('cup launch announcement', () => {
-    it('shows on two different days, then never again', () => {
-        expect(cupAnnounceDue(null, '2026-12-14', true)).toBe(true)
-        expect(cupAnnounceDue({ count: 1, day: '2026-12-14' }, '2026-12-14', true)).toBe(false)
-        expect(cupAnnounceDue({ count: 1, day: '2026-12-14' }, '2026-12-15', true)).toBe(true)
-        expect(cupAnnounceDue({ count: 2, day: '2026-12-15' }, '2026-12-17', true)).toBe(false)
-    })
-
-    it('shows once before the cup starts and saves the second showing for when it opens', () => {
-        expect(cupAnnounceDue(null, '2026-12-07', false)).toBe(true)
-        expect(cupAnnounceDue({ count: 1, day: '2026-12-07' }, '2026-12-09', false)).toBe(false)
-        expect(cupAnnounceDue({ count: 1, day: '2026-12-07' }, '2026-12-14', true)).toBe(true)
-    })
-
+describe('cup week label', () => {
     it('names the cup week from Monday to Sunday, with the year', () => {
         expect(cupWeekLabel('2026-12-14T00:00:00Z')).toBe('14 TO 20 DEC 2026')
         expect(cupWeekLabel('2026-12-28T00:00:00Z')).toBe('28 DEC TO 3 JAN 2027')

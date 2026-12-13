@@ -236,6 +236,7 @@ import { Capacitor } from '@capacitor/core'
 import { APP_STORE_URL, checkForUpdate, dismissUpdate, type UpdateNeed } from './utils/appUpdate'
 import { syncReminders } from './composables/useReminders'
 import { localDateString } from './utils/seededRng'
+import { cupAnnouncedKey } from './utils/cup'
 import { fetchDareSender, fetchServerDailyRecord, getDailyRecord } from './utils/dailyChallenge'
 import { dareLink, dareTiming, dealDateLabel, replyMessage, runOf, saveTakenDare, sendText, type DareRun } from './utils/dailyDare'
 import { nextBot } from './utils/botLadder'
@@ -295,7 +296,6 @@ import { vFocusRing } from './directives/focusRing'
 import { useAuthStore } from './stores/authStore'
 import { loadAnnouncement, refreshAnnouncement, useAnnouncement } from './composables/useAnnouncement'
 import { loadUpcomingCup, useCup } from './composables/useCup'
-import { cupAnnounceDue, type CupAnnounceSeen } from './utils/cup'
 import { supabase } from './lib/supabase'
 import { useMultiplayerStore } from './stores/multiplayerStore'
 import { useGameStore } from './stores/gameStore'
@@ -325,21 +325,20 @@ onUnmounted(() => document.removeEventListener('visibilitychange', onAnnouncemen
 
 // The Mercy Cup announcement goes after a live announcement and before the
 // release card. It announces the next cup from before it opens until its race
-// closes, twice per device on two different days.
+// closes, once per cup on each device: closing it any way retires it.
 const { upcoming, upcomingProbed, announceOpen: cupAnnounceOpen } = useCup()
 watch(() => authStore.user?.id, (id) => { if (id) void loadUpcomingCup() }, { immediate: true })
-const CUP_ANNOUNCE_KEY = 'cupAnnounceSeen'
 const cupAnnounceTookVisit = ref(false)
 watch(
   () => announcementChecked.value && upcomingProbed.value && !announcementOffered.value && !announcementTookVisit.value,
   (ready) => {
     const c = upcoming.value
     if (!ready || cupAnnounceTookVisit.value || !c || Date.now() >= Date.parse(c.closes_at)) return
-    let seen: CupAnnounceSeen | null = null
-    try { seen = JSON.parse(localStorage.getItem(CUP_ANNOUNCE_KEY) ?? 'null') as CupAnnounceSeen | null } catch { /* Blocked storage: treat as never seen. */ }
-    const today = localDateString()
-    if (!cupAnnounceDue(seen, today, Date.now() >= Date.parse(c.starts_at))) return
-    try { localStorage.setItem(CUP_ANNOUNCE_KEY, JSON.stringify({ count: (seen?.count ?? 0) + 1, day: today })) } catch { /* It shows again next visit. */ }
+    // Keyed by cup, so each new cup is announced once. The old cupAnnounceSeen
+    // count is ignored on purpose: everyone sees cup #1's reworded popup once more.
+    const key = cupAnnouncedKey(c.id)
+    try { if (localStorage.getItem(key)) return } catch { /* Blocked storage: show it. */ }
+    try { localStorage.setItem(key, '1') } catch { /* It shows again next visit. */ }
     cupAnnounceTookVisit.value = true
     cupAnnounceOpen.value = true
   },

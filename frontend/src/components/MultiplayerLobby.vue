@@ -100,7 +100,7 @@
       </div>
 
       <!-- No active game — focused entry view with one primary CTA -->
-      <div v-if="!mpStore.currentGame" class="lobby-entry" :class="{ 'has-cup': !!cup || !!knockout }">
+      <div v-if="!mpStore.currentGame" class="lobby-entry" :class="{ 'has-cup': !!cup || !!knockout || cupComing }">
         <h1 class="entry-heading">HOW DO YOU WANT TO PLAY?</h1>
 
         <!-- The weekly Mercy Cup. Renders nothing outside a cup week. -->
@@ -706,7 +706,10 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const mpStore = useMultiplayerStore()
 const retention = useRetentionStore()
-const { cup, knockout, knockoutBoard, following } = useCup()
+const { cup, knockout, knockoutBoard, following, upcoming } = useCup()
+// The cup card also counts down to a cup that has not opened yet. upcoming_cup
+// answers until the race closes, and the card then shows the race itself.
+const cupComing = computed(() => !!upcoming.value)
 const cupFollowClosed = ref(false)
 /** Players outside the knockout who don't follow it yet, once per cup, before round 1. */
 const cupFollow = computed(() => {

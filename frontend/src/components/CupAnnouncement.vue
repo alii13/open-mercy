@@ -17,7 +17,7 @@
               <img v-if="gold" :src="gold" alt="" class="ca-medal" width="512" height="512" decoding="async" />
             </div>
             <div class="ca-copy">
-              <p class="ca-eyebrow">{{ started ? 'FREE · EVERY WEEK' : `FREE · STARTS ${startDay}` }}</p>
+              <p class="ca-eyebrow">{{ countdown.label }} <span class="ca-clock">{{ countdown.clock }}</span></p>
               <h2 id="ca-title" class="ca-headline">
                 <span class="ca-hero">#{{ cup.id }}</span>
                 <span class="ca-hero-side">
@@ -37,11 +37,13 @@
           <section class="ca-slide" aria-label="Slide 2 of 3">
             <div class="ca-visual">
               <div class="ca-path">
-                <p class="ca-path-race">MON TO FRI · EVERYONE PLAYS</p>
+                <p class="ca-path-race">MON TO {{ closeLabel }} · EVERYONE PLAYS</p>
                 <ol class="ca-stops">
-                  <li><span class="ca-stop-n">50</span><span class="ca-stop-day">SAT</span><span class="ca-stop-name">Round 1</span></li>
-                  <li><span class="ca-stop-n">20</span><span class="ca-stop-day">SUN</span><span class="ca-stop-name">Semi-final</span></li>
-                  <li><span class="ca-stop-n">4</span><span class="ca-stop-day">SUN</span><span class="ca-stop-name">Final</span></li>
+                  <li v-for="r in rounds" :key="r.name">
+                    <span class="ca-stop-n">{{ r.n }}</span>
+                    <span class="ca-stop-day">{{ r.day }}<span class="ca-stop-time">{{ r.time }}</span></span>
+                    <span class="ca-stop-name">{{ r.name }}</span>
+                  </li>
                   <li class="ca-stop-win">
                     <img v-if="goldSmall" :src="goldSmall" alt="" width="56" height="56" />
                     <span class="ca-stop-day">#1</span>
@@ -64,31 +66,36 @@
 
           <section class="ca-slide" aria-label="Slide 3 of 3">
             <div class="ca-visual">
-              <div class="ca-podium">
-                <span class="ca-step"><img v-if="silver" :src="silver" alt="" width="92" height="92" />2ND</span>
-                <span class="ca-step ca-step--first"><img v-if="gold" :src="gold" alt="" width="140" height="140" />1ST</span>
-                <span class="ca-step"><img v-if="bronze" :src="bronze" alt="" width="92" height="92" />3RD</span>
+              <div class="ca-perk">
+                <span class="ca-perk-x">2X</span>
+                <span class="ca-perk-title">POINTS ON EVERYTHING</span>
+                <span class="ca-perk-note">24 HOURS FOR THE CHAMPION</span>
               </div>
             </div>
             <div class="ca-copy">
               <h3 class="ca-eyebrow">WHAT YOU WIN</h3>
-              <ul class="ca-prizes">
-                <li><span class="ca-place ca-place--first">1ST</span>Gold medal and 24 hours of 2x points</li>
-                <li><span class="ca-place">2ND</span>Silver medal and 12 hours</li>
-                <li><span class="ca-place">3RD</span>Bronze medal and 6 hours</li>
+              <p class="ca-body ca-body--tight">Win the cup and every game you play counts double. It's your shot at the top of the leaderboard.</p>
+              <ul class="ca-doubles">
+                <li><span class="ca-x">2x</span>Online tables, bots and today's deal</li>
+                <li><span class="ca-x">2x</span>Wins, Mercy calls and every stack you survive</li>
+                <li><span class="ca-x">2x</span>Your daily play bonus</li>
               </ul>
-              <p class="ca-body ca-body--quiet">Medals stay on your profile and next to your name on every leaderboard.</p>
+              <ul class="ca-prizes">
+                <li><img v-if="goldSmall" :src="goldSmall" alt="" width="24" height="24" /><span class="ca-place ca-place--first">1ST</span>Gold medal and 24 hours of 2x</li>
+                <li><img v-if="silver" :src="silver" alt="" width="24" height="24" /><span class="ca-place">2ND</span>Silver medal and 12 hours of 2x</li>
+                <li><img v-if="bronze" :src="bronze" alt="" width="24" height="24" /><span class="ca-place">3RD</span>Bronze medal and 6 hours of 2x</li>
+              </ul>
               <div class="ca-actions">
                 <span class="ca-dots" aria-hidden="true"><i /><i /><i class="on" /></span>
                 <template v-if="started">
                   <button :ref="el => (goEls[2] = el as HTMLButtonElement)" type="button" class="ca-go" @click="play">PLAY NOW</button>
-                  <p class="ca-fine">Free to enter. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
+                  <p class="ca-fine">Start your 2x within 14 days of the final. Cup points don't double. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
                   <button type="button" class="ca-skip" @click="close(2, 'not_now')">Not now</button>
                 </template>
                 <!-- Before the start a game earns no cup points yet, so there is nothing to play for. -->
                 <template v-else>
                   <button :ref="el => (goEls[2] = el as HTMLButtonElement)" type="button" class="ca-go" @click="close(2, 'got_it')">GOT IT</button>
-                  <p class="ca-fine">Cup points count from {{ startDayLower }}. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
+                  <p class="ca-fine">Cup points count from {{ startDayLower }} and don't double. Knockout seats need an account.{{ ios ? ' Apple is not a sponsor.' : '' }}</p>
                 </template>
               </div>
             </div>
@@ -102,7 +109,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import { cupMedal, cupWeekLabel, type MedalTier, type UpcomingCup } from '../utils/cup'
+import { CUP_ROUNDS, cupClock, cupCountdown, cupMedal, cupWeekLabel, type MedalTier, type UpcomingCup } from '../utils/cup'
 import { useInertApp } from '../composables/useInertApp'
 import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { PUBLIC_TABLE_RULES } from '../utils/publicTable'
@@ -127,7 +134,24 @@ const started = Date.now() >= Date.parse(props.cup.starts_at)
 // "Mon 14 Dec", in UTC like the cup itself.
 const startDayLower = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
   .format(new Date(props.cup.starts_at)).replace(',', '')
-const startDay = startDayLower.toUpperCase()
+
+// A live clock: to the start before the race, then to the close, then to each round.
+const now = ref(Date.now())
+let tick: ReturnType<typeof setInterval> | null = null
+const countdown = computed(() => {
+  const before = now.value < Date.parse(props.cup.starts_at)
+  const next = before ? { label: 'STARTS IN', at: Date.parse(props.cup.starts_at) } : cupCountdown(props.cup.closes_at, now.value)
+  return next
+    ? { label: before ? 'STARTS IN' : next.label.toUpperCase(), clock: cupClock(next.at - now.value).toUpperCase() }
+    : { label: 'EVERY WEEK', clock: '' }
+})
+
+// The close and each round, in the player's own time zone.
+const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
+const timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+const at = (hours: number) => new Date(Date.parse(props.cup.closes_at) + hours * 3_600_000)
+const closeLabel = `${dayFmt.format(at(0)).toUpperCase()} ${timeFmt.format(at(0))}`
+const rounds = CUP_ROUNDS.map(r => ({ n: r.players, name: r.name, day: dayFmt.format(at(r.hours)).toUpperCase(), time: timeFmt.format(at(r.hours)) }))
 // A cup whose medal is not rendered yet borrows cup #1's.
 const medal = (tier: MedalTier, big = false) => cupMedal(props.cup.id, tier, big) ?? cupMedal(1, tier, big)
 const gold = medal('gold', true)
@@ -170,6 +194,7 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  tick = setInterval(() => { now.value = Date.now() }, 1000)
   track('cup_announce_shown', { cup: props.cup.id })
   wideMedia.addEventListener('change', onWideChange)
   window.addEventListener('keydown', onKeydown)
@@ -177,6 +202,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (tick) clearInterval(tick)
   wideMedia.removeEventListener('change', onWideChange)
   window.removeEventListener('keydown', onKeydown)
   if (opener?.isConnected) opener.focus()
@@ -376,10 +402,6 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
-.ca-body--quiet {
-  font-size: var(--text-sm);
-}
-
 .ca-path {
   display: flex;
   flex-direction: column;
@@ -452,62 +474,94 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.ca-podium {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  gap: var(--spacing-1);
-  padding-bottom: var(--spacing-6);
+.ca-clock {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
-.ca-podium::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 220px;
-  height: 26px;
-  translate: -50% 0;
-  border-radius: 50%;
-  background: radial-gradient(ellipse 50% 50% at 50% 50%, color-mix(in srgb, var(--color-cup-dim) 35%, transparent), transparent);
-  pointer-events: none;
+.ca-stop-time {
+  display: block;
+  white-space: nowrap;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
 }
 
-.ca--wide .ca-step--first img {
-  width: 168px;
-  height: 168px;
-}
-
-.ca-step {
+/* The prize, shown as the perk it is. */
+.ca-perk {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--spacing-1);
+  gap: var(--spacing-2);
+  text-align: center;
+}
+
+.ca-perk-x {
+  font-family: var(--font-display);
+  font-size: var(--text-hero);
+  line-height: 0.9;
+  color: var(--color-cup);
+  text-shadow: 0 0 32px color-mix(in srgb, var(--color-cup) 35%, transparent);
+}
+
+.ca-perk-title {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  letter-spacing: 0.04em;
+}
+
+.ca-perk-note {
   font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: var(--text-secondary);
 }
 
-.ca-step--first {
-  padding-bottom: var(--spacing-3);
-  color: var(--color-cup);
+.ca-body--tight {
+  margin-top: var(--spacing-1);
 }
 
-.ca-prizes {
-  margin: var(--spacing-2) 0 0;
+.ca-doubles {
+  margin: var(--spacing-4) 0 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-3);
+  gap: var(--spacing-2);
   font-size: var(--text-base);
+}
+
+.ca-doubles li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-3);
+}
+
+.ca-x {
+  flex: 0 0 20px;
+  font-weight: 700;
+  color: var(--color-cup);
+}
+
+.ca-prizes {
+  margin: var(--spacing-4) 0 0;
+  padding: var(--spacing-3) 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
 }
 
 .ca-prizes li {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--spacing-3);
+}
+
+.ca-prizes img {
+  flex-shrink: 0;
 }
 
 .ca-place {
