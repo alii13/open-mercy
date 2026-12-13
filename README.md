@@ -65,9 +65,7 @@ The ruleset popularized by Mattel's UNO Show 'Em No Mercy® never got a proper d
 ├── functions/               # Cloudflare Pages Functions
 ├── supabase/                # SQL schema
 ├── supabase-proxy/          # Cloudflare Worker (optional)
-├── cards/                   # Reference card images
-├── cards-svgs/              # Reference card SVGs
-└── cards-images/            # Reference card renders
+└── cards-svgs/              # Reference card SVGs
 ```
 
 ## Getting started
