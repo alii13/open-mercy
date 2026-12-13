@@ -6,9 +6,10 @@
  * and every cup surface hidden.
  */
 
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
-import { cupChampion, type CupBoardRow, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable, type UpcomingCup } from '../utils/cup'
+import { cupChampion, withLiveMoment, type CupBoardRow, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow, type LiveTable, type UpcomingCup } from '../utils/cup'
 
 const GAME_SERVER = (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || 'https://uno-game-server.shekhaliul44.workers.dev'
 
@@ -27,6 +28,10 @@ const champion = ref<string | null>(null)
 let championFor = 0
 /** The cup announcement is open; App.vue renders it over the lobby. */
 const announceOpen = ref(false)
+/** The race timeline and the bar's history; see loadTimeline. */
+const timeline = ref<CupMoment[]>([])
+const timelineReady = ref(false)
+const barHistory = ref<{ hour: string; bar: number }[]>([])
 /** The cup to announce, from before it opens until its race closes. */
 const upcoming = ref<UpcomingCup | null>(null)
 /** True once that read has answered, so the release card knows whether to wait. */
@@ -46,6 +51,7 @@ export async function loadCup(userId: string | null, force = false): Promise<voi
         if (loadedFor !== userId) return
         cup.value = c.error ? null : (((c.data ?? []) as CupRow[])[0] ?? null)
         if (cup.value && cup.value.id > 1 && !cup.value.bar_live) void loadChampion(cup.value.id)
+        if (cup.value) void loadTimeline(cup.value.id)
         // Knockout rows exist only once a race has closed, or for a rehearsal
         // when no race runs: skip the read while the race is open.
         const raceOpen = !!cup.value && Date.now() < Date.parse(cup.value.closes_at)
@@ -77,6 +83,117 @@ async function loadChampion(cupId: number): Promise<void> {
         champion.value = error || !data ? null : cupChampion(data as KnockoutBoard)
     } catch {
         championFor = 0
+    }
+}
+
+/**
+ * The race so far (mercy-cup-timeline.sql). Read at most every 5 minutes for
+ * the lobby line and the board, and in full only when "See all" opens. Until
+ * the SQL is run the read errors and timelineReady stays false: nothing shows.
+ */
+const TIMELINE_MS = 5 * 60_000
+let timelineReadAt = 0
+let timelineCup = 0
+let timelineRows = 0
+let timelineSeq = 0
+export async function loadTimeline(cupId: number, rows = 5, force = false): Promise<void> {
+    if (!force && timelineCup === cupId && rows <= timelineRows && Date.now() - timelineReadAt < TIMELINE_MS) return
+    const mine = ++timelineSeq
+    try {
+        const { data, error } = await supabase.rpc('cup_timeline', { p_cup: cupId, max_rows: rows })
+        // A later read (the full list, say) wins over a slower earlier one.
+        if (mine !== timelineSeq) return
+        if (error) { timelineReady.value = false; return }
+        timeline.value = (data ?? []) as CupMoment[]
+        timelineReady.value = true
+        // Only a read that worked counts toward the 5-minute wait.
+        timelineReadAt = Date.now()
+        timelineCup = cupId
+        timelineRows = rows
+    } catch {
+        // Offline: keep the last moments.
+    }
+}
+
+/**
+ * Live moments, pushed by mercy-cup-timeline.sql on the private topic cup:<id>
+ * the instant they happen. One channel is shared by everything on screen that
+ * shows the race: each caller of watchCupLive holds it open, and it closes when
+ * the last one lets go. A moment also refreshes the cup's numbers and the
+ * standings, at most every 20 seconds, so spots left and ranks keep up.
+ */
+const liveWatchers = ref(0)
+/** Bumped on every live moment, so a screen showing the standings can re-read them. */
+const momentTick = ref(0)
+let liveChannel: RealtimeChannel | null = null
+let lastLiveRefresh = 0
+let trailingRefresh: ReturnType<typeof setTimeout> | null = null
+const LIVE_REFRESH_MS = 20_000
+
+/** Re-read the cup's numbers and tell the standings to follow; a burst inside the wait gets one refresh at its end. */
+function refreshAfterMoment(): void {
+    const wait = LIVE_REFRESH_MS - (Date.now() - lastLiveRefresh)
+    if (wait > 0) {
+        trailingRefresh ??= setTimeout(() => { trailingRefresh = null; refreshAfterMoment() }, wait)
+        return
+    }
+    lastLiveRefresh = Date.now()
+    void loadCup(loadedFor ?? null, true)
+    momentTick.value++
+}
+
+function closeLive(): void {
+    if (trailingRefresh) { clearTimeout(trailingRefresh); trailingRefresh = null }
+    if (liveChannel) { void supabase.removeChannel(liveChannel); liveChannel = null }
+}
+
+export function watchCupLive(): () => void {
+    liveWatchers.value++
+    let released = false
+    return () => {
+        if (released) return
+        released = true
+        liveWatchers.value--
+    }
+}
+
+// Only once a timeline read has worked: before mercy-cup-timeline.sql runs there
+// is nothing to push and no policy to let the private channel join.
+watch(() => (liveWatchers.value > 0 && cup.value && timelineReady.value ? cup.value.id : 0), (cupId) => {
+    closeLive()
+    if (!cupId) return
+    const ch = supabase
+        .channel(`cup:${cupId}`, { config: { private: true } })
+        .on('broadcast', { event: 'moment' }, ({ payload }) => {
+            const next = withLiveMoment(timeline.value, payload as Omit<CupMoment, 'total'>)
+            if (next === timeline.value) return
+            timeline.value = next
+            timelineReady.value = true
+            refreshAfterMoment()
+        })
+    liveChannel = ch
+    ch.subscribe((status: string) => {
+        if (liveChannel !== ch) return
+        // Moments pushed while the socket was down are never replayed: read them.
+        if (status === 'SUBSCRIBED') void loadTimeline(cupId, Math.max(5, timelineRows), true)
+        // A refused join would otherwise retry every few seconds for the whole visit.
+        else if (status === 'CHANNEL_ERROR') closeLive()
+    })
+})
+
+/** The bar hour by hour, for the board's chart: once per cup and visit, moved on only hourly. */
+let barHistoryFor = 0
+let barHistoryAt = 0
+export async function loadBarHistory(cupId: number): Promise<void> {
+    if (barHistoryFor === cupId && Date.now() - barHistoryAt < 60 * 60_000) return
+    try {
+        const { data, error } = await supabase.rpc('cup_bar_history', { p_cup: cupId })
+        if (error) return
+        barHistory.value = (data ?? []) as { hour: string; bar: number }[]
+        barHistoryFor = cupId
+        barHistoryAt = Date.now()
+    } catch {
+        // Keep the last chart.
     }
 }
 
@@ -173,5 +290,5 @@ export function openCupAnnouncement(): boolean {
 }
 
 export function useCup() {
-    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, upcoming, upcomingProbed }
+    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, upcoming, upcomingProbed, timeline, timelineReady, barHistory, momentTick }
 }

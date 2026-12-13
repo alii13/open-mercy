@@ -8,6 +8,7 @@ import prestige from '../../../../supabase/badges-prestige.sql?raw'
 import pages from '../../../../supabase/profile-pages.sql?raw'
 import announcements from '../../../../supabase/announcements.sql?raw'
 import profileGames from '../../../../supabase/profile-games.sql?raw'
+import cupTimeline from '../../../../supabase/mercy-cup-timeline.sql?raw'
 
 // The walkover guard exists because a multiplayer game everyone left records a
 // near-zero card count. A bot never leaves, so every copy of the guard has to
@@ -22,6 +23,7 @@ const files = {
     'profile-pages.sql': pages,
     'announcements.sql': announcements,
     'profile-games.sql': profileGames,
+    'mercy-cup-timeline.sql': cupTimeline,
 }
 
 describe('the SQL walkover guard', () => {

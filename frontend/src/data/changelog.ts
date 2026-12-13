@@ -72,6 +72,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2026-12-13T19:00Z',
+        level: 'quiet',
+        tag: 'NEW',
+        title: 'Follow the Mercy Cup race live',
+        body: 'The cup leaderboard now shows the race as it happens: who just got into the top 50, who took the lead and when the bar went up. Tap a player to see their profile.',
+        cta: { label: 'SEE THE RACE', route: { name: 'leaderboard', tab: 'cup' } },
+    },
+    {
         // Same day as the seats entry: a full timestamp sorts after the plain date.
         id: '2026-12-13T18:00Z',
         level: 'quiet',
