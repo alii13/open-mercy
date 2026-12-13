@@ -1,35 +1,78 @@
 <template>
-  <div class="game-view" :class="{ 'shake-screen': isShakeActive }">
+  <div class="game-view" :class="{ 'shake-screen': isShakeActive, 'wide-header': wideHeader }">
     <!-- Shared Background Elements -->
     <GameBackground :direction="direction" />
 
-    <!-- Top Bar: All Opponents + audio/settings -->
+    <!-- Top bar. Wide screens keep every seat in seat order, you included, with
+         an arrow for the direction of play; a big table shows the two seats
+         either side of you plus +N. Narrower screens show only whoever's turn
+         it is plus +N, and your two neighbours sit beside your hand. -->
     <SurveillanceBar>
-      <OpponentChip
-        v-for="opp in allOpponents"
-        :key="opp.user_id"
-        :uid="opp.user_id"
-        :name="opp.name"
-        :badge="mpBadges[opp.user_id]?.badge"
-        :badge-points="mpBadges[opp.user_id]?.points"
-        :badge-progress="mpBadges[opp.user_id]?.progress"
-        :card-count="(opp.hand as Card[])?.length || 0"
-        count-label="INTEL"
-        :is-active="currentGame?.current_player_id === opp.user_id"
-        :is-eliminated="mpStore.eliminatedIds.has(opp.user_id)"
-        :is-disconnected="isDisconnected(opp.user_id)"
-        :timeouts="mpStore.timeoutsFor(opp.user_id)"
-        :timed-out="mpStore.timedOutIds.has(opp.user_id)"
-        :can-kick="mpStore.isHost && !mpStore.eliminatedIds.has(opp.user_id)"
-        :in-voice="voiceStore.voiceUserIds.has(opp.user_id)"
-        :is-speaking="voiceStore.speakingUserIds.has(opp.user_id)"
-        :can-voice-mute="canVoiceMute(opp.user_id)"
-        :voice-muted="voiceStore.localMutedUserIds.has(opp.user_id)"
-        :voice-mute-title="voiceMuteTitle(opp.user_id)"
-        reportable
-        @click="reportTarget = { id: opp.user_id, name: opp.name }"
-        @voice-mute="handleVoiceMute(opp.user_id)"
-        @kick="requestKick(opp.user_id, opp.name)"
+      <template v-if="wideHeader">
+        <template v-for="(id, i) in headerSeats.shown" :key="id">
+          <span
+            v-if="i > 0"
+            class="seat-arrow"
+            :class="{ flipped: direction === -1 }"
+            :style="{ transitionDelay: `${(i - 1) * 40}ms` }"
+            aria-hidden="true"
+          ><ChevronRight :size="14" :stroke-width="2" /></span>
+          <OpponentChip
+            :uid="id"
+            :name="id === meId ? 'YOU' : playerName(id)"
+            :avatar-name="playerName(id)"
+            :class="{ 'is-you': id === meId }"
+            :badge="mpBadges[id]?.badge"
+            :badge-points="mpBadges[id]?.points"
+            :badge-progress="mpBadges[id]?.progress"
+            :card-count="handCount(id)"
+            count-label="INTEL"
+            :is-active="currentGame?.current_player_id === id"
+            :is-eliminated="mpStore.eliminatedIds.has(id)"
+            :is-disconnected="isDisconnected(id)"
+            :timeouts="id === meId ? 0 : mpStore.timeoutsFor(id)"
+            :timed-out="mpStore.timedOutIds.has(id)"
+            :can-kick="id !== meId && mpStore.isHost && !mpStore.eliminatedIds.has(id)"
+            :in-voice="voiceStore.voiceUserIds.has(id)"
+            :is-speaking="voiceStore.speakingUserIds.has(id)"
+            :can-voice-mute="id !== meId && canVoiceMute(id)"
+            :voice-muted="voiceStore.localMutedUserIds.has(id)"
+            :voice-mute-title="voiceMuteTitle(id)"
+            :aim="seatAimFor(id)"
+            reportable
+            @click="openPlayer(id)"
+            @voice-mute="handleVoiceMute(id)"
+            @kick="requestKick(id, playerName(id))"
+          />
+        </template>
+        <button
+          v-if="headerSeats.hidden.length"
+          type="button"
+          class="seat-more"
+          data-seat="more"
+          :aria-expanded="tableOpen"
+          :aria-label="`Show all ${seatOrder.length} players in turn order`"
+          @click="toggleTable"
+        >
+          <Avatar
+            v-if="currentPlayerId && headerSeats.hidden.includes(currentPlayerId)"
+            :uid="currentPlayerId"
+            :name="playerName(currentPlayerId)"
+            :size="26"
+            state="turn"
+          />
+          +{{ headerSeats.hidden.length }}
+          <ChevronUp v-if="tableOpen" :size="14" :stroke-width="2" aria-hidden="true" />
+          <ChevronDown v-else :size="14" :stroke-width="2" aria-hidden="true" />
+        </button>
+      </template>
+      <TurnPill
+        v-else
+        :seat="pillSeat"
+        :others="Math.max(0, seatOrder.length - 1)"
+        :table-open="tableOpen"
+        @open="openPlayer"
+        @table="toggleTable"
       />
       <template #controls>
         <button
@@ -39,15 +82,6 @@
           title="Leave game"
         >
           <LogOut :size="16" :stroke-width="2" aria-hidden="true" />
-        </button>
-        <button
-          class="hud-audio"
-          :class="{ active: !soundEffects.isMuted.value }"
-          @click="toggleSound"
-          :aria-label="soundEffects.isMuted.value ? 'Unmute audio' : 'Mute audio'"
-        >
-          <span class="hud-audio-label">AUDIO</span>
-          <span class="hud-audio-dot"></span>
         </button>
         <VoiceMicCluster v-if="!mpStore.isViewer" :can-moderate="mpStore.isHost" />
         <SettingsButton />
@@ -109,7 +143,17 @@
         :is-my-turn="isMyTurn"
         :can-play="canPlayFromHand"
         :disabled="showColorPicker"
+        :aim-of="aimOf"
         @play="handlePlayCard"
+        @aim="aimedCard = $event"
+      />
+      <PhoneSeats
+        v-if="!wideHeader && neighbours"
+        :left="neighbours.left"
+        :right="neighbours.right"
+        :next-side="direction === -1 && neighbours.left ? 'left' : 'right'"
+        :aim="seatAim"
+        @open="openPlayer"
       />
     </div>
 
@@ -304,12 +348,33 @@
       @cancel="kickTarget = null"
     />
 
+    <TurnOrderPanel
+      :open="tableOpen"
+      :rows="tableRows"
+      :direction="direction === -1 ? -1 : 1"
+      :wide="wideHeader"
+      :anchor="tableAnchor"
+      @close="tableOpen = false"
+      @pick="openPlayer"
+    />
+    <PlayerSheet
+      :seat="sheetSeat"
+      :is-me="sheetUid === meId"
+      :wide="wideHeader"
+      :can-voice-mute="!!sheetUid && sheetUid !== meId && canVoiceMute(sheetUid)"
+      :voice-muted="!!sheetUid && voiceStore.localMutedUserIds.has(sheetUid)"
+      :can-kick="!!sheetUid && sheetUid !== meId && mpStore.isHost && !mpStore.eliminatedIds.has(sheetUid)"
+      @close="sheetUid = null"
+      @voice-mute="sheetUid && handleVoiceMute(sheetUid)"
+      @kick="kickFromSheet"
+      @report="reportFromSheet"
+    />
     <ReportPlayerDialog :target="reportTarget" :room-code="mpStore.roomCode" @close="reportTarget = null" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { LogOut } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, ChevronUp, LogOut } from 'lucide-vue-next'
 import { ref, computed, watch, provide, onMounted, onUnmounted } from 'vue'
 import { MAX_TURN_TIMEOUTS, TURN_WARNING_MS } from '@protocol'
 import { music } from '../../composables/useMusic'
@@ -345,6 +410,14 @@ import FxLayer from './FxLayer.vue'
 import StackCam from './StackCam.vue'
 import BadgeUpBanner from './BadgeUpBanner.vue'
 import QuickChat from '../QuickChat.vue'
+import Avatar from '../Avatar.vue'
+import PhoneSeats, { type Seat } from './PhoneSeats.vue'
+import TurnPill from './TurnPill.vue'
+import TurnOrderPanel from './TurnOrderPanel.vue'
+import PlayerSheet from './PlayerSheet.vue'
+import { useScreenSize } from '../../composables/useScreenSize'
+import { aimCopy, aimFor, seatWindow, turnRing } from '../../utils/turnAim'
+import { seatEl } from '../../utils/seatEl'
 import { useBadgeUp } from '../../composables/useBadgeUp'
 import type { Card, CardColor } from '../../types/card'
 import { canPlayCard } from '../../utils/gameRules'
@@ -498,6 +571,107 @@ watch(() => mpStore.lastBadgeUp, (b) => {
 useHeatWiring(() => drawStack.value, () => myHand.value.length)
 const currentColor = computed(() => (currentGame.value?.current_color || 'red') as CardColor)
 const turnState = computed(() => currentGame.value?.turn_state || 'WAITING_FOR_ACTION')
+
+// ── Who sits where, and who is next ────────────────────────────────────────
+const { screenWidth } = useScreenSize()
+// A full row of seats plus the controls needs about this much width.
+const wideHeader = computed(() => screenWidth.value >= 1280)
+const meId = computed(() => myPlayer.value?.user_id ?? '')
+const seatPlayers = computed(() =>
+  [...(myPlayer.value ? [myPlayer.value] : []), ...allOpponents.value].sort((a, b) => a.seat_order - b.seat_order),
+)
+const seatOrder = computed(() => seatPlayers.value.map(p => p.user_id))
+const currentPlayerId = computed(() => currentGame.value?.current_player_id ?? null)
+const playDirection = computed<1 | -1>(() => (direction.value === -1 ? -1 : 1))
+const ring = computed(() => turnRing(seatPlayers.value, meId.value, mpStore.eliminatedIds, playDirection.value))
+// Seat geometry ignores the direction: the left seat is always the one before
+// yours, so a Reverse moves the arrow, never the people.
+const geometry = computed(() => turnRing(seatPlayers.value, meId.value, mpStore.eliminatedIds, 1))
+
+function playerName(id: string): string {
+  return seatPlayers.value.find(p => p.user_id === id)?.name ?? ''
+}
+function handCount(id: string): number {
+  return ((seatPlayers.value.find(p => p.user_id === id)?.hand as Card[]) ?? []).length
+}
+function seatOf(id: string, realName = false): Seat {
+  return {
+    uid: id,
+    name: id === meId.value && !realName ? 'YOU' : playerName(id),
+    avatarName: playerName(id),
+    cardCount: handCount(id),
+    badge: mpBadges.value[id]?.badge,
+    badgePoints: mpBadges.value[id]?.points,
+    badgeProgress: mpBadges.value[id]?.progress,
+    isTurn: currentPlayerId.value === id,
+    isEliminated: mpStore.eliminatedIds.has(id),
+    isDisconnected: isDisconnected(id),
+    isSpeaking: voiceStore.speakingUserIds.has(id),
+  }
+}
+
+const headerSeats = computed(() => seatWindow(seatOrder.value, meId.value, 5))
+const pillSeat = computed(() => {
+  const id = currentPlayerId.value ?? meId.value
+  return id ? seatOf(id) : null
+})
+const neighbours = computed(() => {
+  const { prevId, nextId } = geometry.value
+  if (!meId.value || mpStore.isViewer || !nextId) return null
+  return { left: prevId && prevId !== nextId ? seatOf(prevId) : null, right: seatOf(nextId) }
+})
+
+// The card you are about to play, and who it lands on.
+const aimedCard = ref<Card | null>(null)
+function aimTextFor(card: Card) {
+  const aim = aimFor(card, ring.value, mpStore.playersLeft, drawStack.value)
+  if (!aim) return null
+  const targetId = 'targetId' in aim ? aim.targetId : null
+  return { targetId, ...aimCopy(aim, targetId ? playerName(targetId) : '') }
+}
+function aimOf(card: Card) {
+  const a = aimTextFor(card)
+  return a ? { text: a.card, hostile: a.hostile } : null
+}
+const seatAim = computed(() => {
+  const a = isMyTurn.value && aimedCard.value ? aimTextFor(aimedCard.value) : null
+  return a?.targetId && a.seat ? { targetId: a.targetId, label: a.seat, hostile: a.hostile } : null
+})
+function seatAimFor(id: string) {
+  return seatAim.value?.targetId === id ? { label: seatAim.value.label, hostile: seatAim.value.hostile } : null
+}
+
+// +N: the whole table in turn order, counted from you. Knocked-out players last.
+const tableOpen = ref(false)
+const tableAnchor = ref<DOMRect | null>(null)
+function toggleTable() {
+  tableAnchor.value = seatEl('more')?.getBoundingClientRect() ?? null
+  tableOpen.value = !tableOpen.value
+}
+const tableRows = computed(() => {
+  if (!meId.value) return seatOrder.value.map(id => seatOf(id))
+  const live = ring.value.order
+  const out = seatOrder.value.filter(id => id !== meId.value && !live.includes(id))
+  return [seatOf(meId.value), ...live.map(id => seatOf(id)), ...out.map(id => seatOf(id))]
+})
+
+// Tapping any seat opens that player's sheet: profile, add friend, mute, remove, report.
+const sheetUid = ref<string | null>(null)
+const sheetSeat = computed(() => (sheetUid.value ? seatOf(sheetUid.value, true) : null))
+function openPlayer(uid: string) {
+  tableOpen.value = false
+  sheetUid.value = uid
+}
+function kickFromSheet() {
+  const id = sheetUid.value
+  sheetUid.value = null
+  if (id) requestKick(id, playerName(id))
+}
+function reportFromSheet() {
+  const id = sheetUid.value
+  sheetUid.value = null
+  if (id) reportTarget.value = { id, name: playerName(id) }
+}
 const discardPile = computed(() => (currentGame.value?.discard_pile as Card[]) || [])
 const topCard = computed(() => discardPile.value[discardPile.value.length - 1])
 // Colour flood when a wild's colour is chosen
@@ -677,7 +851,7 @@ const statusMessageStyle = computed(() => {
 })
 
 function opponentChipEl(userId: string): HTMLElement | null {
-  return document.querySelector(`.opponent-card[data-uid="${userId}"]`)
+  return seatEl(userId)
 }
 
 // Seat-to-pile throw when a remote opponent plays. The store sends the action
@@ -915,8 +1089,7 @@ watch(
       if (len > oldLen && oldLen > 0) {
         const count = len - oldLen
         // Target the specific opponent's card element
-        const opponentEl = document.querySelector(`.opponent-card[data-uid="${id}"]`) as HTMLElement
-          || document.querySelector('.opponent-card') as HTMLElement
+        const opponentEl = seatEl(id)
         if (opponentEl) {
           triggerOpponentDrawAnimation(opponentEl, count)
         }
@@ -1088,12 +1261,6 @@ async function handleDraw() {
 
 async function handleCallUno() {
   await mpStore.callUno()
-}
-
-function toggleSound() {
-  // Keep SFX and music mutes in step until the proper settings drawer ships.
-  soundEffects.toggleMute()
-  music.toggleMute()
 }
 
 function isDisconnected(userId: string) {
@@ -1355,5 +1522,58 @@ async function handleUpgrade() {
   .ko-overlay { animation: none; }
   .ko-stamp { animation: none; }
   .spectator-hud__dot { animation: none; }
+}
+
+/* ── Seats in the top bar (wide screens) ── */
+.wide-header :deep(.opponents-grid) {
+  gap: var(--spacing-2);
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+/* Your own seat: a step lighter so you find yourself in the row. */
+.opponent-card.is-you {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Direction of play. On a Reverse the arrows flip one after another along the row. */
+.seat-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform var(--duration-soft) var(--ease-strut);
+}
+
+.seat-arrow.flipped {
+  transform: rotate(180deg);
+}
+
+.seat-more {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex-shrink: 0;
+  height: 44px;
+  margin-left: var(--spacing-2);
+  padding: 0 var(--spacing-3);
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.seat-more[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat-arrow { transition: none; }
 }
 </style>

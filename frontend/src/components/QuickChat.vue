@@ -77,6 +77,7 @@ const sendTimes: number[] = []
 </script>
 
 <script setup lang="ts">
+import { seatEl } from '../utils/seatEl'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { MessageCircle, VolumeX } from 'lucide-vue-next'
 import { QUICK_CHAT, type QuickChatGroup } from '@quickChat'
@@ -172,8 +173,8 @@ watch(() => mpStore.lastChat, (m) => {
   } else if (m.userId !== myId.value) {
     unread.value = true
   }
-  // The seat contract: OpponentChip's root carries .opponent-card[data-uid].
-  const seat = document.querySelector(`.opponent-card[data-uid="${CSS.escape(m.userId)}"]`)
+  // A player with no seat on screen gets an unanchored bubble, not one over +N.
+  const seat = seatEl(m.userId, false)
   const rect = seat?.getBoundingClientRect()
   const anchored = !!rect && rect.width > 0
   const kept = bubbles.value.slice(-3)

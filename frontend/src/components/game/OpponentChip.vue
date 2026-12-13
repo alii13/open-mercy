@@ -3,11 +3,13 @@
        its $el into a ref-map by id, multiplayer finds it via
        document.querySelector('.opponent-card[data-uid=...]') for fly-to-chip
        animations. Both contracts must hold — don't rename the class or drop the
-       attribute. -->
+       attribute. `data-seat` is the newer contract (utils/seatEl.ts) shared with
+       the phone seats. -->
   <div
     class="opponent-card"
     :data-uid="uid"
-    :class="{ active: isActive, selectable: isSelectable, reportable: reportable && !isSelectable, eliminated: isEliminated, disconnected: isDisconnected, danger: !isEliminated && cardCount >= 20 }"
+    :data-seat="uid"
+    :class="{ active: isActive, aimed: !!aim, hostile: aim?.hostile, selectable: isSelectable, reportable: reportable && !isSelectable, eliminated: isEliminated, disconnected: isDisconnected, danger: !isEliminated && cardCount >= 20 }"
     :role="isSelectable || reportable ? 'button' : undefined"
     :tabindex="isSelectable || reportable ? 0 : undefined"
     :aria-label="`${name}, ${cardCount} cards${isActive ? ', current turn' : ''}${reportable && !isSelectable ? '. Report or block' : ''}`"
@@ -17,7 +19,7 @@
   >
     <Avatar
       :uid="uid"
-      :name="name"
+      :name="avatarName ?? name"
       :badge="badge"
       :points="badgePoints"
       :progress="badgeProgress"
@@ -28,8 +30,11 @@
       <span class="name">{{ name }}
         <span v-if="inVoice" class="voice-dot" :class="{ speaking: isSpeaking }" title="In voice"></span>
       </span>
+      <!-- Tier colours are picked for the shield art; text needs them lifted toward white. -->
+      <span v-if="badge" class="rank" :style="{ color: `color-mix(in srgb, ${badge.color} 85%, white)` }">{{ badge.title }}</span>
       <span v-if="isDisconnected && !isEliminated" class="card-count dc-text">DISCONNECTED</span>
       <span v-else-if="isEliminated" class="card-count eliminated-text">{{ timedOut ? 'TIMED OUT' : 'OUT' }}</span>
+      <span v-else-if="aim" class="card-count aim-text">{{ aim.label }}</span>
       <span v-else class="card-count">{{ cardCount }} {{ displayLabel }}</span>
       <span
         v-if="timeouts && !isEliminated"
@@ -68,6 +73,8 @@ import type { Badge as BadgeType, Progress } from '../../utils/badges'
 
 const props = defineProps<{
   name: string
+  /** Your seat is labelled YOU; the avatar's initial still comes from your name. */
+  avatarName?: string
   cardCount: number
   uid?: string
   badge?: BadgeType
@@ -90,6 +97,8 @@ const props = defineProps<{
   timeouts?: number
   /** Out for running out the clock rather than by the mercy rule. */
   timedOut?: boolean
+  /** Set while you aim a card at this seat: what it does to them. */
+  aim?: { label: string; hostile: boolean } | null
 }>()
 
 defineEmits<{ click: []; kick: []; voiceMute: [] }>()

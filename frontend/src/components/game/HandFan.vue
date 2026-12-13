@@ -43,6 +43,12 @@
             :is-playable="isMyTurn && canPlay(card)"
             class="hand-card"
           />
+          <span
+            v-if="hoverAim && index === hoverIndex"
+            class="aim-tag"
+            :class="{ hostile: hoverAim.hostile }"
+            aria-hidden="true"
+          >{{ hoverAim.text }}</span>
         </div>
       </div>
     </div>
@@ -68,7 +74,7 @@
             :is-playable="previewPlayable"
             class="peek-card"
           />
-          <div class="peek-hint" :class="{ playable: previewSelected && previewPlayable }">
+          <div class="peek-hint" :class="{ playable: previewSelected && previewPlayable && !previewAim, aim: !!previewAim, hostile: previewAim?.hostile }">
             {{ previewHint }}
           </div>
         </div>
@@ -103,9 +109,15 @@ const props = defineProps<{
   isMyTurn: boolean
   canPlay: (card: CardType) => boolean
   disabled?: boolean
+  /** Who a card would hit if played now, worded for the line under it. Multiplayer only. */
+  aimOf?: (card: CardType) => { text: string; hostile: boolean } | null
 }>()
 
-const emit = defineEmits<{ (e: 'play', card: CardType): void }>()
+const emit = defineEmits<{
+  (e: 'play', card: CardType): void
+  /** The playable card you are about to play (lifted, focused or hovered), or null. */
+  (e: 'aim', card: CardType | null): void
+}>()
 
 const { screenWidth, screenHeight, isCoarsePointer } = useScreenSize()
 const motion = useMotion()
@@ -328,7 +340,23 @@ const previewSize = computed(() => {
   if (h > hCap) { h = hCap; w = h / 1.4 }
   return { width: Math.round(w), height: Math.round(h) }
 })
+const previewAim = computed(() => previewPlayable.value && previewCard.value ? props.aimOf?.(previewCard.value) ?? null : null)
+
+// A mouse has no lift-to-preview, so the hovered card carries the tag instead.
+const hoverCard = computed(() => {
+  if (isCoarsePointer.value || !props.isMyTurn || props.disabled) return null
+  const c = props.cards[hoverIndex.value]
+  return c && props.canPlay(c) ? c : null
+})
+const hoverAim = computed(() => hoverCard.value ? props.aimOf?.(hoverCard.value) ?? null : null)
+
+watch(
+  () => (previewPlayable.value ? previewCard.value : null) ?? hoverCard.value,
+  (card) => emit('aim', card),
+)
+
 const previewHint = computed(() => {
+  if (previewAim.value) return previewAim.value.text
   if (previewSelected.value) return previewPlayable.value ? 'TAP TO PLAY' : "CAN'T PLAY"
   return previewCard.value ? cardLabel(previewCard.value) : ''
 })
@@ -637,6 +665,34 @@ function triggerPileFlash(color: string) {
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   white-space: nowrap;
+}
+.peek-hint.aim {
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.peek-hint.aim.hostile {
+  border-color: var(--color-alert);
+  background: #1a0707;
+}
+.aim-tag {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + var(--spacing-2));
+  transform: translateX(-50%) scale(calc(1 / 1.12));
+  padding: 4px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(8, 10, 14, 0.92);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.aim-tag.hostile {
+  border-color: var(--color-alert);
+  background: #1a0707;
 }
 .peek-hint.playable {
   color: #04121a;
