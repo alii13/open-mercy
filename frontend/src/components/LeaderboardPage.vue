@@ -128,7 +128,7 @@
           <!-- The race so far, between the podium and everyone else. Phones only:
                wide screens show it in the right column. -->
           <section v-if="tab === 'cup' && timelineReady && timeline.length" class="lb-race lb-race--inline" aria-label="The race so far">
-            <span class="lb-race-head"><span class="lb-race-label">THE RACE SO FAR</span><span class="lb-race-live"><span class="lb-race-dot" aria-hidden="true"></span>LIVE</span></span>
+            <span class="lb-race-head"><span class="lb-race-label">THE RACE SO FAR</span><span v-if="!cupClosed" class="lb-race-live"><span class="lb-race-dot" aria-hidden="true"></span>LIVE</span></span>
             <CupTimeline :moments="timeline" :limit="3" :now="now" :badge-for="badgeFor" />
             <button v-if="timelineTotal > 3" type="button" class="lb-race-all" @click="openTimeline">See all {{ timelineTotal }} moments <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
           </section>
@@ -442,6 +442,10 @@ const timelineTotal = computed(() => timeline.value[0]?.total ?? timeline.value.
 const timelineOpen = ref(false)
 const { screenWidth } = useScreenSize()
 const sheetWide = computed(() => screenWidth.value >= 760)
+// The chart only shows in the wide layout's right column: load it when that layout appears.
+watch(() => (tab.value === 'cup' && cup.value && screenWidth.value >= 1180 ? cup.value.id : 0), (id) => {
+    if (id) void loadBarHistory(id)
+}, { immediate: true })
 function openTimeline() {
     if (cup.value) track('cup_timeline_opened', { cup: cup.value.id })
     timelineOpen.value = true
@@ -512,8 +516,7 @@ async function loadCupTab() {
     try {
         await loadCup(authStore.user?.id ?? null)
         if (tab.value === 'cup') await loadCupBoard()
-        // The chart only shows in the wide layout's right column.
-        if (tab.value === 'cup' && cup.value && screenWidth.value >= 1180) void loadBarHistory(cup.value.id)
+
     } finally {
         cupLoading.value = false
     }
