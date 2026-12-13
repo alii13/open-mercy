@@ -72,6 +72,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2026-12-13',
+        level: 'loud',
+        tag: 'NEW',
+        title: "See who's next and who your cards hit",
+        body: 'You can now see where you sit and who plays after you, with an arrow on whoever goes next. Lift or hover a +2 or a Skip to see who it lands on before you play it, and tap any player to see their level or add them as a friend.',
+        cta: { label: 'TAKE A SEAT', takeSeat: true },
+    },
+    {
         id: '2026-12-07',
         level: 'quiet',
         tag: 'NEW',

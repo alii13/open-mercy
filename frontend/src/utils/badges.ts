@@ -231,3 +231,12 @@ export function progressToNext(points: number): Progress {
     const have = points - current.threshold
     return { current, next, have, needed: Math.max(0, next.threshold - points), pct: span > 0 ? have / span : 1 }
 }
+
+/**
+ * A tier colour lifted toward white for the 10px rank word. The colours are
+ * picked for the shield art; at 55% every tier clears 7:1 on the seat and
+ * sheet surfaces (#121416), the floor for text under 12px.
+ */
+export function rankInk(color: string): string {
+    return `color-mix(in srgb, ${color} 55%, white)`
+}

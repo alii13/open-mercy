@@ -300,11 +300,38 @@
   --av-size: 32px;
 }
 
+/* Whose turn: the Avatar's own ring plus a cyan name. A glowing border here
+   fought the one glow the table is allowed. */
 .opponent-card.active {
-  border-color: var(--color-neon-blue);
-  background: rgba(0, 243, 255, 0.06);
-  box-shadow: 0 0 16px rgba(0, 243, 255, 0.25);
   color: var(--text-primary);
+}
+
+.opponent-card.active .name {
+  color: var(--color-neon-blue);
+}
+
+/* The level everyone wants to show off, under the name. */
+.opponent-card .rank {
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1.1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* You are aiming a card at this seat. Red only for a punishment. */
+.opponent-card.aimed.hostile {
+  border-color: var(--color-alert);
+}
+
+.opponent-card .aim-text {
+  color: var(--text-primary);
+}
+
+.opponent-card.hostile .aim-text {
+  color: color-mix(in srgb, var(--color-alert) 85%, white);
 }
 
 /* Knocked out: dim the seat and flag it red. The Avatar grays only the face,
@@ -462,10 +489,6 @@ body.fx-ko-desat .game-view {
   font-size: var(--text-sm);
   color: var(--color-hazard);
   margin-top: 2px;
-}
-
-.opponent-card.active .card-count {
-  color: var(--color-neon-blue);
 }
 
 /* Multiplayer turn clock: this seat let its turn run out N times in a row. */
