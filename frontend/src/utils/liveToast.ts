@@ -9,7 +9,12 @@
 
 import { CUP_SPOTS, type CupMoment } from './cup'
 
-export type ToastZone = 'cup'
+export type ToastZone = 'cup' | 'chat'
+
+export interface ToastFace { uid: string; name: string }
+
+/** Where a tap on the toast goes. */
+export type ToastTarget = 'cup' | 'chats' | { friend: string }
 
 export interface LiveToast {
     zone: ToastZone
@@ -24,6 +29,12 @@ export interface LiveToast {
     ms: number
     /** Cup arrivals close together merge into one toast; null for anything that must stand alone. */
     arrivals: { names: string[]; gap: number } | null
+    /** Faces lead the toast instead of a number. */
+    faces?: ToastFace[]
+    /** Messages from this friend merge into one toast showing the newest. */
+    chatFrom?: string | null
+    /** Absent means the cup standings. */
+    target?: ToastTarget
 }
 
 export const TOAST_MS = 6_000
@@ -96,6 +107,7 @@ export function toastForMoment(
 }
 
 function merge(onto: LiveToast, next: LiveToast): LiveToast | null {
+    if (onto.chatFrom && onto.chatFrom === next.chatFrom) return next
     if (!onto.arrivals || !next.arrivals) return null
     return cupArrivals([...next.arrivals.names, ...onto.arrivals.names], Math.max(onto.spot ?? 0, next.spot ?? 0), next.arrivals.gap)
 }
@@ -125,4 +137,40 @@ export function enqueue(q: ToastQueue, t: LiveToast, now: number): ToastQueue {
 export function advance(q: ToastQueue, now: number): ToastQueue {
     const [next = null, ...rest] = q.waiting
     return { current: next, shownAt: now, waiting: rest }
+}
+
+/** A friend's message, shown while you are in the lobby but not in that chat. */
+export function chatToast(from: ToastFace, body: string, kind: 'text' | 'invite'): LiveToast {
+    return {
+        zone: 'chat',
+        spot: null,
+        title: from.name,
+        lead: null,
+        line: kind === 'invite' ? 'Sent you a room invite' : body,
+        glow: false,
+        ms: TOAST_MS,
+        arrivals: null,
+        faces: [from],
+        chatFrom: from.uid,
+        target: { friend: from.uid },
+    }
+}
+
+/** Messages that came in during a game, in one toast when it ends. */
+export function chatCatchUp(count: number, from: ToastFace[]): LiveToast {
+    const names = from.map(f => f.name)
+    const who = names.length <= 2 ? names.join(' and ') : `${names[0]}, ${names[1]} and ${names.length - 2} more`
+    return {
+        zone: 'chat',
+        spot: null,
+        title: `${count} new ${count === 1 ? 'message' : 'messages'}`,
+        lead: null,
+        line: `From ${who} while you played`,
+        glow: false,
+        ms: TOAST_MS,
+        arrivals: null,
+        faces: from.slice(0, 2),
+        chatFrom: null,
+        target: from.length === 1 && from[0] ? { friend: from[0].uid } : 'chats',
+    }
 }

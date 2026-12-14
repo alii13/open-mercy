@@ -12,8 +12,11 @@
         @focusin="pause"
         @focusout="resume"
       >
-        <button type="button" class="lt-body" @click="openStandings">
+        <button type="button" class="lt-body" @click="openTarget">
           <span v-if="toast.spot !== null" class="lt-spot" aria-hidden="true"><span class="lt-hash">#</span>{{ toast.spot }}</span>
+          <span v-else-if="toast.faces?.length" class="lt-faces" :class="{ 'lt-faces--two': toast.faces.length > 1 }" aria-hidden="true">
+            <Avatar v-for="f in toast.faces" :key="f.uid" :uid="f.uid" :name="f.name" :size="toast.faces.length > 1 ? 32 : 44" class="lt-face" />
+          </span>
           <span class="lt-text">
             <span class="lt-title">{{ toast.title }}</span>
             <span v-if="toast.lead || toast.line" class="lt-line"><span v-if="toast.lead" class="lt-lead">{{ toast.lead }}</span> {{ toast.line }}</span>
@@ -35,15 +38,18 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/authStore'
+import Avatar from './Avatar.vue'
 import { onCupMoment, useCup } from '../composables/useCup'
+import { useChatStore } from '../stores/chatStore'
 import { navigate } from '../utils/routes'
-import { advance, cupYouIn, emptyQueue, enqueue, toastForMoment, type LiveToast } from '../utils/liveToast'
+import { advance, chatCatchUp, chatToast, cupYouIn, emptyQueue, enqueue, toastForMoment, type LiveToast } from '../utils/liveToast'
 
 /** True while the friend toast holds the corner: the live one waits for it. */
 const props = defineProps<{ held: boolean }>()
 
 const authStore = useAuthStore()
 const { cup } = useCup()
+const chat = useChatStore()
 
 const q = ref(emptyQueue())
 /** Bumped when a different toast goes up, so a merge updates in place instead of replaying the entry. */
@@ -130,7 +136,13 @@ function resume(): void {
 }
 
 let offMoment: (() => void) | null = null
+let offChat: (() => void) | null = null
 onMounted(() => {
+  offChat = chat.onChatMessage((m) => push(chatToast({ uid: m.sender_id, name: m.username }, m.locked ? 'Encrypted message' : m.body, m.kind)))
+  // Messages that came in during a game: one toast now that it is over.
+  const missed = chat.takeMissed()
+  if (missed.count) push(chatCatchUp(missed.count, missed.from))
+
   offMoment = onCupMoment((m) => {
     const c = cup.value
     const t = toastForMoment(m, authStore.user?.id ?? null, gap())
@@ -156,14 +168,18 @@ function dismiss(): void {
   next()
 }
 
-function openStandings(): void {
+function openTarget(): void {
+  const target = q.value.current?.target ?? 'cup'
   next()
-  void navigate({ name: 'leaderboard', tab: 'cup' })
+  if (target === 'cup') void navigate({ name: 'leaderboard', tab: 'cup' })
+  else if (target === 'chats') chat.open()
+  else chat.open(target.friend)
 }
 
 onUnmounted(() => {
   clearTimer()
   offMoment?.()
+  offChat?.()
 })
 </script>
 
@@ -228,6 +244,32 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+/* Friend chat is Open Mercy red. */
+.lt--chat {
+  --lt-accent: var(--color-alert);
+}
+
+.lt-faces {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+.lt-faces--two .lt-face {
+  position: absolute;
+}
+
+.lt-faces--two .lt-face:first-child {
+  left: 0;
+  top: 0;
+}
+
+.lt-faces--two .lt-face:last-child {
+  right: 0;
+  bottom: 0;
+}
+
 .lt-hash {
   font-size: var(--text-lg);
   color: var(--color-cup-dim);
@@ -252,6 +294,12 @@ onUnmounted(() => {
 .lt-line {
   font-size: var(--text-sm);
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 
 .lt-lead {

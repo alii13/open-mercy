@@ -213,6 +213,9 @@
       :held="friendToastShown"
     />
 
+    <!-- Friend chat: a full screen on phones, a drawer on desktop. Never over a game. -->
+    <ChatPanel v-if="authStore.isAuthenticated && chat.available && !inMpMatch && localGameStore.gameState === 'LOBBY'" />
+
     <!-- One-time release card. Signed in only: someone who has not played has
          no stake in what changed, and a guest who plays is signed in, so this
          is the same line the landing page is drawn on. Never over a game.
@@ -267,6 +270,7 @@ const AuthView = defineAsyncComponent(() => import('./components/AuthView.vue'))
 const InviteToast = defineAsyncComponent(() => import('./components/InviteToast.vue'))
 const FriendToast = defineAsyncComponent(() => import('./components/FriendToast.vue'))
 const LiveToast = defineAsyncComponent(() => import('./components/LiveToast.vue'))
+const ChatPanel = defineAsyncComponent(() => import('./components/chat/ChatPanel.vue'))
 const ReleaseCard = defineAsyncComponent(() => import('./components/ReleaseCard.vue'))
 const AnnouncementModal = defineAsyncComponent(() => import('./components/AnnouncementModal.vue'))
 const CupAnnouncement = defineAsyncComponent(() => import('./components/CupAnnouncement.vue'))
@@ -304,6 +308,7 @@ const MultiplayerGameView = gameScreen(() => import('./components/game/Multiplay
 import { vFocusRing } from './directives/focusRing'
 import { useAuthStore } from './stores/authStore'
 import { useSocialStore } from './stores/socialStore'
+import { useChatStore } from './stores/chatStore'
 import { loadAnnouncement, refreshAnnouncement, useAnnouncement } from './composables/useAnnouncement'
 import { loadUpcomingCup, useCup } from './composables/useCup'
 import { supabase } from './lib/supabase'
@@ -425,6 +430,10 @@ watch(currentScreen, (screen) => {
 })
 
 const social = useSocialStore()
+// Created here so its channels follow sign-in and friendships from the start.
+const chat = useChatStore()
+// A game takes the screen: the chat steps aside and its live channels for one conversation close.
+watch(() => inMpMatch.value || localGameStore.gameState !== 'LOBBY', playing => { if (playing) chat.close() })
 /** The friend toast is on screen (its own v-if, plus a notice to show), so the live toast waits. */
 const friendToastShown = computed(() => !!social.notice && currentScreen.value !== 'friends')
 

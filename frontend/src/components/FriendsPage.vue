@@ -5,14 +5,15 @@
         <ChevronLeft :size="14" :stroke-width="2" aria-hidden="true" />
         BACK
       </button>
-      <h1 class="fp-title">FRIENDS</h1>
+      <h1 class="fp-title">FRIENDS<span v-if="social.friends.length" class="fp-count">{{ social.friends.length }}</span></h1>
       <span class="fp-spacer" aria-hidden="true" />
     </header>
 
     <div class="fp-body">
       <!-- Its own screen, not a section of the stats page. Someone looking
            for people should not have to read their own win rate first. -->
-      <FriendsSection @opened-room="$emit('back')" />
+      <!-- A new room has already moved the URL to /r/CODE; going home from there would leave it. -->
+      <FriendsSection @opened-room="router.currentRoute.value.name === 'friends' && $emit('back')" />
 
       <p v-if="social.unavailable" class="fp-note">
         Friends are warming up. Check back in a moment.
@@ -28,6 +29,7 @@ import { ChevronLeft } from 'lucide-vue-next'
 import FriendsSection from './FriendsSection.vue'
 import SiteFooter from './SiteFooter.vue'
 import { useSocialStore } from '../stores/socialStore'
+import { router } from '../utils/routes'
 
 defineEmits<{ (e: 'back'): void }>()
 
@@ -90,5 +92,15 @@ const social = useSocialStore()
   margin: var(--spacing-4) 0 0;
   font-size: 0.85rem;
   color: var(--text-muted);
+}
+
+/* How many friends, quiet beside the title. */
+.fp-count {
+  margin-left: var(--spacing-2);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  letter-spacing: 0;
+  color: var(--text-secondary);
+  vertical-align: middle;
 }
 </style>

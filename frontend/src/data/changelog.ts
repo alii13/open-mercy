@@ -18,6 +18,7 @@
 import type { Route } from '../utils/routes'
 import publicTableImage from '../assets/public-table.jpg'
 import badgesImage from '../assets/badges-card.jpg'
+import friendChatImage from '../assets/friend-chat-card.jpg'
 
 export type ChangelogLevel = 'quiet' | 'loud'
 export type ChangelogTag = 'NEW' | 'IMPROVED' | 'FIXED'
@@ -71,6 +72,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+    {
+        id: '2026-12-14',
+        level: 'loud',
+        tag: 'NEW',
+        title: 'Chat with friends, then play them',
+        body: "That friend who beat you with a +10? Tell them, and ask for a rematch right there: send a room from the chat and they join in one tap. Plan tonight's game while they're offline, watch them type back, and see the moment they've read it. Chat is end-to-end encrypted, so only the two of you can read it, not even Open Mercy. Find Chats in the menu, or tap Message next to any friend.",
+        cta: { label: 'MESSAGE A FRIEND', route: { name: 'friends' } },
+        image: friendChatImage,
+    },
     {
         id: '2026-12-13T19:00Z',
         level: 'quiet',

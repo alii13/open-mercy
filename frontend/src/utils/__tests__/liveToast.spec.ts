@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advance, cupYouIn, emptyQueue, enqueue, MERGE_MS, toastForMoment } from '../liveToast'
+import { advance, chatCatchUp, chatToast, cupYouIn, emptyQueue, enqueue, MERGE_MS, toastForMoment } from '../liveToast'
 
 const ME = 'me-id'
 const arrival = (name: string, spot: number) =>
@@ -50,5 +50,29 @@ describe('the toast queue', () => {
         expect(q.waiting.map((t) => t.title)).toEqual(['Ravi is in', "You're in the Mercy Cup"])
         q = advance(q, 20_000)
         expect(q).toMatchObject({ current: { title: 'Ravi is in' }, shownAt: 20_000 })
+    })
+})
+
+describe('chat toasts', () => {
+    it('shows the friend and their words, and opens that chat', () => {
+        const t = chatToast({ uid: 'r', name: 'Riya' }, 'rematch?', 'text')
+        expect(t).toMatchObject({ zone: 'chat', title: 'Riya', line: 'rematch?', faces: [{ uid: 'r', name: 'Riya' }], target: { friend: 'r' } })
+        expect(chatToast({ uid: 'k', name: 'Kabir' }, '', 'invite').line).toBe('Sent you a room invite')
+    })
+
+    it('merges messages from one friend into the toast on screen, showing the newest', () => {
+        let q = enqueue(emptyQueue(), chatToast({ uid: 'r', name: 'Riya' }, 'you there?', 'text'), 0)
+        q = enqueue(q, chatToast({ uid: 'r', name: 'Riya' }, 'rematch?', 'text'), 2000)
+        expect(q.current?.line).toBe('rematch?')
+        expect(q.waiting).toHaveLength(0)
+        q = enqueue(q, chatToast({ uid: 'k', name: 'Kabir' }, 'gg', 'text'), 3000)
+        expect(q.waiting.map(t => t.title)).toEqual(['Kabir'])
+    })
+
+    it('catches you up on messages that came in during a game', () => {
+        expect(chatCatchUp(3, [{ uid: 'r', name: 'Riya' }, { uid: 'k', name: 'Kabir' }])).toMatchObject({
+            title: '3 new messages', line: 'From Riya and Kabir while you played', target: 'chats',
+        })
+        expect(chatCatchUp(1, [{ uid: 'r', name: 'Riya' }])).toMatchObject({ title: '1 new message', target: { friend: 'r' } })
     })
 })
