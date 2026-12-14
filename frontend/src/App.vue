@@ -205,6 +205,14 @@
       v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && currentScreen !== 'friends'"
     />
 
+    <!-- Live news from other players, such as a Mercy Cup spot filling. Same
+         rule as the friend toast: never over a game, and it waits while a
+         friend toast holds the corner. -->
+    <LiveToast
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY'"
+      :held="friendToastShown"
+    />
+
     <!-- One-time release card. Signed in only: someone who has not played has
          no stake in what changed, and a guest who plays is signed in, so this
          is the same line the landing page is drawn on. Never over a game.
@@ -258,6 +266,7 @@ import GameLoadState from './components/game/GameLoadState.vue'
 const AuthView = defineAsyncComponent(() => import('./components/AuthView.vue'))
 const InviteToast = defineAsyncComponent(() => import('./components/InviteToast.vue'))
 const FriendToast = defineAsyncComponent(() => import('./components/FriendToast.vue'))
+const LiveToast = defineAsyncComponent(() => import('./components/LiveToast.vue'))
 const ReleaseCard = defineAsyncComponent(() => import('./components/ReleaseCard.vue'))
 const AnnouncementModal = defineAsyncComponent(() => import('./components/AnnouncementModal.vue'))
 const CupAnnouncement = defineAsyncComponent(() => import('./components/CupAnnouncement.vue'))
@@ -294,6 +303,7 @@ const GameView = gameScreen(() => import('./components/game/GameView.vue'), 'sp_
 const MultiplayerGameView = gameScreen(() => import('./components/game/MultiplayerGameView.vue'), 'mp_game_load_failed')
 import { vFocusRing } from './directives/focusRing'
 import { useAuthStore } from './stores/authStore'
+import { useSocialStore } from './stores/socialStore'
 import { loadAnnouncement, refreshAnnouncement, useAnnouncement } from './composables/useAnnouncement'
 import { loadUpcomingCup, useCup } from './composables/useCup'
 import { supabase } from './lib/supabase'
@@ -413,6 +423,10 @@ const currentScreen = computed(() => {
 watch(currentScreen, (screen) => {
   if (screen) trackScreen(screen)
 })
+
+const social = useSocialStore()
+/** The friend toast is on screen (its own v-if, plus a notice to show), so the live toast waits. */
+const friendToastShown = computed(() => !!social.notice && currentScreen.value !== 'friends')
 
 // The signed-in profile's equip wins over whatever this device had.
 watch(() => authStore.profile, (p) => {

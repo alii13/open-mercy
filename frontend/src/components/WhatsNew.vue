@@ -169,12 +169,16 @@ defineExpose({ openPanel })
 </script>
 
 <style scoped>
+/* Static, so the panel anchors to the top bar's right edge, as the inbox
+   panel does: wherever the trigger sits in the bar, the panel stays on screen. */
 .wn {
-  position: relative;
+  position: static;
   display: inline-flex;
 }
 
 .wn-trigger {
+  /* Holds the phone's unread dot now that .wn is static. */
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-2);
@@ -212,9 +216,10 @@ defineExpose({ openPanel })
 .wn-panel {
   position: absolute;
   top: calc(100% + var(--spacing-2));
-  right: 0;
+  right: var(--spacing-4);
   z-index: 50;
   width: 400px;
+  max-width: calc(100vw - var(--spacing-8));
   max-height: 70vh;
   display: flex;
   flex-direction: column;
@@ -383,6 +388,7 @@ defineExpose({ openPanel })
     bottom: var(--spacing-3);
     left: var(--spacing-3);
     width: auto;
+    max-width: none;
     max-height: 80vh;
     border-radius: var(--radius-lg, 12px);
   }
