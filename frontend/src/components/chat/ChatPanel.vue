@@ -96,6 +96,8 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('popstate', onPop)
   stopRoute()
+  // Closed by a match starting, the panel goes before its watcher can run.
+  dropLayers(0)
 })
 </script>
 

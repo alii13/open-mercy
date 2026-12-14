@@ -162,9 +162,13 @@ const now = ref(Date.now())
 const clock = setInterval(() => { now.value = Date.now() }, 30_000)
 
 // Live presence flips at once; the heartbeat covers the moment before it answers.
-const live = computed(() => chat.friendHere || chat.friendOnline === true
-  || (chat.friendOnline === null && isOnline(friend.value?.last_seen_at, now.value)))
-const presenceFor = computed(() => (live.value ? new Date(now.value).toISOString() : friend.value?.last_seen_at ?? null))
+// Someone who is no longer a friend shows no presence at all.
+const live = computed(() => !!friend.value?.is_friend && (chat.friendHere || chat.friendOnline === true
+  || (chat.friendOnline === null && isOnline(friend.value?.last_seen_at, now.value))))
+const presenceFor = computed(() => {
+  if (!friend.value?.is_friend) return null
+  return live.value ? new Date(now.value).toISOString() : friend.value.last_seen_at ?? null
+})
 const statusText = computed(() => {
   if (!friend.value) return ''
   if (!friend.value.is_friend) return 'Not friends'
