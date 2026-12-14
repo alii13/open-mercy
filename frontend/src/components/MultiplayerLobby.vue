@@ -27,7 +27,7 @@
           >
             <X v-if="accountOpen" :size="20" :stroke-width="2" aria-hidden="true" />
             <MenuIcon v-else :size="20" :stroke-width="2" aria-hidden="true" />
-            <span v-if="(whatsNewUnread || social.incoming.length) && !accountOpen" class="burger-dot" aria-hidden="true" />
+            <span v-if="menuCount && !accountOpen" class="burger-count" aria-hidden="true">{{ menuCount > 9 ? '9+' : menuCount }}</span>
           </button>
           <button
             class="username-chip username-chip-editable"
@@ -37,7 +37,7 @@
           >
             <Avatar :uid="authStore.user?.id" :name="authStore.username" :size="22" class="chip-avatar" />
             <span class="chip-name">{{ authStore.username }}</span>
-            <span v-if="social.incoming.length" class="chip-badge" :title="`${social.incoming.length} friend request${social.incoming.length > 1 ? 's' : ''}`">{{ social.incoming.length }}</span>
+            <span v-if="chipCount" class="chip-badge" :title="chipTitle">{{ chipCount > 9 ? '9+' : chipCount }}</span>
             <ChevronDown class="chip-edit-icon" :stroke-width="2" aria-hidden="true" />
           </button>
           <div v-if="accountOpen" class="menu-scrim" aria-hidden="true" @click="closeAccount" />
@@ -58,12 +58,18 @@
               What's new
               <span v-if="whatsNewUnread" class="menu-new">{{ whatsNewUnread }} NEW</span>
             </button>
-            <button v-if="authStore.profile?.share_code" class="account-item" role="menuitem" @click="viewProfile">View profile</button>
-            <!-- Name, photo, friends, email and deleting live in the account modal. -->
-            <button class="account-item" role="menuitem" @click="accountFromMenu">
-              Account
-              <span v-if="social.incoming.length" class="account-count">{{ social.incoming.length }}</span>
+            <button v-if="chat.available" class="account-item" role="menuitem" @click="chatsFromMenu">
+              Chats
+              <span v-if="chat.unreadTotal" class="account-count">{{ chat.unreadTotal > 9 ? '9+' : chat.unreadTotal }}</span>
             </button>
+            <button v-if="!social.unavailable" class="account-item" role="menuitem" @click="friendsFromMenu">
+              Friends
+              <span v-if="social.incoming.length" class="account-count">{{ social.incoming.length }}</span>
+              <span v-else-if="social.friends.length" class="menu-friends-n">{{ social.friends.length }}</span>
+            </button>
+            <button v-if="authStore.profile?.share_code" class="account-item" role="menuitem" @click="viewProfile">View profile</button>
+            <!-- Name, photo, email and deleting live in the account modal. -->
+            <button class="account-item" role="menuitem" @click="accountFromMenu">Account</button>
             <button class="account-item account-item--out" role="menuitem" @click="signOutFromMenu">Sign out</button>
           </div>
         </div>
@@ -673,6 +679,7 @@ import { flagEmoji } from '../utils/country'
 import { useLiveTables } from '../composables/useLiveTables'
 import { useOnlineCount } from '../composables/useOnlineCount'
 import { useSocialStore } from '../stores/socialStore'
+import { useChatStore } from '../stores/chatStore'
 import { usePresence } from '../composables/usePresence'
 import InviteFriends from './InviteFriends.vue'
 import WhatsNew from './WhatsNew.vue'
@@ -971,6 +978,7 @@ const online = useOnlineCount()
 // Read once on the lobby so a waiting friend request can announce itself
 // here, rather than only inside a screen nobody opens on purpose.
 const social = useSocialStore()
+const chat = useChatStore()
 onMounted(() => { if (authStore.isAuthenticated) void social.catchUp() })
 
 onMounted(() => live.start())
@@ -1096,9 +1104,32 @@ const whatsNewRef = ref<InstanceType<typeof WhatsNew> | null>(null)
 const inboxOpen = ref(false)
 const { unread: whatsNewUnread } = useWhatsNew()
 // The burger is the only route to friends on a phone, so a waiting request lights it too.
+/** The menu holds What's new, Chats and Friends: its button carries all three counts as one. */
+const menuCount = computed(() => whatsNewUnread.value + social.incoming.length + chat.unreadTotal)
+/** Desktop shows What's new in the bar, so the name chip carries chats and friend requests. */
+const chipCount = computed(() => social.incoming.length + chat.unreadTotal)
+const chipTitle = computed(() => [
+    chat.unreadTotal ? `${chat.unreadTotal} unread message${chat.unreadTotal > 1 ? 's' : ''}` : '',
+    social.incoming.length ? `${social.incoming.length} friend request${social.incoming.length > 1 ? 's' : ''}` : '',
+].filter(Boolean).join(', '))
+
+function chatsFromMenu() {
+    closeAccount()
+    // Same as accountFromMenu: closing the chats returns focus to the visible menu button.
+    const triggers = accountRef.value?.querySelectorAll<HTMLElement>('.username-chip, .menu-burger') ?? []
+    ;[...triggers].find(el => el.offsetParent !== null)?.focus()
+    chat.open()
+}
+
+function friendsFromMenu() {
+    closeAccount()
+    void navigate({ name: 'friends' })
+}
+
 const burgerLabel = computed(() => {
     const parts = [
         whatsNewUnread.value ? `${whatsNewUnread.value} new` : '',
+        chat.unreadTotal ? `${chat.unreadTotal} unread message${chat.unreadTotal > 1 ? 's' : ''}` : '',
         social.incoming.length ? `${social.incoming.length} friend request${social.incoming.length > 1 ? 's' : ''}` : '',
     ].filter(Boolean)
     return parts.length ? `Menu, ${parts.join(', ')}` : 'Menu'
@@ -2111,21 +2142,24 @@ function copyLink() {
   gap: var(--spacing-3);
 }
 
+/* Counts are red, the same pill as the bell's: chats, friend requests, the
+   chip's total. White on full alert red is too faint, so it is darkened. */
 .chip-badge,
 .account-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--color-hazard);
-  color: var(--bg-concrete);
-  font-family: var(--font-mono);
-  font-size: 0.58rem;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--spacing-1);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-alert) 80%, black);
+  color: white;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
   font-weight: 700;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .account-count {
@@ -2203,6 +2237,9 @@ function copyLink() {
 
 .account-item {
   appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
   background: none;
   border: none;
   border-radius: var(--radius-sm);
@@ -2257,15 +2294,34 @@ function copyLink() {
   z-index: 70;
 }
 
-.burger-dot {
+/* Same red pill as the bell's count. */
+.burger-count {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-alert);
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--spacing-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-alert) 80%, black);
   box-shadow: 0 0 0 2px var(--bg-concrete);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1;
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-friends-n {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .menu-who {

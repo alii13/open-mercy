@@ -270,6 +270,50 @@ export function useSoundEffects() {
         })
     }
 
+    /** Friend chat, sending: a short airy rise with a faint high tick. */
+    function playChatSend() {
+        withMuteCheck(isMuted, () => {
+            const ctx = getAudioContext()
+            const now = ctx.currentTime
+            const len = 0.18
+            const buffer = createNoiseBuffer(ctx, { duration: len, envelopeFn: (t) => 1 - t, amplitude: 1 })
+            const noise = ctx.createBufferSource()
+            noise.buffer = buffer
+            const filter = ctx.createBiquadFilter()
+            filter.type = 'bandpass'
+            filter.Q.value = 1.2
+            filter.frequency.setValueAtTime(600, now)
+            filter.frequency.exponentialRampToValueAtTime(3200, now + len)
+            const gain = createGainEnvelope(ctx, now, volume.value, { startVolume: 0.22, duration: len, endVolume: 0.0005 })
+            noise.connect(filter); filter.connect(gain); gain.connect(ctx.destination)
+            noise.start(now); noise.stop(now + len)
+            const tick = ctx.createOscillator()
+            tick.type = 'sine'
+            tick.frequency.setValueAtTime(1900, now + 0.05)
+            const tickGain = createGainEnvelope(ctx, now + 0.05, volume.value, { startVolume: 0.05, duration: 0.09, endVolume: 0.0005 })
+            tick.connect(tickGain); tickGain.connect(ctx.destination)
+            tick.start(now + 0.05); tick.stop(now + 0.16)
+        })
+    }
+
+    /** Friend chat, a message arriving: two soft rising notes. */
+    function playChatReceive() {
+        withMuteCheck(isMuted, () => {
+            // Never the first sound of a visit: before a tap the context cannot play, and would only save chimes up.
+            const ctx = audioContext
+            if (!ctx || ctx.state !== 'running') return
+            const now = ctx.currentTime
+            for (const [freq, at] of [[1318.5, 0], [1760, 0.09]] as const) {
+                const osc = ctx.createOscillator()
+                osc.type = 'sine'
+                osc.frequency.value = freq
+                const gain = createGainEnvelope(ctx, now + at, volume.value, { startVolume: 0.12, duration: 0.32, endVolume: 0.0005 })
+                osc.connect(gain); gain.connect(ctx.destination)
+                osc.start(now + at); osc.stop(now + at + 0.34)
+            }
+        })
+    }
+
     function toggleMute() {
         isMuted.value = !isMuted.value
     }
@@ -286,6 +330,8 @@ export function useSoundEffects() {
         playCardLand,
         playCardShuffle,
         playSpecialCard,
+        playChatSend,
+        playChatReceive,
         toggleMute,
         setVolume,
     }

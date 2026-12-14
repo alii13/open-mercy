@@ -52,7 +52,7 @@
           class="ft-primary"
           :disabled="busy !== null"
           @click="play"
-        >{{ busy ? '…' : (asked[notice.row.user_id] === 'TRY AGAIN' ? 'TRY AGAIN' : 'PLAY NOW') }}</Button>
+        >{{ busy ? '…' : (asked[notice.row.user_id] === 'TRY AGAIN' ? 'TRY AGAIN' : 'INVITE') }}</Button>
         <button class="ft-later" @click="later">
           {{ notice.kind === 'request' ? 'Not now' : 'Later' }}
         </button>
