@@ -388,6 +388,7 @@ defineExpose({ openPanel })
     bottom: var(--spacing-3);
     left: var(--spacing-3);
     width: auto;
+    max-width: none;
     max-height: 80vh;
     border-radius: var(--radius-lg, 12px);
   }
