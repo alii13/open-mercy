@@ -487,10 +487,13 @@ with check (realtime.messages.extension in ('broadcast', 'presence') and public.
 
 -- online:<id>: anyone signed in may watch; only its owner may announce. The
 -- same last-seen time is already public through players_presence.
+-- Watching allows broadcast as well: Realtime will not join a private channel
+-- without broadcast read. Nothing can send one here, since announcing is
+-- presence only (see chat-online-join.sql).
 drop policy if exists "chat: online, watch" on realtime.messages;
 create policy "chat: online, watch"
 on realtime.messages for select to authenticated
-using (realtime.topic() like 'online:%' and realtime.messages.extension = 'presence');
+using (realtime.topic() like 'online:%' and realtime.messages.extension in ('broadcast', 'presence'));
 
 drop policy if exists "chat: online, announce" on realtime.messages;
 create policy "chat: online, announce"
