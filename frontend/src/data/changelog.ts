@@ -82,6 +82,13 @@ export const CHANGELOG: ChangelogEntry[] = [
         image: friendChatImage,
     },
     {
+        id: '2026-12-13T20:00Z',
+        level: 'quiet',
+        tag: 'FIXED',
+        title: 'Get back into your game faster',
+        body: "When your phone wakes up or your connection comes back, you rejoin your table within a few seconds instead of waiting on a frozen game.",
+    },
+    {
         id: '2026-12-13T19:00Z',
         level: 'quiet',
         tag: 'NEW',

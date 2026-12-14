@@ -96,6 +96,15 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     // Why the last connect() failed when the server never said (for mp_join_failed).
     let connectFailReason: string | null = null
     const CONNECT_TIMEOUT_MS = 10_000
+    // A phone that sleeps or drops off wifi can leave a socket that looks open
+    // but carries nothing, and the browser may not close it for minutes. A
+    // ping that gets no frame back by the next one means the socket is dead.
+    const PING_EVERY_MS = 25_000
+    // On waking or coming back online, how long the socket gets to answer.
+    const WAKE_PROBE_MS = 5_000
+    let heartbeat: ReturnType<typeof setInterval> | null = null
+    let probeTimer: ReturnType<typeof setTimeout> | null = null
+    let awaitingFrame = false
     const JOIN_RETRY_BACKOFF_MS = 2_000
     /** The server's verdict for a room that no longer exists. */
     const ROOM_GONE = 'Room not found'
@@ -316,6 +325,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                 try { cupVote.value = localStorage.getItem(`cupVote:${msg.roomCode}`) } catch { cupVote.value = null }
                 realtimeStatus.value = 'SUBSCRIBED'
                 reconnectAttempts = 0
+                startHeartbeat()
                 break
 
             case 'cup': {
@@ -585,6 +595,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
             socket.onmessage = (e) => {
                 // Only the current socket may drive the store.
                 if (ws !== socket) return
+                heardFrame()
                 const msg = JSON.parse(e.data) as ServerMsg
                 if (msg.t === 'hello') {
                     roomCodeRef.value = code
@@ -632,6 +643,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                 if (!settled && !error.value) connectFailReason ??= `ws_closed_${e?.code ?? 'unknown'}`
                 settle(false)
                 realtimeStatus.value = 'CLOSED'
+                stopHeartbeat()
                 if (e?.reason === 'kicked') {
                     // Being removed ends the whole session — voice included.
                     closedByUs = true
@@ -657,6 +669,80 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
             const ok = await connect(roomCodeRef.value)
             if (ok === false && !closedByUs && roomCodeRef.value) scheduleReconnect()
         }, delay)
+    }
+
+    function pageVisible(): boolean {
+        return typeof document === 'undefined' || document.visibilityState !== 'hidden'
+    }
+
+    function heardFrame() {
+        awaitingFrame = false
+        if (probeTimer) { clearTimeout(probeTimer); probeTimer = null }
+    }
+
+    function ping() {
+        awaitingFrame = true
+        // This exact text gets its pong from the room without waking it.
+        sendMsg({ t: 'ping' })
+    }
+
+    // Hidden tabs get their timers slowed to about once a minute, which would
+    // read as silence, so the heartbeat only runs while the page is visible.
+    function startHeartbeat() {
+        stopHeartbeat()
+        if (!pageVisible()) return
+        heartbeat = setInterval(() => {
+            if (ws?.readyState !== WebSocket.OPEN) return
+            if (awaitingFrame) void reconnectNow()
+            else ping()
+        }, PING_EVERY_MS)
+    }
+
+    function stopHeartbeat() {
+        if (heartbeat) { clearInterval(heartbeat); heartbeat = null }
+        heardFrame()
+    }
+
+    /** Drop the current socket without waiting for its close and connect again now. */
+    async function reconnectNow() {
+        const code = roomCodeRef.value
+        if (closedByUs || !code) return
+        stopHeartbeat()
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
+        reconnectAttempts = 0
+        // Detach first: a dead socket's close can arrive late or never, and
+        // its handler must see itself replaced rather than schedule a retry.
+        const dead = ws
+        ws = null
+        try { dead?.close() } catch { /* noop */ }
+        realtimeStatus.value = 'CONNECTING'
+        const ok = await connect(code)
+        if (ok === false && !closedByUs && roomCodeRef.value) scheduleReconnect()
+    }
+
+    /** The page woke up or the network came back: find out now if the socket still works. */
+    function checkConnection() {
+        if (closedByUs || !roomCodeRef.value) return
+        // A connect under way (fetching its token, or signing in before the
+        // room's hello) is left to finish: the room closes a socket whose
+        // first frame is not the sign-in. A backoff wait is cut short.
+        if (realtimeStatus.value === 'CONNECTING' && !reconnectTimer) return
+        if (realtimeStatus.value !== 'SUBSCRIBED' || ws?.readyState !== WebSocket.OPEN) { void reconnectNow(); return }
+        // Restart the heartbeat so its next tick cannot land before this ping's answer.
+        startHeartbeat()
+        ping()
+        probeTimer = setTimeout(() => {
+            probeTimer = null
+            if (awaitingFrame) void reconnectNow()
+        }, WAKE_PROBE_MS)
+    }
+
+    if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', () => {
+            if (pageVisible()) checkConnection()
+            else stopHeartbeat()
+        })
+        window.addEventListener('online', checkConnection)
     }
 
     /** A viewer backs a seated player at a cup table; remembered here so the sheet can show the pick. */
@@ -757,6 +843,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         lastSeq = 0
         pendingIntent = null
         actionInProgress.value = false
+        stopHeartbeat()
         suppressDiscardSlam.value = false
         opponentLeft.value = false
         eliminationOrder.value = []
