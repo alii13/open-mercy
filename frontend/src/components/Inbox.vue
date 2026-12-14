@@ -8,7 +8,7 @@
       :aria-expanded="open"
       @click="toggle"
     >
-      <Mail :size="20" :stroke-width="2" aria-hidden="true" />
+      <Bell :size="20" :stroke-width="2" aria-hidden="true" />
       <span v-if="unread" class="ib-count" aria-hidden="true">{{ unread > 9 ? '9+' : unread }}</span>
     </button>
 
@@ -67,7 +67,7 @@
         </ol>
 
         <div v-else class="ib-empty">
-          <Mail :size="40" :stroke-width="2" aria-hidden="true" />
+          <Bell :size="40" :stroke-width="2" aria-hidden="true" />
           <p class="ib-empty-title">No messages right now</p>
           <p class="ib-empty-body">Cup invites, results and news from Open Mercy land here.</p>
         </div>
@@ -78,7 +78,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
-import { ChevronLeft, Mail, Megaphone, Trophy, X } from 'lucide-vue-next'
+import { Bell, ChevronLeft, Mail, Megaphone, Trophy, X } from 'lucide-vue-next'
 import { loadInbox, markInboxRead, useInbox } from '../composables/useInbox'
 import { useAuthStore } from '../stores/authStore'
 import { relativeTime } from '../utils/relativeTime'

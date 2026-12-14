@@ -147,6 +147,13 @@ function closeLive(): void {
     if (liveChannel) { void supabase.removeChannel(liveChannel); liveChannel = null }
 }
 
+/** Called once per new live moment, never for moments read from the timeline. */
+const momentListeners = new Set<(m: Omit<CupMoment, 'total'>) => void>()
+export function onCupMoment(fn: (m: Omit<CupMoment, 'total'>) => void): () => void {
+    momentListeners.add(fn)
+    return () => momentListeners.delete(fn)
+}
+
 export function watchCupLive(): () => void {
     liveWatchers.value++
     let released = false
@@ -165,11 +172,13 @@ watch(() => (liveWatchers.value > 0 && cup.value && timelineReady.value ? cup.va
     const ch = supabase
         .channel(`cup:${cupId}`, { config: { private: true } })
         .on('broadcast', { event: 'moment' }, ({ payload }) => {
-            const next = withLiveMoment(timeline.value, payload as Omit<CupMoment, 'total'>)
+            const moment = payload as Omit<CupMoment, 'total'>
+            const next = withLiveMoment(timeline.value, moment)
             if (next === timeline.value) return
             timeline.value = next
             timelineReady.value = true
             refreshAfterMoment()
+            for (const fn of momentListeners) fn(moment)
         })
     liveChannel = ch
     ch.subscribe((status: string) => {

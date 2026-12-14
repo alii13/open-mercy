@@ -144,9 +144,11 @@ const line = (m: CupMoment) => cupMomentText(m)
   color: var(--text-secondary);
 }
 
+/* Wide enough for "59m ago" and "just now", so the tags beside it stay in one column. */
 .ctl-ago {
   flex-shrink: 0;
-  min-width: 28px;
+  min-width: 3.5rem;
+  white-space: nowrap;
   text-align: right;
   font-size: var(--text-xs);
   color: var(--text-secondary);

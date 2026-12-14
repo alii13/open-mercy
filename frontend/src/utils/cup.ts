@@ -331,12 +331,12 @@ export function cupMomentText(m: CupMoment): { name: string | null; text: string
 
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
 
-/** "now", "2m", "3h", then the weekday once it is a day old. */
+/** "just now", "2m ago", "3h ago", then the weekday once it is a day old. */
 export function momentAgo(at: string, now: number): string {
     const ms = now - Date.parse(at)
-    if (ms < 60_000) return 'now'
-    if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m`
-    if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h`
+    if (ms < 60_000) return 'just now'
+    if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ago`
+    if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h ago`
     return WEEKDAY.format(new Date(at))
 }
 
