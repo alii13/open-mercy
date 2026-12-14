@@ -52,7 +52,7 @@
           class="ft-primary"
           :disabled="busy !== null"
           @click="play"
-        >{{ busy ? '…' : (asked[notice.row.user_id] === 'TRY AGAIN' ? 'TRY AGAIN' : 'PLAY NOW') }}</Button>
+        >{{ busy ? '…' : (asked[notice.row.user_id] === 'TRY AGAIN' ? 'TRY AGAIN' : 'INVITE') }}</Button>
         <button class="ft-later" @click="later">
           {{ notice.kind === 'request' ? 'Not now' : 'Later' }}
         </button>
@@ -200,7 +200,7 @@ function later() {
 .ft {
   position: fixed;
   right: var(--spacing-6);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--spacing-16));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--spacing-6));
   z-index: var(--z-toast);
   width: 26rem;
   display: flex;
@@ -316,7 +316,8 @@ function later() {
   .ft {
     left: var(--spacing-3);
     right: var(--spacing-3);
-    top: calc(env(safe-area-inset-top, 0px) + var(--spacing-3));
+    /* Under the lobby's 68px top bar, so the bell and the menu stay in reach. */
+    top: calc(env(safe-area-inset-top, 0px) + 68px + var(--spacing-2));
     bottom: auto;
     width: auto;
   }

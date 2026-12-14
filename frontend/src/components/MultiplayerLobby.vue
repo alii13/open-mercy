@@ -9,8 +9,8 @@
 
       <div class="top-bar-cta">
         <AnnouncementChip />
-        <Inbox @open-change="inboxOpen = $event" />
         <WhatsNew ref="whatsNewRef" class="bar-whatsnew" />
+        <Inbox @open-change="inboxOpen = $event" />
         <!-- One account surface for guests and signed-in users alike: the name
              is the control, and everything about "you" hangs off it. Stats used
              to need its own header slot; nesting it here costs no width, which
@@ -27,7 +27,7 @@
           >
             <X v-if="accountOpen" :size="20" :stroke-width="2" aria-hidden="true" />
             <MenuIcon v-else :size="20" :stroke-width="2" aria-hidden="true" />
-            <span v-if="(whatsNewUnread || social.incoming.length) && !accountOpen" class="burger-dot" aria-hidden="true" />
+            <span v-if="menuCount && !accountOpen" class="burger-count" aria-hidden="true">{{ menuCount > 9 ? '9+' : menuCount }}</span>
           </button>
           <button
             class="username-chip username-chip-editable"
@@ -37,19 +37,19 @@
           >
             <Avatar :uid="authStore.user?.id" :name="authStore.username" :size="22" class="chip-avatar" />
             <span class="chip-name">{{ authStore.username }}</span>
-            <span v-if="social.incoming.length" class="chip-badge" :title="`${social.incoming.length} friend request${social.incoming.length > 1 ? 's' : ''}`">{{ social.incoming.length }}</span>
+            <span v-if="chipCount" class="chip-badge" :title="chipTitle">{{ chipCount > 9 ? '9+' : chipCount }}</span>
             <ChevronDown class="chip-edit-icon" :stroke-width="2" aria-hidden="true" />
           </button>
           <div v-if="accountOpen" class="menu-scrim" aria-hidden="true" @click="closeAccount" />
           <div v-if="accountOpen" class="account-menu" role="menu">
-            <div class="menu-phone menu-who" role="none">
+            <div class="menu-who" role="none">
               <Avatar :uid="authStore.user?.id" :name="authStore.username" :size="36" />
               <span class="menu-who-text">
                 <span class="menu-who-name">{{ authStore.username }}</span>
                 <span class="menu-who-kind">{{ authStore.isAnonymous ? 'Guest · progress lives on this device' : 'Signed in' }}</span>
               </span>
             </div>
-            <button v-if="authStore.isAnonymous" class="menu-phone menu-claim" role="menuitem" @click="claimFromMenu">
+            <button v-if="authStore.isAnonymous" class="menu-claim" role="menuitem" @click="claimFromMenu">
               {{ authStore.claimPending ? 'CONFIRM YOUR EMAIL' : 'CLAIM ACCOUNT' }}
             </button>
             <!-- .stop: What's new closes on any window click outside itself,
@@ -58,25 +58,21 @@
               What's new
               <span v-if="whatsNewUnread" class="menu-new">{{ whatsNewUnread }} NEW</span>
             </button>
-            <button v-if="authStore.profile?.share_code" class="account-item" role="menuitem" @click="viewProfile">View profile</button>
-            <!-- Name, photo, friends, email and deleting live in the account modal. -->
-            <button class="account-item" role="menuitem" @click="accountFromMenu">
-              Account
-              <span v-if="social.incoming.length" class="account-count">{{ social.incoming.length }}</span>
+            <button v-if="chat.available" class="account-item" role="menuitem" @click="chatsFromMenu">
+              Chats
+              <span v-if="chat.unreadTotal" class="account-count">{{ chat.unreadTotal > 9 ? '9+' : chat.unreadTotal }}</span>
             </button>
+            <button v-if="!social.unavailable" class="account-item" role="menuitem" @click="friendsFromMenu">
+              Friends
+              <span v-if="social.incoming.length" class="account-count">{{ social.incoming.length }}</span>
+              <span v-else-if="social.friends.length" class="menu-friends-n">{{ social.friends.length }}</span>
+            </button>
+            <button v-if="authStore.profile?.share_code" class="account-item" role="menuitem" @click="viewProfile">View profile</button>
+            <!-- Name, photo, email and deleting live in the account modal. -->
+            <button class="account-item" role="menuitem" @click="accountFromMenu">Account</button>
             <button class="account-item account-item--out" role="menuitem" @click="signOutFromMenu">Sign out</button>
           </div>
         </div>
-        <!-- Stays in the bar rather than the menu on wide screens: it is the
-             conversion CTA. Phones move it to the top of the burger menu, as a
-             button, so the bar fits one row. -->
-        <button
-          v-if="authStore.isAnonymous"
-          class="text-link upgrade-link"
-          @click="upgradeAccount"
-        >
-          {{ authStore.claimPending ? 'CONFIRM YOUR EMAIL' : 'CLAIM ACCOUNT' }}
-        </button>
       </div>
     </header>
 
@@ -247,16 +243,44 @@
             </button>
           </div>
           <p class="mode-desc">{{ currentModeDesc }}</p>
-          <Button
-            variant="primary"
-            size="md"
-            block
-            class="create-btn"
-            :disabled="mpStore.loading"
-            @click="handleCreateGame"
-          >
-            {{ mpStore.loading ? 'CREATING...' : 'CREATE A ROOM' }}
-          </Button>
+          <!-- A guest's claim sits beside the create action, where it is seen
+               at the moment they invest in a room; under it on a phone. -->
+          <div class="create-row">
+            <Button
+              variant="primary"
+              size="md"
+              block
+              class="create-btn"
+              :disabled="mpStore.loading"
+              @click="handleCreateGame"
+            >
+              {{ mpStore.loading ? 'CREATING...' : 'CREATE A ROOM' }}
+            </Button>
+            <!-- The tip is the button's sibling, so it can be hovered and read; Escape closes it. -->
+            <div
+              v-if="authStore.isAnonymous"
+              ref="claimWrapEl"
+              class="claim-wrap"
+              :class="{ 'claim-wrap--quiet': claimTipClosed }"
+              @mouseleave="claimTipClosed = false"
+              @focusout="claimTipClosed = false"
+            >
+              <button
+                type="button"
+                class="claim-btn"
+                aria-describedby="claim-tip"
+                @click="upgradeAccount"
+              >
+                <ShieldCheck :size="16" :stroke-width="2" class="claim-shield" aria-hidden="true" />
+                <span>{{ authStore.claimPending ? 'CONFIRM EMAIL' : 'CLAIM ACCOUNT' }}</span>
+                <Info :size="16" :stroke-width="2" class="claim-info" aria-hidden="true" />
+              </button>
+              <span id="claim-tip" class="claim-tip" role="tooltip">
+                <span class="claim-tip-lead">Your wins, points and name live only in this browser.</span>
+                Claim your account with Google or email to keep them and play on any device.
+              </span>
+            </div>
+          </div>
         </div>
 
         <PublicTableCard
@@ -306,7 +330,7 @@
         <div v-if="showSupport" class="mode-item support-tile">
           <span class="mode-text">
             <span class="mode-name">Hi, I'm <a v-focus-ring class="support-tile-me" href="https://x.com/drunk_vibecoder" aria-label="Ali on X (opens in a new tab)" target="_blank" rel="noopener noreferrer">Ali</a>. I made Open Mercy on my own.</span>
-            <span class="mode-hint support-tile-line">It's free with no ads, and I pay the server bill myself every month. If it's given you a few good games, a coffee really helps.</span>
+            <span class="mode-hint support-tile-line">It's free with no ads, and I pay the server bill myself every month. If it's given you a few good games, a coffee helps.</span>
           </span>
           <a v-focus-ring class="support-tile-cta" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'lobby' })">
             <img class="support-tile-badge" src="/bmc/button-yellow.png" width="128" height="36" alt="Buy me a coffee (opens in a new tab)" />
@@ -643,7 +667,7 @@
 
 <script setup lang="ts">
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
-import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, Copy, Flame, Hash, HelpCircle, Menu as MenuIcon, Pencil, Send, Share2, Shield, Users, Volume1, VolumeX, X } from 'lucide-vue-next'
+import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, Copy, Flame, Hash, HelpCircle, Info, Menu as MenuIcon, Pencil, Send, Share2, Shield, ShieldCheck, Users, Volume1, VolumeX, X } from 'lucide-vue-next'
 import { useRetentionStore } from '../stores/retentionStore'
 import {
     getDailyRecord, fetchServerDailyRecord, loadDailyProgress,
@@ -655,6 +679,7 @@ import { flagEmoji } from '../utils/country'
 import { useLiveTables } from '../composables/useLiveTables'
 import { useOnlineCount } from '../composables/useOnlineCount'
 import { useSocialStore } from '../stores/socialStore'
+import { useChatStore } from '../stores/chatStore'
 import { usePresence } from '../composables/usePresence'
 import InviteFriends from './InviteFriends.vue'
 import WhatsNew from './WhatsNew.vue'
@@ -953,6 +978,7 @@ const online = useOnlineCount()
 // Read once on the lobby so a waiting friend request can announce itself
 // here, rather than only inside a screen nobody opens on purpose.
 const social = useSocialStore()
+const chat = useChatStore()
 onMounted(() => { if (authStore.isAuthenticated) void social.catchUp() })
 
 onMounted(() => live.start())
@@ -1078,9 +1104,32 @@ const whatsNewRef = ref<InstanceType<typeof WhatsNew> | null>(null)
 const inboxOpen = ref(false)
 const { unread: whatsNewUnread } = useWhatsNew()
 // The burger is the only route to friends on a phone, so a waiting request lights it too.
+/** The menu holds What's new, Chats and Friends: its button carries all three counts as one. */
+const menuCount = computed(() => whatsNewUnread.value + social.incoming.length + chat.unreadTotal)
+/** Desktop shows What's new in the bar, so the name chip carries chats and friend requests. */
+const chipCount = computed(() => social.incoming.length + chat.unreadTotal)
+const chipTitle = computed(() => [
+    chat.unreadTotal ? `${chat.unreadTotal} unread message${chat.unreadTotal > 1 ? 's' : ''}` : '',
+    social.incoming.length ? `${social.incoming.length} friend request${social.incoming.length > 1 ? 's' : ''}` : '',
+].filter(Boolean).join(', '))
+
+function chatsFromMenu() {
+    closeAccount()
+    // Same as accountFromMenu: closing the chats returns focus to the visible menu button.
+    const triggers = accountRef.value?.querySelectorAll<HTMLElement>('.username-chip, .menu-burger') ?? []
+    ;[...triggers].find(el => el.offsetParent !== null)?.focus()
+    chat.open()
+}
+
+function friendsFromMenu() {
+    closeAccount()
+    void navigate({ name: 'friends' })
+}
+
 const burgerLabel = computed(() => {
     const parts = [
         whatsNewUnread.value ? `${whatsNewUnread.value} new` : '',
+        chat.unreadTotal ? `${chat.unreadTotal} unread message${chat.unreadTotal > 1 ? 's' : ''}` : '',
         social.incoming.length ? `${social.incoming.length} friend request${social.incoming.length > 1 ? 's' : ''}` : '',
     ].filter(Boolean)
     return parts.length ? `Menu, ${parts.join(', ')}` : 'Menu'
@@ -1100,8 +1149,14 @@ function onDocPointer(e: PointerEvent) {
     if (!accountOpen.value) return
     if (accountRef.value && !accountRef.value.contains(e.target as Node)) closeAccount()
 }
+/** Escape hid the claim tip; it comes back once the pointer or focus leaves. */
+const claimTipClosed = ref(false)
+const claimWrapEl = ref<HTMLElement | null>(null)
 function onDocKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') closeAccount()
+    if (e.key !== 'Escape') return
+    closeAccount()
+    // Only while the tip can be showing, or the next hover would find it closed.
+    if (claimWrapEl.value?.matches(':hover, :focus-within')) claimTipClosed.value = true
 }
 onMounted(() => {
     document.addEventListener('pointerdown', onDocPointer)
@@ -1436,14 +1491,6 @@ function copyLink() {
 
 .text-link:hover {
   color: var(--color-neon-blue);
-}
-
-.upgrade-link {
-  color: var(--color-hazard);
-}
-
-.upgrade-link:hover {
-  color: var(--text-primary);
 }
 
 /* CONTENT */
@@ -1816,7 +1863,9 @@ function copyLink() {
    screens it drops below the ways to play. Inert on the desktop grid, where
    every card is placed explicitly. */
 .public-table { order: 1; }
-.support-tile { order: 1; }
+/* The maker's note sits under the title, above the cup. */
+.entry-heading { order: -2; }
+.support-tile { order: -1; }
 .board-card { order: 2; }
 .streak-keep-link { order: 3; }
 
@@ -1851,12 +1900,12 @@ function copyLink() {
     grid-row: 1;
     margin-bottom: var(--spacing-6);
   }
-  .daily-card       { grid-column: 1; grid-row: 2; }
-  .create-card      { grid-column: 2; grid-row: 2; }
-  .board-card       { grid-column: 1; grid-row: 3 / span 2; }
-  .mode-list        { grid-column: 2; grid-row: 3; }
-  .public-table     { grid-column: 2; grid-row: 4; }
-  .support-tile     { grid-column: 1 / -1; grid-row: 5; }
+  .support-tile     { grid-column: 1 / -1; grid-row: 2; }
+  .daily-card       { grid-column: 1; grid-row: 3; }
+  .create-card      { grid-column: 2; grid-row: 3; }
+  .board-card       { grid-column: 1; grid-row: 4 / span 2; }
+  .mode-list        { grid-column: 2; grid-row: 4; }
+  .public-table     { grid-column: 2; grid-row: 5; }
   /* Side by side here. .lobby-entry > outranks the base .mode-list, which
      comes later in this file. */
   .lobby-entry > .mode-list { flex-direction: row; }
@@ -1864,13 +1913,12 @@ function copyLink() {
   .streak-keep-link { grid-column: 1 / -1; grid-row: 6; }
   /* A cup week puts the cup card on its own row under the title and moves
      every other card down one. */
-  .cup-card { grid-column: 1 / -1; grid-row: 2; }
-  .lobby-entry.has-cup .daily-card       { grid-row: 3; }
-  .lobby-entry.has-cup .create-card      { grid-row: 3; }
-  .lobby-entry.has-cup .board-card       { grid-row: 4 / span 2; }
-  .lobby-entry.has-cup .mode-list        { grid-row: 4; }
-  .lobby-entry.has-cup .public-table     { grid-row: 5; }
-  .lobby-entry.has-cup .support-tile     { grid-row: 6; }
+  .cup-card { grid-column: 1 / -1; grid-row: 3; }
+  .lobby-entry.has-cup .daily-card       { grid-row: 4; }
+  .lobby-entry.has-cup .create-card      { grid-row: 4; }
+  .lobby-entry.has-cup .board-card       { grid-row: 5 / span 2; }
+  .lobby-entry.has-cup .mode-list        { grid-row: 5; }
+  .lobby-entry.has-cup .public-table     { grid-row: 6; }
   .lobby-entry.has-cup .streak-keep-link { grid-row: 7; }
 
   /* Whichever card is shorter gets stretched to its row, so pin the board's
@@ -1886,6 +1934,123 @@ function copyLink() {
    caption floating as loose fragments under a bare slab — the container was
    doing real grouping work. Neutral rather than red-tinted so the button is
    still the only saturated thing here. */
+.create-row {
+  display: flex;
+  gap: var(--spacing-3);
+}
+
+.create-row > * {
+  flex: 1 1 50%;
+  min-width: 0;
+}
+
+/* One step lighter than the card, so CREATE A ROOM stays the one filled
+   button. Yellow is spent on the shield alone. */
+/* What's new pads 8px past its dot and the bell pads its glyph by 12px: pull
+   the bell in by those 8px so both visible gaps around it are 24px. Tap areas
+   stay whole; they only overlap the empty padding. */
+.top-bar-cta > .bar-whatsnew {
+  margin-right: calc(-1 * var(--spacing-2));
+}
+
+.claim-wrap {
+  position: relative;
+  display: flex;
+}
+
+.claim-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2);
+  min-height: 48px;
+  padding: 0 var(--spacing-4);
+  background: color-mix(in srgb, var(--surface-metal) 94%, white);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-md);
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color var(--duration-snap) var(--ease-snap);
+}
+
+.claim-btn:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.claim-shield {
+  flex: none;
+  color: var(--color-hazard);
+}
+
+.claim-info {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.claim-tip {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--spacing-2));
+  z-index: 5;
+  width: 18.75rem;
+  padding: var(--spacing-3) var(--spacing-4);
+  background: color-mix(in srgb, var(--surface-metal) 94%, white);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-align: left;
+  color: var(--text-secondary);
+  /* Hidden, not just transparent, so it takes no clicks while it waits to show. */
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--duration-snap) var(--ease-soft), visibility 0s linear var(--duration-snap);
+}
+
+/* Bridges the gap above the button, so the pointer can move onto the tip. */
+.claim-tip::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: var(--spacing-2);
+}
+
+.claim-tip-lead {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* A pointer passing over the button on its way elsewhere shows nothing: the
+   tip waits half a second and leaves at once. Keyboard focus is deliberate,
+   so it shows straight away. */
+.claim-wrap:hover .claim-tip {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--duration-snap) var(--ease-soft) var(--duration-bounce), visibility 0s linear var(--duration-bounce);
+}
+
+.claim-btn:focus-visible + .claim-tip {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--duration-snap) var(--ease-soft);
+}
+
+/* Doubled class: outranks the :hover rule above. */
+.claim-wrap.claim-wrap--quiet .claim-tip {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--duration-snap) var(--ease-soft), visibility 0s linear var(--duration-snap);
+}
+
 .create-card {
   display: flex;
   flex-direction: column;
@@ -1977,21 +2142,24 @@ function copyLink() {
   gap: var(--spacing-3);
 }
 
+/* Counts are red, the same pill as the bell's: chats, friend requests, the
+   chip's total. White on full alert red is too faint, so it is darkened. */
 .chip-badge,
 .account-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: var(--color-hazard);
-  color: var(--bg-concrete);
-  font-family: var(--font-mono);
-  font-size: 0.58rem;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--spacing-1);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-alert) 80%, black);
+  color: white;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
   font-weight: 700;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .account-count {
@@ -2053,7 +2221,8 @@ function copyLink() {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 12rem;
+  /* Wide enough for "Guest · progress lives on this device" on one line. */
+  min-width: 19rem;
   /* Never wider than the viewport minus the bar's own padding. */
   max-width: calc(100vw - var(--spacing-8));
   display: flex;
@@ -2068,6 +2237,9 @@ function copyLink() {
 
 .account-item {
   appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
   background: none;
   border: none;
   border-radius: var(--radius-sm);
@@ -2122,18 +2294,38 @@ function copyLink() {
   z-index: 70;
 }
 
-.burger-dot {
+/* Same red pill as the bell's count. */
+.burger-count {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-alert);
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 var(--spacing-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-alert) 80%, black);
   box-shadow: 0 0 0 2px var(--bg-concrete);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1;
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-friends-n {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .menu-who {
+  display: flex;
   align-items: center;
   gap: var(--spacing-3);
   padding: var(--spacing-3);
@@ -2163,6 +2355,7 @@ function copyLink() {
 }
 
 .menu-claim {
+  display: flex;
   align-items: center;
   justify-content: center;
   min-height: 40px;
@@ -2199,6 +2392,11 @@ function copyLink() {
     display: flex;
   }
 
+  /* Too narrow for two buttons side by side: Claim account goes under Create a room. */
+  .create-row {
+    flex-direction: column;
+  }
+
   .menu-scrim {
     display: block;
   }
@@ -2210,7 +2408,6 @@ function copyLink() {
 
   /* .top-bar-cta > raises specificity over WhatsNew's own scoped display. */
   .username-chip,
-  .upgrade-link,
   .top-bar-cta > .bar-whatsnew {
     display: none;
   }

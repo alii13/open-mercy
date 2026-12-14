@@ -42,7 +42,7 @@
           <div class="acct-body">
             <!-- Desktop home -->
             <template v-if="step === 'home' && wide">
-              <FriendsSection v-if="activeTab === 'friends'" @opened-room="closeAccountModal" />
+              <FriendsSection v-if="activeTab === 'friends'" @opened-room="closeAccountModal" @opened-chat="closeAccountModal" />
 
               <template v-else>
                 <section class="acct-section">
@@ -107,7 +107,7 @@
             </template>
 
             <!-- Phones: Friends opens in this sheet, like every other row. -->
-            <FriendsSection v-else-if="step === 'friends'" @opened-room="closeAccountModal" />
+            <FriendsSection v-else-if="step === 'friends'" @opened-room="closeAccountModal" @opened-chat="closeAccountModal" />
 
             <DeleteAccountStep v-else-if="step === 'delete'" :wide="wide" @keep="go('home')" />
 
@@ -195,7 +195,6 @@ function onKeydown(e: KeyboardEvent) {
 // Focus: start on Close, move to Back (or Close) as steps swap so it never
 // drops to the page behind, and go back to whatever opened the modal.
 const opener = document.activeElement as HTMLElement | null
-const appEl = document.getElementById('app')
 watch(step, () => void nextTick(() => (backEl.value ?? closeEl.value)?.focus()))
 
 // Desktop has no Friends screen of its own: it is the home's Friends tab. A
@@ -213,13 +212,11 @@ const stopRouteWatch = watch(() => router.currentRoute.value.fullPath, () => clo
 onMounted(() => {
   wideMedia?.addEventListener('change', onWideChange)
   window.addEventListener('keydown', onKeydown)
-  appEl?.setAttribute('inert', '')
   void nextTick(() => closeEl.value?.focus())
 })
 onUnmounted(() => {
   wideMedia?.removeEventListener('change', onWideChange)
   window.removeEventListener('keydown', onKeydown)
-  appEl?.removeAttribute('inert')
   stopRouteWatch()
   // The menu item that opened it is gone by now; the lobby moves focus to the
   // menu button before opening, so that is what comes back.

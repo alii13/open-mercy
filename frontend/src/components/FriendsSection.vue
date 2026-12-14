@@ -4,6 +4,10 @@
   <section v-if="!social.unavailable" class="fs">
     <!-- No friends yet but a request waiting: the request is the page. -->
     <div v-if="social.friends.length || !social.incoming.length" class="fs-main">
+      <label v-if="social.friends.length" class="fs-search">
+        <Search :size="16" :stroke-width="2" aria-hidden="true" />
+        <input v-model="query" type="search" placeholder="Search friends" aria-label="Search friends" />
+      </label>
       <div v-if="online.length" class="fs-group">
         <div class="fs-label">
           <span>Online now</span>
@@ -19,9 +23,13 @@
             <Button
               variant="primary"
               size="sm"
+              class="fs-play"
               :disabled="busy === f.user_id || !!asked[f.user_id]"
               @click="play(f)"
-            >{{ asked[f.user_id] ?? (busy === f.user_id ? '…' : 'PLAY') }}</Button>
+            >{{ asked[f.user_id] ?? (busy === f.user_id ? '…' : 'INVITE') }}</Button>
+            <button v-if="chat.available" type="button" class="fs-icon-btn" :aria-label="`Message ${f.username}`" @click="message(f)">
+              <MessageCircle :size="20" :stroke-width="2" aria-hidden="true" />
+            </button>
             <FriendMore :friend="f" :open="menuFor === f.user_id" :confirming="confirming" @toggle="toggleMenu(f.user_id)" @arm="arm" />
           </li>
         </ul>
@@ -39,8 +47,14 @@
             <!-- A ten-minute room invite is lost on someone who is not here;
                  a ping waits a day. The invite stays as the fallback until
                  friends-ping.sql runs. -->
+            <!-- A message waits for them the way a ping did, so it takes Ping's place
+                 once chat is live (owner, 14 Dec). -->
+            <button v-if="chat.available" type="button" class="fs-text-btn" @click="message(f)">
+              <MessageCircle :size="16" :stroke-width="2" aria-hidden="true" />
+              Message
+            </button>
             <button
-              v-if="!social.pingsUnavailable"
+              v-else-if="!social.pingsUnavailable"
               class="fs-text-btn"
               :disabled="pingBusy === f.user_id || social.pinged.has(f.user_id)"
               @click="ping(f.user_id)"
@@ -169,8 +183,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { BellRing, Check, ChevronRight, Link2, MessageCircle, Plus, Send } from 'lucide-vue-next'
+import { BellRing, Check, ChevronRight, Link2, MessageCircle, Plus, Search, Send } from 'lucide-vue-next'
 import { useSocialStore, type FriendRow, type RecentOpponent } from '../stores/socialStore'
+import { useChatStore } from '../stores/chatStore'
 import { useAuthStore } from '../stores/authStore'
 import { isOnline, relativeTime, byPresence } from '../utils/relativeTime'
 import { useNow, usePoll } from '../composables/useClock'
@@ -183,7 +198,7 @@ import { navigate } from '../utils/routes'
 import { siteOrigin } from '../utils/siteOrigin'
 
 const social = useSocialStore()
-const emit = defineEmits<{ (e: 'opened-room'): void }>()
+const emit = defineEmits<{ (e: 'opened-room'): void; (e: 'opened-chat'): void }>()
 const { busy, asked, playWith } = usePlayWithFriend()
 const { badges, fetchBadges } = useBadges()
 
@@ -223,8 +238,16 @@ usePoll(() => { void social.refresh() }, 60_000)
 const sortedFriends = ref<FriendRow[]>([])
 watch(() => social.friends, (rows) => { sortedFriends.value = byPresence(rows) }, { immediate: true })
 
-const online = computed(() => sortedFriends.value.filter(f => isOnline(f.last_seen_at, now.value)))
-const offline = computed(() => sortedFriends.value.filter(f => !isOnline(f.last_seen_at, now.value)))
+const query = ref('')
+const matches = (f: FriendRow) => f.username.toLowerCase().includes(query.value.trim().toLowerCase())
+const online = computed(() => sortedFriends.value.filter(f => matches(f) && isOnline(f.last_seen_at, now.value)))
+const offline = computed(() => sortedFriends.value.filter(f => matches(f) && !isOnline(f.last_seen_at, now.value)))
+
+const chat = useChatStore()
+function message(f: FriendRow): void {
+  chat.open(f.user_id)
+  emit('opened-chat')
+}
 
 const shownIds = computed(() => [...social.rows, ...social.recent].map(r => r.user_id))
 watch(() => shownIds.value.join(','), () => {
@@ -505,6 +528,61 @@ onUnmounted(() => {
 
 .fs-row--away .fs-status {
   color: var(--text-muted);
+}
+
+.fs-search {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  height: 44px;
+  margin-bottom: var(--spacing-4);
+  padding: 0 var(--spacing-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-metal-dark);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+}
+
+.fs-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: none;
+  border: none;
+  outline: none;
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  color: var(--text-primary);
+}
+
+.fs-search input::placeholder {
+  color: var(--text-muted);
+}
+
+.fs-search:focus-within {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+/* The lobby's red button, at a lean height: the row's action without
+   outweighing the name beside it. */
+.fs-play {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 var(--spacing-4);
+  font-size: var(--text-xs);
+  letter-spacing: 0.12em;
+}
+
+.fs-icon-btn {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  cursor: pointer;
 }
 
 .fs-text-btn {

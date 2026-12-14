@@ -660,10 +660,38 @@ onUnmounted(() => {
     font-size: var(--text-2xl);
   }
 
+  /* A grid, so the medal fills the card's height beside both rows: the
+     numbers on top, the newest moment under them. */
   .cup-card--race {
-    flex-wrap: wrap;
-    row-gap: var(--spacing-2);
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    column-gap: var(--spacing-4);
+    row-gap: var(--spacing-1);
+    align-content: center;
+    padding-top: var(--spacing-2);
+    padding-bottom: var(--spacing-2);
   }
+
+  /* The art has clear space around the coin, so the box runs into the
+     card's padding to let the coin itself fill the height. */
+  .cup-card--race .cup-medal {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    width: 60px;
+    height: 60px;
+    margin: calc(-1 * var(--spacing-1)) 0;
+  }
+
+  /* A cup without medal art shows the trophy icon in the same place. */
+  .cup-card--race .cup-medal-icon {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .cup-card--race .cup-title { grid-column: 2; grid-row: 1; }
+  .cup-card--race .cup-hero { grid-column: 3; grid-row: 1; }
+  .cup-card--race .cup-sub { grid-column: 4; grid-row: 1; }
+  .cup-card--race .cup-link { grid-column: 5; grid-row: 1; }
 
   .cup-card--race .cup-progress,
   .cup-card--race .cup-footnote {
@@ -671,9 +699,13 @@ onUnmounted(() => {
   }
 
   /* The timeline line takes the full width under the row. */
+  /* Under the numbers as their second line, starting where the title starts.
+     No divider: beside the medal the two lines read as one block. */
   .cup-card--race .cup-tick {
-    order: 6;
-    flex-basis: 100%;
+    grid-column: 2 / -1;
+    grid-row: 2;
+    padding-top: 0;
+    border-top: none;
   }
 
   .cup-card--race .cup-sub,

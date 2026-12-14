@@ -676,7 +676,7 @@ const invite = usePlayWithFriend()
 const playLabel = computed(() => {
   const id = p.value?.user_id
   if (id && invite.busy.value === id) return 'OPENING…'
-  return (id && invite.asked.value[id]) || 'PLAY TOGETHER'
+  return (id && invite.asked.value[id]) || 'INVITE TO PLAY'
 })
 
 async function playTogether(): Promise<void> {

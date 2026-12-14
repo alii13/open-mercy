@@ -146,9 +146,9 @@ describe('the race timeline', () => {
 
     it('says how long ago in minutes, then hours, then the weekday', () => {
         const now = Date.parse(at)
-        expect(momentAgo(at, now + 30_000)).toBe('now')
-        expect(momentAgo(at, now + 2 * 60_000)).toBe('2m')
-        expect(momentAgo(at, now + 3 * 3_600_000)).toBe('3h')
+        expect(momentAgo(at, now + 30_000)).toBe('just now')
+        expect(momentAgo(at, now + 2 * 60_000)).toBe('2m ago')
+        expect(momentAgo(at, now + 3 * 3_600_000)).toBe('3h ago')
         expect(momentAgo('2026-12-21T09:12:00Z', now)).toMatch(/^(Sun|Mon)$/)
     })
 })
