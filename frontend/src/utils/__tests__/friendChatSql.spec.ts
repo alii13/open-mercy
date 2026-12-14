@@ -58,4 +58,8 @@ describe('the friend chat SQL', () => {
         // A raw P-256 key is 65 bytes: 87 base64 characters and one '='.
         expect(fn('register_chat_device')).toMatch(/\{87\}=\$/)
     })
+
+    it('lets a player join an online channel: Realtime needs broadcast read to join', () => {
+        expect(body).toMatch(/create policy "chat: online, watch"[\s\S]*?extension in \('broadcast', 'presence'\)\);/)
+    })
 })
