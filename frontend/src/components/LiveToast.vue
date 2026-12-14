@@ -278,6 +278,13 @@ onUnmounted(() => {
   color: var(--text-primary);
 }
 
+/* Inside the edge: the toast clips its overflow, which would cut an outer ring. */
+.lt-body:focus-visible,
+.lt-close:focus-visible {
+  outline: 2px solid var(--focus-ring-color, var(--color-neon-blue));
+  outline-offset: -2px;
+}
+
 .lt-timer {
   flex-basis: 100%;
   height: 2px;
