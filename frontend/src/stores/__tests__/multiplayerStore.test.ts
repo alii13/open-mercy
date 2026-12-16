@@ -1227,6 +1227,18 @@ describe('reconnects', () => {
         expect(intentsSent()).toBe(1)
     })
 
+    it('stays closed when the room is open in too many tabs, so tabs do not push each other out', async () => {
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+        ws.receive({ t: 'snapshot', seq: 2, game: playingView() })
+
+        ws.onclose?.({ code: 1008, reason: 'too many connections' })
+        await vi.advanceTimersByTimeAsync(60_000)
+
+        expect(FakeWebSocket.instances.length).toBe(1)
+        expect(mp.error).toContain('too many tabs')
+    })
+
     it('puts a play the server never got back in the hand, with the turn still yours', async () => {
         const mp = useMultiplayerStore()
         const ws = await joinRoom(mp)

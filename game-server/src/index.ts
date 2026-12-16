@@ -35,9 +35,14 @@ interface Env extends AuthEnv, VoiceEnv, PushEnv, AppleEnv, CupEmailEnv {
     /** Optional wrangler secret; enables server-side game_results persistence. */
     SUPABASE_SERVICE_KEY?: string
     /** Per-IP ceilings, checked before any Supabase or Durable Object work. */
-    CREATE_LIMITER: RateLimit
-    JOIN_LIMITER: RateLimit
-    READ_LIMITER: RateLimit
+    CREATE_LIMITER?: RateLimit
+    JOIN_LIMITER?: RateLimit
+    READ_LIMITER?: RateLimit
+}
+
+/** True once `key` is over the limit. A missing binding never blocks play. */
+async function over(limiter: RateLimit | undefined, key: string): Promise<boolean> {
+    return !!limiter && !(await limiter.limit({ key })).success
 }
 
 const DIR_CACHE_MS = 1_000
@@ -185,7 +190,7 @@ export default {
         // Create a room: run the placement lottery and activate the winner.
         // Creation is authenticated — the creator becomes the room host.
         if (req.method === 'POST' && url.pathname === '/rooms') {
-            if (!(await env.CREATE_LIMITER.limit({ key: ip })).success) {
+            if (await over(env.CREATE_LIMITER, ip)) {
                 return withCors(new Response('too many requests', { status: 429 }), req)
             }
             const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
@@ -234,7 +239,7 @@ export default {
         // Account deletion in the iOS app: revoke the player's Sign in with
         // Apple tokens first, as Apple requires (appleRevoke.ts).
         if (req.method === 'POST' && url.pathname === '/account/apple-revoke') {
-            if (!(await env.CREATE_LIMITER.limit({ key: `apple:${ip}` })).success) return withCors(new Response('too many requests', { status: 429 }), req)
+            if (await over(env.CREATE_LIMITER, `apple:${ip}`)) return withCors(new Response('too many requests', { status: 429 }), req)
             if (!appleRevokeConfigured(env)) return withCors(new Response('not configured', { status: 503 }), req)
             if (Number(req.headers.get('content-length') ?? 0) > 4096) return withCors(new Response('too large', { status: 413 }), req)
             const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
@@ -260,7 +265,7 @@ export default {
 
         // These need no sign-in and land on one shared object each.
         if (['/public-rooms', '/live-tables', '/cup/live', '/cup/tick'].includes(url.pathname)
-            && !(await env.READ_LIMITER.limit({ key: ip })).success) {
+            && await over(env.READ_LIMITER, ip)) {
             return withCors(new Response('too many requests', { status: 429 }), req)
         }
 
@@ -314,6 +319,7 @@ export default {
         // votes, for up to 10 room codes, cached briefly by the director.
         if (url.pathname === '/cup/live') {
             const codes = (url.searchParams.get('codes') ?? '').split(',').map(normalizeRoomCode).filter(isRoomCode).slice(0, 10)
+            if (!codes.length) return withCors(Response.json({}), req)
             const res = await cupDirectorStub(env).fetch(`https://do/cup-live?codes=${codes.join(',')}`)
             return withCors(Response.json(await res.json()), req)
         }
@@ -330,7 +336,7 @@ export default {
                 return new Response('expected websocket', { status: 426 })
             }
             // Before locateRoom: even a made-up code costs CANDIDATES object probes.
-            if (!(await env.JOIN_LIMITER.limit({ key: ip })).success) {
+            if (await over(env.JOIN_LIMITER, ip)) {
                 return new Response('too many requests', { status: 429 })
             }
             // A 404 on the upgrade reaches the client as an anonymous 1006 —
@@ -435,6 +441,9 @@ export class GameRoomDO {
     private cupAgain = false
     // Cup tables' live state for /cup/live, by room code; only '!cup' uses this.
     private cupLive = new Map<string, { at: number; status: unknown }>()
+    private cupCodes: string[] | undefined
+    /** The last lobby list entry this room sent, and when. */
+    private dirSent = { body: '', at: 0 }
 
     constructor(private ctx: DurableObjectState, private env: Env) {
         // Clients ping every 25 seconds. The runtime answers this exact text
@@ -990,8 +999,14 @@ export class GameRoomDO {
 
     /** Codes of recent cup tables: the only rooms /cup/live may wake. */
     private async rememberCupCode(code: string): Promise<void> {
-        const codes = (await this.ctx.storage.get<string[]>('cupCodes')) ?? []
-        if (!codes.includes(code)) await this.ctx.storage.put('cupCodes', [...codes, code].slice(-100))
+        const codes = await this.knownCupCodes()
+        if (codes.includes(code)) return
+        this.cupCodes = [...codes, code].slice(-100)
+        await this.ctx.storage.put('cupCodes', this.cupCodes)
+    }
+
+    private async knownCupCodes(): Promise<string[]> {
+        return (this.cupCodes ??= (await this.ctx.storage.get<string[]>('cupCodes')) ?? [])
     }
 
     /** One director pass, then sleep until the next thing is due. */
@@ -1078,8 +1093,8 @@ export class GameRoomDO {
                 return new Response('ok')
             }
             case '/cup-live': {
-                const known = new Set(await this.ctx.storage.get<string[]>('cupCodes'))
-                const codes = (url.searchParams.get('codes') ?? '').split(',').filter(c => known.has(c)).slice(0, 10)
+                const known = await this.knownCupCodes()
+                const codes = (url.searchParams.get('codes') ?? '').split(',').filter(c => known.includes(c)).slice(0, 10)
                 const now = Date.now()
                 const out: Record<string, unknown> = {}
                 await Promise.all(codes.map(async (code) => {
@@ -1836,27 +1851,28 @@ export class GameRoomDO {
             const house = Object.values(await this.houseSeats())
             const players = Object.keys(roster).length + house.length
             const skins = [...Object.values(roster), ...house].map(e => e.skin).filter(Boolean) as string[]
-            await directoryStub(this.env).fetch('https://do/dir-register', {
-                method: 'POST',
-                body: JSON.stringify({
-                    code: room.code,
-                    snapshot: {
-                        players,
-                        connected: humans + house.length,
-                        // Quick match sorts on people, so they concentrate.
-                        humans,
-                        // By people connected: the door hands a closed tab's
-                        // seat to the next stranger, and a person always
-                        // takes a seat over a house player.
-                        seatsFree: Math.max(0, PUBLIC_SEATS - humans),
-                        // Kept alongside status so a rollback still reads sane entries.
-                        inProgress: this.roomStatus() === 'playing',
-                        status: this.roomStatus(),
-                        mode: room.stackingMode,
-                        skins,
-                    },
-                }),
+            const body = JSON.stringify({
+                code: room.code,
+                snapshot: {
+                    players,
+                    connected: humans + house.length,
+                    // Quick match sorts on people, so they concentrate.
+                    humans,
+                    // By people connected: the door hands a closed tab's
+                    // seat to the next stranger, and a person always
+                    // takes a seat over a house player.
+                    seatsFree: Math.max(0, PUBLIC_SEATS - humans),
+                    // Kept alongside status so a rollback still reads sane entries.
+                    inProgress: this.roomStatus() === 'playing',
+                    status: this.roomStatus(),
+                    mode: room.stackingMode,
+                    skins,
+                },
             })
+            // Every room shares one list, so the same news twice in 5 s is sent once.
+            if (body === this.dirSent.body && Date.now() - this.dirSent.at < 5_000) return
+            this.dirSent = { body, at: Date.now() }
+            await directoryStub(this.env).fetch('https://do/dir-register', { method: 'POST', body })
         } catch {
             // Directory unreachable — the room plays on regardless.
         }

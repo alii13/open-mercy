@@ -196,6 +196,15 @@ describe('dirRegister', () => {
         return 'AA' + a[i % a.length] + a[Math.floor(i / a.length) % a.length] + 'AA'
     }
 
+    it('drops an empty room before a quiet game in play', () => {
+        const dir: Record<string, DirEntry> = {}
+        dirRegister(dir, code(0), { players: 4, status: 'playing' }, NOW)
+        for (let i = 1; i < DIR_MAX_ENTRIES; i++) dirRegister(dir, code(i), {}, NOW + i)
+        dirRegister(dir, code(DIR_MAX_ENTRIES), {}, NOW + DIR_MAX_ENTRIES)
+        expect(dir[code(0)]).toBeDefined()
+        expect(dir[code(1)]).toBeUndefined()
+    })
+
     it('makes space for a new room by dropping the one that has been quiet longest', () => {
         const dir: Record<string, DirEntry> = {}
         for (let i = 0; i < DIR_MAX_ENTRIES; i++) expect(dirRegister(dir, code(i), {}, NOW + i)).toBe(true)
