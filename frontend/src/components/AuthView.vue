@@ -34,7 +34,8 @@
           <h2 class="claim-title">CHECK YOUR INBOX</h2>
           <p class="claim-copy">
             We sent a confirmation link to <strong>{{ authStore.user?.new_email }}</strong>.
-            Click it and this guest account becomes permanent — stats, badges and profile link included.
+            <template v-if="followWish">Click it and {{ followWish.message ? 'you can message' : "you'll be following" }} <strong>{{ followWish.name }}</strong>.</template>
+            <template v-else>Click it and this guest account becomes permanent — stats, badges and profile link included.</template>
             Not there? Check spam.
           </p>
           <p v-if="successMsg" class="msg msg-success">{{ successMsg }}</p>
@@ -278,6 +279,7 @@ import { ref, onMounted } from 'vue'
 import { siApple } from 'simple-icons'
 import { useAuthStore } from '../stores/authStore'
 import { canSignInWithApple, isNativeApp, type NativeProvider } from '../utils/nativeSignIn'
+import { followWish } from '../composables/useFollow'
 import { vFocusRing } from '../directives/focusRing'
 import Button from './ui/Button.vue'
 

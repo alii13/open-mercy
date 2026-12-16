@@ -1,12 +1,11 @@
--- Played recently: the people a friend request is most likely to land with.
+-- Played recently: the people you are most likely to follow.
 -- Run in the Supabase SQL Editor AFTER friends.sql and presence.sql.
 -- Additive: one index, one SECURITY DEFINER read. Re-runnable.
 --
 -- Multiplayer results share a game_id across the table, so the people you
 -- played are the other user_ids on your game_ids. Bot games are skipped (no
--- one to add), and so is anyone you already have a friendships row with in
--- either direction - friend, pending, declined or blocked - so the list never
--- offers ADD to someone it should not.
+-- one to follow), and so is anyone you already follow and anyone either of you
+-- has blocked. Someone who follows you but whom you do not follow stays on it.
 --
 -- game_results is owner-select-only (CLAUDE.md), which is why this is a
 -- definer function rather than a client query: it reads other players' rows
@@ -60,8 +59,9 @@ as $$
     join profiles p on p.id = t.user_id
     where not exists (
         select 1 from friendships f
-        where (f.requester_id = auth.uid() and f.addressee_id = t.user_id)
-           or (f.requester_id = t.user_id and f.addressee_id = auth.uid())
+        where least(f.requester_id, f.addressee_id) = least(auth.uid(), t.user_id)
+          and greatest(f.requester_id, f.addressee_id) = greatest(auth.uid(), t.user_id)
+          and (f.status in ('accepted', 'blocked') or (f.status = 'pending' and f.requester_id = auth.uid()))
     )
     group by t.user_id, p.username, p.share_code, p.last_seen_at
     order by max(t.played_at) desc

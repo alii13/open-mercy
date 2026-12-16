@@ -57,18 +57,21 @@
 
         <!-- The highest-intent moment in the app: you have just played these
              people, so the ask needs no search and no share code. -->
-        <div v-if="addableOpponents.length" class="add-row">
-          <span class="add-label">ADD</span>
+        <div v-if="followable.length" class="add-row">
+          <span class="add-label">FOLLOW</span>
           <button
-            v-for="o in addableOpponents"
+            v-for="o in followable"
             :key="o.userId"
+            type="button"
             class="add-chip"
-            :disabled="social.pendingIds.has(o.userId) || FINAL_ADD_STATES.has(addState[o.userId] ?? '')"
-            @click="addOpponent(o.userId)"
+            :aria-label="followState[o.userId] ? undefined : `Follow ${o.name}`"
+            :disabled="social.pendingIds.has(o.userId) || FINAL_FOLLOW_STATES.has(followState[o.userId] ?? '')"
+            @click="followOpponent(o)"
           >
             <Avatar :uid="o.userId" :name="o.name" :size="20" />
-            {{ addState[o.userId] ?? o.name }}
-            <UserPlus :size="14" :stroke-width="2" aria-hidden="true" />
+            {{ followState[o.userId] ?? o.name }}
+            <Check v-if="followState[o.userId] === 'FOLLOWING'" :size="14" :stroke-width="2" aria-hidden="true" />
+            <UserPlus v-else :size="14" :stroke-width="2" aria-hidden="true" />
           </button>
         </div>
 
@@ -215,10 +218,11 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import gsap from 'gsap'
-import { ArrowRight, Bell, Flame, ImageDown, Send, Smartphone, UserPlus } from 'lucide-vue-next'
+import { ArrowRight, Bell, Check, Flame, ImageDown, Send, Smartphone, UserPlus } from 'lucide-vue-next'
 import { Capacitor } from '@capacitor/core'
 import { siX, siWhatsapp } from 'simple-icons'
 import { useSocialStore } from '../../stores/socialStore'
+import { followProblem, useFollow } from '../../composables/useFollow'
 import Avatar from '../Avatar.vue'
 import { sendText } from '../../utils/dailyDare'
 import { generateShareImage, shareOrDownload } from '../../utils/shareImage'
@@ -298,10 +302,11 @@ function swallowEarlyTap(e: MouseEvent) {
   e.preventDefault()
 }
 
-// Friend requests straight from the result screen. The store is read once on
-// mount so someone you are already connected to never shows an ADD chip.
+// Follows straight from the result screen. The store is read once on mount so
+// someone you already follow never shows a chip.
 const social = useSocialStore()
-const addState = ref<Record<string, string>>({})
+const { follow } = useFollow()
+const followState = ref<Record<string, string>>({})
 onMounted(() => { if (props.mode === 'mp' && props.opponents?.length && !social.unavailable) void social.catchUp() })
 
 // First win on this device: one game-over where the claim CTA is loud.
@@ -394,32 +399,27 @@ function skipReminder() {
     track('reminder_skipped', {})
 }
 
-// Guests are included on purpose: an anonymous player has a durable profile
-// and can hold friends, and asking them to claim first is how a friends list
-// stays empty.
-const addableOpponents = computed(() => {
+// Guests see the chips too: pressing one opens the claim screen, and the follow
+// finishes by itself once they are claimed.
+const followable = computed(() => {
     if (props.mode !== 'mp' || social.unavailable) return []
-    // Someone already connected to you gets no chip - but one you just
-    // pressed keeps its place, or the chip would vanish on success and the
-    // tap would read as nothing happening.
-    return (props.opponents ?? []).filter(o => !social.knownIds.has(o.userId) || addState.value[o.userId])
+    // Someone you follow or blocked gets no chip - but one you just pressed
+    // keeps its place, or the chip would vanish on success and the tap would
+    // read as nothing happening.
+    return (props.opponents ?? []).filter(o => {
+        const r = social.relation(o.userId)
+        return (!r.iFollow && !r.blocked) || social.pendingIds.has(o.userId) || followState.value[o.userId]
+    })
 })
 
 /** Outcomes a second press cannot improve. TRY AGAIN is deliberately absent:
  *  it is an instruction, and a disabled instruction is a dead end. */
-const FINAL_ADD_STATES = new Set(['REQUEST SENT', 'FRIENDS', 'ALREADY ASKED', 'TOO MANY TODAY', 'ASK LATER'])
+const FINAL_FOLLOW_STATES = new Set(['FOLLOWING', 'LIMIT TODAY', "CAN'T FOLLOW"])
 
-async function addOpponent(userId: string) {
-    const result = await social.sendRequest(userId)
-    addState.value = {
-        ...addState.value,
-        [userId]: result === 'sent' ? 'REQUEST SENT'
-            : result === 'accepted' ? 'FRIENDS'
-            : result === 'rate_limited' ? 'TOO MANY TODAY'
-            : result === 'already' ? 'ALREADY ASKED'
-            : result === 'declined' ? 'ASK LATER'
-            : 'TRY AGAIN',
-    }
+async function followOpponent(o: { userId: string, name: string }) {
+    const result = await follow({ id: o.userId, name: o.name }, 'result')
+    const label = result === 'followed' || result === 'already' ? 'FOLLOWING' : followProblem(result)?.toUpperCase()
+    if (label) followState.value = { ...followState.value, [o.userId]: label }
 }
 
 const modalRef = ref<HTMLElement | null>(null)

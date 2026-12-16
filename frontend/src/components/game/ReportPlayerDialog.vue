@@ -1,11 +1,11 @@
 <template>
   <ConfirmDialog
     :open="!!target"
-    title="Report this player?"
-    :message="`We'll mute ${target?.name ?? 'them'} for you and read your report.`"
-    :confirm-label="sending ? 'SENDING' : 'REPORT'"
+    :title="offerBlock ? `Block or report ${target?.name ?? 'this player'}?` : 'Report this player?'"
+    :message="offerBlock ? 'Pick a reason if you want us to look at it.' : `We'll mute ${target?.name ?? 'them'} for you and read your report.`"
+    :confirm-label="sending ? 'SENDING' : reason || !offerBlock ? 'REPORT' : 'BLOCK'"
     cancel-label="CANCEL"
-    :confirm-disabled="!reason || sending"
+    :confirm-disabled="sending || (!reason && !(offerBlock && alsoBlock))"
     @confirm="send"
     @cancel="$emit('close')"
   >
@@ -19,7 +19,7 @@
       <input v-model="alsoBlock" type="checkbox" />
       <span>
         Block them too
-        <span class="report-note">They can't invite you or send you a friend request.</span>
+        <span class="report-note">They can't follow you, invite you or message you.</span>
       </span>
     </label>
     <p v-if="failed" class="report-error" role="alert">That didn't send. Try again.</p>
@@ -41,8 +41,8 @@ const REASONS: { value: Reason; label: string }[] = [
   { value: 'other', label: 'Something else' },
 ]
 
-const props = defineProps<{ target: { id: string; name: string } | null; roomCode: string }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ target: { id: string; name: string } | null; roomCode: string; offerBlock?: boolean }>()
+const emit = defineEmits<{ close: []; blocked: [] }>()
 
 const voice = useVoiceStore()
 const social = useSocialStore()
@@ -53,13 +53,18 @@ const failed = ref(false)
 
 watch(() => props.target, () => {
   reason.value = null
-  alsoBlock.value = false
+  // From a message request, blocking is the likelier wish.
+  alsoBlock.value = !!props.offerBlock
   failed.value = false
 })
 
 async function send() {
   const target = props.target
-  if (!target || !reason.value) return
+  if (!target) return
+  if (!reason.value) {
+    if (props.offerBlock && alsoBlock.value) void block(target.id)
+    return
+  }
   // Muted at once, whether or not the report reaches the server.
   if (!voice.localMutedUserIds.has(target.id)) voice.toggleMuteForMe(target.id)
   sending.value = true
@@ -74,7 +79,15 @@ async function send() {
     failed.value = true
     return
   }
-  if (alsoBlock.value) void social.block(target.id)
+  if (alsoBlock.value) void block(target.id)
+  else emit('close')
+}
+
+async function block(id: string) {
+  sending.value = true
+  await social.block(id)
+  sending.value = false
+  emit('blocked')
   emit('close')
 }
 </script>

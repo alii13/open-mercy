@@ -39,13 +39,7 @@
           </dl>
           <div v-else-if="loading" class="ps-stats ps-stats--loading" aria-hidden="true"></div>
 
-          <button
-            v-if="canAdd"
-            type="button"
-            class="ps-add"
-            :disabled="social.pendingIds.has(seat.uid) || FINAL_ADD_STATES.has(addState ?? '')"
-            @click="add"
-          >{{ addState ?? 'Add friend' }}</button>
+          <FollowButton v-if="canFollow" :user-id="seat.uid" :name="seat.name" from="table" size="block" />
 
           <div v-if="!isMe" class="ps-actions">
             <button v-if="canVoiceMute" type="button" class="ps-action" @click="$emit('voiceMute')">
@@ -74,6 +68,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Avatar from '../Avatar.vue'
 import Badge from '../Badge.vue'
 import { supabase } from '../../lib/supabase'
+import FollowButton from '../FollowButton.vue'
+import { useAuthStore } from '../../stores/authStore'
 import { useSocialStore } from '../../stores/socialStore'
 import { useInertApp } from '../../composables/useInertApp'
 import type { ProfileAggregates } from '../../utils/gameStats'
@@ -94,11 +90,11 @@ const emit = defineEmits<{ close: []; voiceMute: []; kick: []; report: [] }>()
 
 useInertApp(() => !!props.seat)
 
+const auth = useAuthStore()
 const social = useSocialStore()
 const sheetEl = ref<HTMLElement | null>(null)
 const loading = ref(false)
 const profile = ref<(ProfileAggregates & { member_since: string }) | null>(null)
-const addState = ref<string | null>(null)
 
 const rankColor = computed(() => props.seat?.badge ? rankInk(props.seat.badge.color) : undefined)
 const toNext = computed(() => {
@@ -112,11 +108,9 @@ const winRate = computed(() => {
   const p = profile.value
   return p && p.games > 0 ? `${Math.round((p.wins / p.games) * 100)}%` : '–'
 })
-const canAdd = computed(() => !!props.seat && !props.isMe && !social.unavailable
-  && (!social.knownIds.has(props.seat.uid) || !!addState.value))
-
-/** Outcomes a second press cannot improve; the same set as the game-over screen. */
-const FINAL_ADD_STATES = new Set(['Request sent', 'Friends', 'Already asked', 'Too many today', 'Ask later'])
+/** Not for a guest in a live game: claiming can leave the page for Google. They
+ *  can follow from the result screen. */
+const canFollow = computed(() => !!props.seat && !props.isMe && !social.unavailable && !auth.isAnonymous)
 
 // Same contract as PhotoSheet: Escape works wherever focus is, and focus goes
 // back to the seat that opened the sheet.
@@ -131,7 +125,6 @@ let seq = 0
 watch(() => props.seat?.uid, async (uid, prevUid) => {
   const mine = ++seq
   profile.value = null
-  addState.value = null
   if (!uid) {
     document.removeEventListener('keydown', onKeydown)
     await nextTick()
@@ -146,7 +139,7 @@ watch(() => props.seat?.uid, async (uid, prevUid) => {
     opener = document.activeElement as HTMLElement | null
     document.addEventListener('keydown', onKeydown)
   }
-  // Someone may have answered a request since the list was read.
+  // Someone may have followed you since the list was read.
   if (!social.unavailable) void social.catchUp()
   await nextTick()
   sheetEl.value?.focus()
@@ -163,20 +156,6 @@ watch(() => props.seat?.uid, async (uid, prevUid) => {
     if (mine === seq) loading.value = false
   }
 })
-
-async function add() {
-  const uid = props.seat?.uid
-  if (!uid) return
-  const mine = seq
-  const result = await social.sendRequest(uid)
-  if (mine !== seq) return
-  addState.value = result === 'sent' ? 'Request sent'
-    : result === 'accepted' ? 'Friends'
-    : result === 'rate_limited' ? 'Too many today'
-    : result === 'already' ? 'Already asked'
-    : result === 'declined' ? 'Ask later'
-    : 'Try again'
-}
 </script>
 
 <style scoped>
@@ -375,25 +354,6 @@ async function add() {
   font-size: var(--text-xl);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-}
-
-.ps-add {
-  width: 100%;
-  min-height: 48px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: var(--color-neon-blue);
-  color: #06181c;
-  font-family: var(--font-body);
-  font-size: var(--text-base);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.ps-add:disabled {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-secondary);
-  cursor: default;
 }
 
 .ps-actions {

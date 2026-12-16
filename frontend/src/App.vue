@@ -102,6 +102,14 @@
       @back="goBack"
     />
 
+    <!-- Who a player follows, and who follows them (/p/<code>/followers) -->
+    <FollowsPage
+      v-else-if="currentRoute.name === 'follows' && !inMpMatch"
+      :code="currentRoute.code"
+      :tab="currentRoute.tab"
+      @back="goBack"
+      @home="navigate({ name: 'home' })"
+    />
 
     <!-- Not authenticated -->
     <template v-else-if="!authStore.isAuthenticated">
@@ -115,10 +123,12 @@
       @claim-account="handleClaim('result')"
     />
 
-    <!-- Friends: its own screen, reachable from the account menu -->
-    <FriendsPage
+    <!-- Following: your own list, reachable from the account menu -->
+    <FollowsPage
       v-else-if="currentRoute.name === 'friends'"
+      tab="following"
       @back="navigate({ name: 'home' })"
+      @home="navigate({ name: 'home' })"
     />
 
     <!-- Authenticated - show lobby -->
@@ -133,7 +143,7 @@
     <!-- Always-mounted global settings drawer (Teleport'd to body) -->
     <SettingsDrawer />
 
-    <!-- Account: name, photo, friends, email, claiming and deleting, in one modal.
+    <!-- Account: name, photo, following, email, claiming and deleting, in one modal.
          A signed-in guest claims here too, in place: same user id, so their
          stats, badges and profile link stay attached. -->
     <AccountModal v-if="authStore.isAuthenticated && accountStep" />
@@ -197,20 +207,19 @@
          arrives over Realtime and lands here, above every screen. -->
     <InviteToast v-if="authStore.isAuthenticated" />
 
-    <!-- Friend requests and "they accepted", live. Never over a game: the
-         count on the username chip and the Friends page keep the request
-         until the match is over. Not on the Friends page either, which already
-         shows the same request with ACCEPT. -->
-    <FriendToast
-      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && currentScreen !== 'friends'"
+    <!-- New followers, live. Never over a game: the alert waits until the
+         player is back. Not on the follow lists either, which show the same
+         people. -->
+    <FollowToast
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && currentScreen !== 'follows'"
     />
 
     <!-- Live news from other players, such as a Mercy Cup spot filling. Same
-         rule as the friend toast: never over a game, and it waits while a
-         friend toast holds the corner. -->
+         rule as the follow toast: never over a game, and it waits while that
+         one holds the corner. -->
     <LiveToast
       v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY'"
-      :held="friendToastShown"
+      :held="followToastShown"
     />
 
     <!-- Friend chat: a full screen on phones, a drawer on desktop. Never over a game. -->
@@ -268,14 +277,14 @@ import GameLoadState from './components/game/GameLoadState.vue'
 // Loaded when first shown, so a first visit downloads the landing page and little else.
 const AuthView = defineAsyncComponent(() => import('./components/AuthView.vue'))
 const InviteToast = defineAsyncComponent(() => import('./components/InviteToast.vue'))
-const FriendToast = defineAsyncComponent(() => import('./components/FriendToast.vue'))
+const FollowToast = defineAsyncComponent(() => import('./components/FollowToast.vue'))
 const LiveToast = defineAsyncComponent(() => import('./components/LiveToast.vue'))
 const ChatPanel = defineAsyncComponent(() => import('./components/chat/ChatPanel.vue'))
 const ReleaseCard = defineAsyncComponent(() => import('./components/ReleaseCard.vue'))
 const AnnouncementModal = defineAsyncComponent(() => import('./components/AnnouncementModal.vue'))
 const CupAnnouncement = defineAsyncComponent(() => import('./components/CupAnnouncement.vue'))
 const MultiplayerLobby = defineAsyncComponent(() => import('./components/MultiplayerLobby.vue'))
-const FriendsPage = defineAsyncComponent(() => import('./components/FriendsPage.vue'))
+const FollowsPage = defineAsyncComponent(() => import('./components/FollowsPage.vue'))
 const LeaderboardPage = defineAsyncComponent(() => import('./components/LeaderboardPage.vue'))
 const BadgesPage = defineAsyncComponent(() => import('./components/BadgesPage.vue'))
 const ProfilePage = defineAsyncComponent(() => import('./components/ProfilePage.vue'))
@@ -323,6 +332,7 @@ import {
   rememberPhotoAfterClaim,
   takePhotoAfterClaim,
 } from './composables/usePhotoSheet'
+import { followWish, setFollowWish, useFollow } from './composables/useFollow'
 import { accountStep, closeAccountModal, openAccountModal, openClaim, type ClaimFrom } from './composables/useAccountModal'
 
 const authStore = useAuthStore()
@@ -418,11 +428,12 @@ const currentScreen = computed(() => {
   if (currentRoute.value.name === 'leaderboard' && !inMpMatch.value) return 'leaderboard'
   if (currentRoute.value.name === 'profile' && !inMpMatch.value) return 'profile'
   if (currentRoute.value.name === 'profileGames' && !inMpMatch.value) return 'profile_games'
+  if (currentRoute.value.name === 'follows' && !inMpMatch.value) return 'follows'
   if (currentRoute.value.name === 'changelog' && !inMpMatch.value) return 'changelog'
   if (!authStore.isAuthenticated) return showAuthView.value ? 'auth' : 'landing'
   if (inMpMatch.value) return 'mp_game'
   if (mpStore.currentGame?.status === 'waiting') return 'waiting_room'
-  if (currentRoute.value.name === 'friends') return 'friends'
+  if (currentRoute.value.name === 'friends') return 'follows'
   return 'lobby'
 })
 watch(currentScreen, (screen) => {
@@ -430,12 +441,12 @@ watch(currentScreen, (screen) => {
 })
 
 const social = useSocialStore()
-// Created here so its channels follow sign-in and friendships from the start.
+// Created here so its channels follow sign-in and your follows from the start.
 const chat = useChatStore()
 // A game takes the screen: the chat steps aside and its live channels for one conversation close.
 watch(() => inMpMatch.value || localGameStore.gameState !== 'LOBBY', playing => { if (playing) chat.close() })
-/** The friend toast is on screen (its own v-if, plus a notice to show), so the live toast waits. */
-const friendToastShown = computed(() => !!social.notice && currentScreen.value !== 'friends')
+/** The follow toast is on screen (its own v-if, plus a notice to show), so the live toast waits. */
+const followToastShown = computed(() => !!social.notice && currentScreen.value !== 'follows')
 
 // The signed-in profile's equip wins over whatever this device had.
 watch(() => authStore.profile, (p) => {
@@ -446,6 +457,7 @@ watch(() => authStore.profile, (p) => {
   }
 })
 
+const booted = ref(false)
 let authSubscription: { unsubscribe: () => void } | null = null
 
 onMounted(async () => {
@@ -465,6 +477,7 @@ onMounted(async () => {
   // waiting room, which the lobby then rejoins as it does on a reload.
   const back = takeReturnPath()
   if (back && currentRoute.value.name === 'home') await router.replace(back)
+  booted.value = true
 
   // A failed Google link redirects back to the home path, where nothing would
   // explain why. Reopen the claim screen so the reason is visible and the
@@ -570,6 +583,25 @@ watch(
   },
   { immediate: true },
 )
+
+// A guest pressed Follow or Message: once they are claimed, it finishes by itself.
+// After the page they left for Google is back: moving to it closes a chat.
+const { finishWish } = useFollow()
+watch(
+  () => booted.value && authStore.isAuthenticated && !authStore.isAnonymous,
+  async (claimed) => {
+    if (!claimed || !followWish.value) return
+    closeAccountModal()
+    const name = await finishWish()
+    if (name) authStore.authNotice = `You're following ${name}.`
+  },
+  { immediate: true },
+)
+// Closed the claim without starting one: they changed their mind, so a claim
+// made later for another reason does not follow anyone.
+watch(accountStep, (step, was) => {
+  if (was === 'claim' && step !== 'claim' && authStore.isAnonymous && !authStore.claimPending) setFollowWish(null)
+})
 
 const guestLoading = ref(false)
 const guestError = ref<string | null>(null)

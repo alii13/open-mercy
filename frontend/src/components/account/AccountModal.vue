@@ -14,7 +14,7 @@
 
         <section class="acct-main">
           <header class="acct-head" :class="{ 'acct-head--tabs': wide && step === 'home' }">
-            <!-- Desktop home: Friends and Sign-in are separate screens, one tab each. -->
+            <!-- Desktop home: Following and Sign-in are separate screens, one tab each. -->
             <div v-if="wide && step === 'home'" class="acct-tabs">
               <button
                 v-for="t in homeTabs"
@@ -26,7 +26,6 @@
                 @click="homeTab = t.id"
               >
                 {{ t.label }}
-                <span v-if="t.count" class="acct-tab-count">{{ t.count }}</span>
               </button>
             </div>
             <button v-else-if="step !== 'home'" ref="backEl" type="button" class="acct-back" aria-label="Back to account" @click="go('home')">
@@ -42,7 +41,7 @@
           <div class="acct-body">
             <!-- Desktop home -->
             <template v-if="step === 'home' && wide">
-              <FriendsSection v-if="activeTab === 'friends'" @opened-room="closeAccountModal" @opened-chat="closeAccountModal" />
+              <FollowingSection v-if="activeTab === 'friends'" @opened-room="closeAccountModal" @opened-chat="closeAccountModal" />
 
               <template v-else>
                 <section class="acct-section">
@@ -65,7 +64,7 @@
                 <div class="acct-danger">
                   <span class="acct-danger-text">
                     <span class="acct-danger-title">Delete account</span>
-                    <span class="acct-danger-note">Removes your profile, games and friends for good.</span>
+                    <span class="acct-danger-note">Removes your profile, games and follows for good.</span>
                   </span>
                   <button type="button" class="acct-danger-btn" @click="go('delete')">
                     <Trash2 :size="16" :stroke-width="2" aria-hidden="true" />
@@ -81,8 +80,8 @@
 
               <button v-if="!social.unavailable" type="button" class="acct-row" @click="go('friends')">
                 <Users class="acct-row-icon acct-row-icon--friends" :size="20" :stroke-width="2" aria-hidden="true" />
-                <span class="acct-row-label">Friends</span>
-                <span v-if="social.incoming.length" class="acct-pill">{{ requestLabel }}</span>
+                <span class="acct-row-label">Following</span>
+                <span v-if="social.following.length" class="acct-row-meta">{{ social.following.length }}</span>
                 <ChevronRight class="acct-row-chevron" :size="16" :stroke-width="2" aria-hidden="true" />
               </button>
               <button v-if="authStore.canChangeEmail" type="button" class="acct-row" @click="go('email')">
@@ -106,8 +105,8 @@
               </div>
             </template>
 
-            <!-- Phones: Friends opens in this sheet, like every other row. -->
-            <FriendsSection v-else-if="step === 'friends'" @opened-room="closeAccountModal" @opened-chat="closeAccountModal" />
+            <!-- Phones: Following opens in this sheet, like every other row. -->
+            <FollowingSection v-else-if="step === 'friends'" @opened-room="closeAccountModal" @opened-chat="closeAccountModal" />
 
             <DeleteAccountStep v-else-if="step === 'delete'" :wide="wide" @keep="go('home')" />
 
@@ -116,7 +115,7 @@
             <EmailSheet v-else-if="step === 'email'" @done="go('home')" @busy="stepBusy = $event" />
 
             <div v-else class="acct-claim">
-              <h2 v-if="authStore.isAnonymous" class="acct-claim-title">Claim your account</h2>
+              <h2 v-if="authStore.isAnonymous && !authStore.claimPending" class="acct-claim-title">{{ followWish ? `Claim your account to ${followWish.message ? 'message' : 'follow'} ${followWish.name}` : 'Claim your account' }}</h2>
               <AuthView embedded initial-mode="claim" @back="authStore.isAnonymous ? go('home') : closeAccountModal()" />
             </div>
           </div>
@@ -130,13 +129,14 @@
 import { ChevronLeft, ChevronRight, Mail, Trash2, Users, X } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AuthView from '../AuthView.vue'
-import FriendsSection from '../FriendsSection.vue'
+import FollowingSection from '../FollowingSection.vue'
 import AccountIdentity from './AccountIdentity.vue'
 import DeleteAccountStep from './DeleteAccountStep.vue'
 import PhotoSheet from '../PhotoSheet.vue'
 import EmailSheet from '../EmailSheet.vue'
 import { useAuthStore } from '../../stores/authStore'
 import { useSocialStore } from '../../stores/socialStore'
+import { followWish } from '../../composables/useFollow'
 import { accountStep, closeAccountModal, openAccountModal, openClaim, type AccountStep, type ClaimFrom } from '../../composables/useAccountModal'
 import { rememberPhotoAfterClaim } from '../../composables/usePhotoSheet'
 import { navigate, router } from '../../utils/routes'
@@ -164,14 +164,14 @@ function close() {
   if (!stepBusy.value) closeAccountModal()
 }
 
-// Desktop home: Friends and Sign-in are separate screens, one tab each.
+// Desktop home: Following and Sign-in are separate screens, one tab each.
 type HomeTab = 'friends' | 'signin'
 const homeTab = ref<HomeTab>('friends')
 // Friends can turn out to be unavailable after the modal opened.
 const activeTab = computed<HomeTab>(() => (social.unavailable ? 'signin' : homeTab.value))
 const homeTabs = computed(() => [
-  ...(social.unavailable ? [] : [{ id: 'friends' as const, label: 'Friends', count: social.incoming.length }]),
-  { id: 'signin' as const, label: 'Sign-in', count: 0 },
+  ...(social.unavailable ? [] : [{ id: 'friends' as const, label: 'Following' }]),
+  { id: 'signin' as const, label: 'Sign-in' },
 ])
 
 const PROVIDERS: Record<string, string> = { google: 'Google', apple: 'Apple' }
@@ -226,11 +226,6 @@ onUnmounted(() => {
   if (opener?.isConnected) opener.focus()
 })
 
-const requestLabel = computed(() => {
-  const n = social.incoming.length
-  return `${n} request${n === 1 ? '' : 's'}`
-})
-
 const maskedEmail = computed(() => {
   const email = authStore.user?.email ?? ''
   const [local, domain] = email.split('@')
@@ -256,7 +251,7 @@ function viewProfile() {
 .acct-overlay {
   position: fixed;
   inset: 0;
-  z-index: var(--z-modal);
+  z-index: var(--z-account);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -377,16 +372,6 @@ function viewProfile() {
   color: var(--text-primary);
 }
 
-.acct-tab-count {
-  min-width: 20px;
-  padding: 0 var(--spacing-2);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-neon-blue) 14%, transparent);
-  color: color-mix(in srgb, var(--color-neon-blue) 55%, white);
-  font-size: var(--text-xs);
-  text-align: center;
-}
-
 .acct-copy {
   margin: 0;
   font-size: var(--text-base);
@@ -481,15 +466,6 @@ function viewProfile() {
 .acct-row-chevron {
   flex-shrink: 0;
   color: var(--text-muted);
-}
-
-.acct-pill {
-  padding: 2px var(--spacing-3);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-neon-blue) 12%, transparent);
-  color: color-mix(in srgb, var(--color-neon-blue) 55%, white);
-  font-size: var(--text-xs);
-  font-weight: 600;
 }
 
 /* Desktop sections */

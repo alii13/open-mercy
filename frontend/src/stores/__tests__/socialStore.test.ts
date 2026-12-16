@@ -7,12 +7,12 @@ const { rpc, channels, unsubscribe } = vi.hoisted(() => ({
     channels: [] as { name: string, filters: unknown[], fire: (i?: number) => void, status?: (s: string) => void }[],
     unsubscribe: vi.fn(),
 }))
+// The real check imports the client lazily, and vitest hands the second of two
+// imports in one tick the unmocked module.
+vi.mock('../../utils/liveSession', () => ({ hasLiveSession: async () => true }))
 vi.mock('../../lib/supabase', () => ({
     supabase: {
         rpc,
-        // Owner-scoped RPCs are guarded by hasLiveSession(). These suites are
-        // about RPC behaviour, so the session is simply live.
-        auth: { getSession: async () => ({ data: { session: { access_token: 't' } }, error: null }) },
         channel: (name: string) => {
             const handlers: (() => void)[] = []
             const ch = {
@@ -32,25 +32,40 @@ vi.mock('../../lib/supabase', () => ({
     },
 }))
 
-import { useSocialStore, type FriendRow } from '../socialStore'
+import { useSocialStore, type FollowRow } from '../socialStore'
+import { useNotificationStore, type Notification } from '../notificationStore'
 import { useAuthStore } from '../authStore'
 
-const row = (over: Partial<FriendRow> = {}): FriendRow => ({
+const T = (minute: number) => `2026-12-16T10:${String(minute).padStart(2, '0')}:00.123+00:00`
+/** Someone who follows you and whom you follow; override to taste. */
+const row = (over: Partial<FollowRow> = {}): FollowRow => ({
     user_id: 'u2',
     username: 'RIVAL',
     share_code: 'abc123',
     skin: null,
     last_seen_at: null,
-    status: 'accepted',
-    incoming: false,
-    created_at: '2026-08-15T10:00:00Z',
+    i_follow: true,
+    follows_me: true,
+    blocked: false,
     ...over,
 })
+const followed = (id: string, at: string, is_read = false): Notification => ({
+    id: `n-${id}`, kind: 'follow', actor_id: id, actor_name: id, actor_code: null, data: {}, created_at: at, is_read,
+})
 
-function listReturns(rows: FriendRow[]) {
+function listReturns(rows: FollowRow[], answer = 'followed') {
     rpc.mockImplementation(async (fn: string) =>
-        fn === 'my_friends' ? { data: rows, error: null } : { data: 'sent', error: null })
+        fn === 'my_follows' ? { data: rows, error: null }
+        : fn === 'my_notifications' ? { data: [], error: null }
+        : { data: answer, error: null })
 }
+
+const disk = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+    getItem: (k: string) => disk.get(k) ?? null,
+    setItem: (k: string, v: string) => { disk.set(k, v) },
+    removeItem: (k: string) => { disk.delete(k) },
+})
 
 describe('social store', () => {
     beforeEach(() => {
@@ -58,27 +73,26 @@ describe('social store', () => {
         rpc.mockReset()
         channels.length = 0
         unsubscribe.mockReset()
+        disk.clear()
     })
 
-    it('splits one list into friends, requests received and requests sent', async () => {
+    it('splits one list into following, followers, both ways and blocked', async () => {
         listReturns([
-            row({ user_id: 'friend', status: 'accepted' }),
-            row({ user_id: 'asked-me', status: 'pending', incoming: true }),
-            row({ user_id: 'i-asked', status: 'pending', incoming: false }),
-            row({ user_id: 'blocked', status: 'blocked' }),
+            row({ user_id: 'both' }),
+            row({ user_id: 'fan', i_follow: false }),
+            row({ user_id: 'idol', follows_me: false }),
+            row({ user_id: 'pest', i_follow: false, follows_me: false, blocked: true }),
         ])
         const social = useSocialStore()
         await social.refresh()
 
-        expect(social.friends.map(r => r.user_id)).toEqual(['friend'])
-        expect(social.incoming.map(r => r.user_id)).toEqual(['asked-me'])
-        expect(social.outgoing.map(r => r.user_id)).toEqual(['i-asked'])
-        expect(social.blocked.map(r => r.user_id)).toEqual(['blocked'])
-        // One lookup for every "should this button offer ADD?" question.
-        expect([...social.knownIds].sort()).toEqual(['asked-me', 'blocked', 'friend', 'i-asked'])
+        expect(social.following.map(r => r.user_id)).toEqual(['both', 'idol'])
+        expect(social.followers.map(r => r.user_id)).toEqual(['both', 'fan'])
+        expect(social.mutuals.map(r => r.user_id)).toEqual(['both'])
+        expect(social.blocked.map(r => r.user_id)).toEqual(['pest'])
     })
 
-    it('hides every friends surface until the SQL is run', async () => {
+    it('hides every follow surface until the SQL is run', async () => {
         rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
         const social = useSocialStore()
         await social.refresh()
@@ -98,44 +112,76 @@ describe('social store', () => {
 
         rpc.mockRejectedValueOnce(new Error('offline'))
         await social.refresh()
-        expect(social.friends).toHaveLength(1)
+        expect(social.following).toHaveLength(1)
         expect(social.unavailable).toBe(false)
     })
 
-    it('re-reads after a request, because the server may have made you friends', async () => {
-        // Both sides pressing ADD at once: the second call accepts the first.
-        rpc.mockImplementation(async (fn: string) =>
-            fn === 'send_friend_request'
-                ? { data: 'accepted', error: null }
-                : { data: [row({ user_id: 'u2', status: 'accepted' })], error: null })
-
+    it('reads Following the moment you press it, before the server answers', async () => {
+        let release: (v: unknown) => void = () => {}
+        rpc.mockImplementation((fn: string) => fn === 'follow_player'
+            ? new Promise(res => { release = res })
+            : Promise.resolve({ data: [row({ follows_me: false })], error: null }))
         const social = useSocialStore()
-        const result = await social.sendRequest('u2')
+        const pressed = social.follow('u2')
+        expect(social.relation('u2').iFollow).toBe(true)
 
-        expect(result).toBe('accepted')
-        expect(rpc).toHaveBeenCalledWith('send_friend_request', { p_user: 'u2' })
-        expect(social.friends.map(r => r.user_id)).toEqual(['u2'])
+        await vi.waitFor(() => expect(rpc).toHaveBeenCalledWith('follow_player', { p_user: 'u2' }))
+        release({ data: 'followed', error: null })
+        expect(await pressed).toBe('followed')
+        expect(social.following.map(r => r.user_id)).toEqual(['u2'])
+    })
+
+    it.each(['rate_limited', 'blocked', 'register_first', 'not_found'])('goes back to Follow when the server says %s', async (answer) => {
+        listReturns([], answer)
+        const social = useSocialStore()
+        expect(await social.follow('u2')).toBe(answer)
+        expect(social.relation('u2').iFollow).toBe(false)
+    })
+
+    it('goes back to Follow when the request never arrives', async () => {
+        rpc.mockRejectedValue(new Error('offline'))
+        const social = useSocialStore()
+        expect(await social.follow('u2')).toBe('failed')
+        expect(social.relation('u2').iFollow).toBe(false)
+        expect(social.pendingIds.has('u2')).toBe(false)
     })
 
     it('refuses a second press while one is in flight', async () => {
         let release: (v: unknown) => void = () => {}
-        // Only the send hangs; the refresh it triggers on release answers
-        // normally, or the test would wait on its own mock.
-        rpc.mockImplementationOnce(() => new Promise(res => { release = res }))
-            .mockResolvedValue({ data: [], error: null })
-
+        rpc.mockImplementation((fn: string) => fn === 'follow_player'
+            ? new Promise(res => { release = res })
+            : Promise.resolve({ data: [], error: null }))
         const social = useSocialStore()
-        const first = social.sendRequest('u2')
-        expect(social.pendingIds.has('u2')).toBe(true)
-        expect(await social.sendRequest('u2')).toBe('failed')
-
-        // call() checks the session before the RPC, so the hanging promise does
-        // not exist yet on the tick the second press resolves. Wait for the call
-        // rather than assuming it has happened - releasing early released nothing.
-        await vi.waitFor(() => expect(rpc).toHaveBeenCalled())
-        release({ data: 'sent', error: null })
-        expect(await first).toBe('sent')
+        const first = social.follow('u2')
+        expect(await social.follow('u2')).toBe('failed')
+        expect(await social.unfollow('u2')).toBe('failed')
+        await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1))
+        release({ data: 'followed', error: null })
+        await first
         expect(social.pendingIds.has('u2')).toBe(false)
+    })
+
+    it('unfollows without touching their follow of you', async () => {
+        listReturns([row()])
+        const social = useSocialStore()
+        await social.refresh()
+
+        listReturns([row({ i_follow: false })], 'unfollowed')
+        expect(await social.unfollow('u2')).toBe('unfollowed')
+        expect(rpc).toHaveBeenCalledWith('unfollow_player', { p_user: 'u2' })
+        // remove_friend ends both directions; only the older apps use it.
+        expect(rpc).not.toHaveBeenCalledWith('remove_friend', expect.anything())
+        expect(social.relation('u2')).toEqual({ iFollow: false, followsMe: true, blocked: false })
+        expect(social.mutuals).toHaveLength(0)
+    })
+
+    it('keeps Following when an unfollow did not go through', async () => {
+        listReturns([row()])
+        const social = useSocialStore()
+        await social.refresh()
+        listReturns([row()], 'failed')
+        await social.unfollow('u2')
+        expect(social.relation('u2').iFollow).toBe(true)
     })
 
     it('drops one account\'s list when another signs in on the same device', async () => {
@@ -145,38 +191,12 @@ describe('social store', () => {
         auth.user = { id: 'first' } as never
         await nextTick()
         await social.refresh()
-        expect(social.friends).toHaveLength(1)
+        expect(social.following).toHaveLength(1)
 
         // A store outlives a sign-out; nothing reloads the page.
         auth.user = { id: 'second' } as never
         await nextTick()
         expect(social.rows).toHaveLength(0)
-    })
-
-    it('unfriends without blocking, and the row goes at once', async () => {
-        listReturns([row({ user_id: 'friend', status: 'accepted' })])
-        const social = useSocialStore()
-        await social.refresh()
-        expect(social.friends).toHaveLength(1)
-
-        listReturns([])
-        await social.remove('friend')
-        expect(rpc).toHaveBeenCalledWith('remove_friend', { p_user: 'friend' })
-        // Blocking is a different, heavier thing and must not be involved.
-        expect(rpc).not.toHaveBeenCalledWith('block_player', expect.anything())
-        expect(social.friends).toHaveLength(0)
-    })
-
-    it('drops an answered request from the list immediately', async () => {
-        listReturns([row({ user_id: 'asked-me', status: 'pending', incoming: true })])
-        const social = useSocialStore()
-        await social.refresh()
-        expect(social.incoming).toHaveLength(1)
-
-        // The row must leave the screen on the tap, not a round trip later.
-        listReturns([])
-        await social.respond('asked-me', false)
-        expect(social.incoming).toHaveLength(0)
     })
 
     describe('played recently', () => {
@@ -193,36 +213,39 @@ describe('social store', () => {
             expect(social.recent.map(r => r.user_id)).toEqual(['rival'])
         })
 
-        it('drops someone from the list once you ask them, without waiting for a re-read', async () => {
+        it('keeps someone in place after you follow them, and leaves them out next time', async () => {
             rpc.mockImplementation(async (fn: string) =>
                 fn === 'recent_opponents' ? { data: [opponent()], error: null }
-                : fn === 'my_friends' ? { data: [row({ user_id: 'rival', status: 'pending', incoming: false })], error: null }
-                : { data: 'sent', error: null })
+                : fn === 'my_follows' ? { data: [row({ user_id: 'rival', follows_me: false })], error: null }
+                : { data: 'followed', error: null })
             const social = useSocialStore()
             await social.fetchRecent()
-            await social.sendRequest('rival')
+            await social.follow('rival')
+            // A row that vanished under the finger would read as nothing happening.
+            expect(social.recent.map(r => r.user_id)).toEqual(['rival'])
+            await social.fetchRecent()
             expect(social.recent).toHaveLength(0)
         })
 
-        it('keeps someone on the list when the request did not go out', async () => {
+        it('keeps a follower you do not follow back, and leaves out people you follow or blocked', async () => {
             rpc.mockImplementation(async (fn: string) =>
-                fn === 'recent_opponents' ? { data: [opponent()], error: null }
-                : fn === 'my_friends' ? { data: [], error: null }
-                : { data: 'rate_limited', error: null })
+                fn === 'recent_opponents' ? { data: [opponent({ user_id: 'fan' }), opponent({ user_id: 'idol' }), opponent({ user_id: 'pest' })], error: null }
+                : { data: [
+                    row({ user_id: 'fan', i_follow: false }), row({ user_id: 'idol' }),
+                    row({ user_id: 'pest', i_follow: false, follows_me: false, blocked: true }),
+                ], error: null })
             const social = useSocialStore()
+            await social.refresh()
             await social.fetchRecent()
-            expect(await social.sendRequest('rival')).toBe('rate_limited')
-            expect(social.recent.map(r => r.user_id)).toEqual(['rival'])
+            expect(social.recent.map(r => r.user_id)).toEqual(['fan'])
         })
 
-        it('leaves out anyone who is already a friend or a request', async () => {
-            rpc.mockImplementation(async (fn: string) =>
-                fn === 'recent_opponents' ? { data: [opponent(), opponent({ user_id: 'stranger' })], error: null }
-                : { data: [row({ user_id: 'rival', status: 'pending', incoming: true })], error: null })
+        it('keeps the list when the follows are read again meanwhile', async () => {
+            rpc.mockImplementation(async (fn: string) => ({ data: fn === 'recent_opponents' ? [opponent()] : [], error: null }))
             const social = useSocialStore()
-            await social.fetchRecent()
-            await social.refresh()
-            expect(social.recent.map(r => r.user_id)).toEqual(['stranger'])
+            const asked = social.fetchRecent()
+            await Promise.all([asked, social.refresh()])
+            expect(social.recent).toHaveLength(1)
         })
 
         it('drops a list that was asked for before a sign-out', async () => {
@@ -255,79 +278,94 @@ describe('social store', () => {
         })
     })
 
-    describe('notices', () => {
-        it('announces an unanswered request, newest first, even one that arrived while away', async () => {
-            listReturns([
-                row({ user_id: 'older', status: 'pending', incoming: true, created_at: '2026-08-15T09:00:00Z' }),
-                row({ user_id: 'newer', status: 'pending', incoming: true, created_at: '2026-08-15T11:00:00Z' }),
-            ])
+    describe('new followers', () => {
+        /** The inbox as the server would return it. */
+        async function land(...list: Notification[]) {
+            rpc.mockImplementation(async (fn: string) => ({ data: fn === 'my_notifications' ? list : [], error: null }))
+            await useNotificationStore().refresh()
+            await nextTick()
+        }
+        async function signedIn(id = 'me') {
+            rpc.mockResolvedValue({ data: [], error: null })
             const social = useSocialStore()
-            await social.refresh()
+            useAuthStore().user = { id } as never
+            await nextTick()
+            return social
+        }
+        const names = (s: ReturnType<typeof useSocialStore>) => s.notice?.kind === 'follow' ? s.notice.people.map(n => n.actor_id) : null
 
-            expect(social.notice).toEqual({ kind: 'request', row: expect.objectContaining({ user_id: 'newer' }) })
+        it('says nothing about a follow already read in the inbox', async () => {
+            const social = await signedIn()
+            await land(followed('old', T(1), true))
+            expect(social.notice).toBeNull()
         })
 
-        it('does not announce the same request twice once dismissed', async () => {
-            listReturns([row({ user_id: 'asked-me', status: 'pending', incoming: true })])
-            const social = useSocialStore()
-            await social.refresh()
+        it('announces someone who follows you', async () => {
+            const social = await signedIn()
+            await land(followed('zoya', T(5)), followed('old', T(1), true))
+            expect(names(social)).toEqual(['zoya'])
+        })
+
+        it('leaves other kinds to the inbox', async () => {
+            const social = await signedIn()
+            await land({ ...followed('zoya', T(5)), kind: 'invite' })
+            expect(social.notice).toBeNull()
+        })
+
+        it('joins several into one, newest first', async () => {
+            const social = await signedIn()
+            await land(followed('a', T(5)))
+            await land(followed('c', T(9)), followed('b', T(7)), followed('a', T(5)))
+            expect(names(social)).toEqual(['c', 'b', 'a'])
+        })
+
+        it('tells each follow once, across reads and reloads, and leaves the inbox lit', async () => {
+            const social = await signedIn()
+            await land(followed('zoya', T(5)))
+            social.noticeShown()
             social.dismissNotice()
+            await land(followed('zoya', T(5)))
+            expect(social.notice).toBeNull()
+            expect(useNotificationStore().unread).toHaveLength(1)
+
+            setActivePinia(createPinia())
+            const reloaded = await signedIn()
+            await land(followed('zoya', T(5)))
+            expect(reloaded.notice).toBeNull()
+        })
+
+        it('brings back a follow that landed during a game and was never shown', async () => {
+            await signedIn()
+            await land(followed('zoya', T(5)))
+            // The tab closed before the lobby could show it.
+            setActivePinia(createPinia())
+            const reloaded = await signedIn()
+            await land(followed('zoya', T(5)))
+            expect(names(reloaded)).toEqual(['zoya'])
+        })
+
+        it('takes the alert away when they unfollow, or when the inbox is read', async () => {
+            const social = await signedIn()
+            await land(followed('zoya', T(5)))
+            await land()
             expect(social.notice).toBeNull()
 
-            await social.refresh()
+            await land(followed('riya', T(6)))
+            expect(names(social)).toEqual(['riya'])
+            await useNotificationStore().markRead()
+            await nextTick()
             expect(social.notice).toBeNull()
         })
 
-        it('announces a new request from someone whose earlier one was already shown', async () => {
-            listReturns([row({ user_id: 'asked-me', status: 'pending', incoming: true, created_at: '2026-08-15T09:00:00Z' })])
-            const social = useSocialStore()
-            await social.refresh()
-            social.dismissNotice()
-
-            // Unfriended, then asked again: a new request, not the old one.
-            listReturns([row({ user_id: 'asked-me', status: 'pending', incoming: true, created_at: '2026-08-15T12:00:00Z' })])
-            await social.refresh()
-            expect(social.notice?.kind).toBe('request')
-        })
-
-        it('tells the sender when a request they sent is accepted', async () => {
-            listReturns([row({ user_id: 'i-asked', status: 'pending', incoming: false })])
-            const social = useSocialStore()
-            await social.refresh()
+        it('keeps each account to its own followers on a shared device', async () => {
+            const social = await signedIn()
+            await land(followed('zoya', T(5)))
+            social.noticeShown()
+            await signedIn('other')
             expect(social.notice).toBeNull()
-
-            listReturns([row({ user_id: 'i-asked', status: 'accepted', incoming: false })])
-            await social.refresh()
-            expect(social.notice).toEqual({ kind: 'accepted', row: expect.objectContaining({ user_id: 'i-asked' }) })
-        })
-
-        it('brings back a request that an accepted toast pushed off screen', async () => {
-            listReturns([
-                row({ user_id: 'asked-me', status: 'pending', incoming: true }),
-                row({ user_id: 'i-asked', status: 'pending', incoming: false }),
-            ])
-            const social = useSocialStore()
-            await social.refresh()
-            expect(social.notice?.kind).toBe('request')
-
-            listReturns([
-                row({ user_id: 'asked-me', status: 'pending', incoming: true }),
-                row({ user_id: 'i-asked', status: 'accepted', incoming: false }),
-            ])
-            await social.refresh()
-            expect(social.notice?.kind).toBe('accepted')
-
-            social.dismissNotice()
-            await social.refresh()
-            expect(social.notice).toEqual({ kind: 'request', row: expect.objectContaining({ user_id: 'asked-me' }) })
-        })
-
-        it('does not call an existing friend newly accepted', async () => {
-            listReturns([row({ user_id: 'friend', status: 'accepted' })])
-            const social = useSocialStore()
-            await social.refresh()
-            await social.refresh()
-            expect(social.notice).toBeNull()
+            // Older than the last one shown here, but news to this account.
+            await land(followed('kabir', T(2)))
+            expect(names(social)).toEqual(['kabir'])
         })
     })
 
@@ -335,10 +373,11 @@ describe('social store', () => {
         const ping = (over: Record<string, unknown> = {}) => ({
             id: 'p1', from_user: 'friend', from_username: 'RIVAL', created_at: '2026-08-15T10:00:00Z', ...over,
         })
-        function serve(opts: { rows?: FriendRow[], pings?: unknown[], sent?: unknown[], send?: string, missing?: boolean } = {}) {
+        function serve(opts: { rows?: FollowRow[], pings?: unknown[], sent?: unknown[], notes?: Notification[], send?: string, missing?: boolean } = {}) {
             rpc.mockImplementation(async (fn: string) => {
-                if (fn === 'my_friends') return { data: opts.rows ?? [row({ user_id: 'friend' })], error: null }
+                if (fn === 'my_follows') return { data: opts.rows ?? [row({ user_id: 'friend' })], error: null }
                 if (opts.missing && fn.includes('ping')) return { data: null, error: { code: 'PGRST202' } }
+                if (fn === 'my_notifications') return { data: opts.notes ?? [], error: null }
                 if (fn === 'my_pings') return { data: opts.pings ?? [], error: null }
                 if (fn === 'my_sent_pings') return { data: opts.sent ?? [], error: null }
                 if (fn === 'send_ping') return { data: opts.send ?? 'sent', error: null }
@@ -346,7 +385,7 @@ describe('social store', () => {
             })
         }
 
-        it('announces a ping from a friend who wanted to play while you were away', async () => {
+        it('announces a ping from someone who wanted to play while you were away', async () => {
             serve({ pings: [ping()] })
             const social = useSocialStore()
             await social.refresh()
@@ -358,20 +397,21 @@ describe('social store', () => {
             })
         })
 
-        it('does not push a friend request off screen', async () => {
-            serve({ rows: [row({ user_id: 'friend' }), row({ user_id: 'asked-me', status: 'pending', incoming: true })], pings: [ping()] })
+        it('does not push a new follower off screen', async () => {
+            serve({ pings: [ping()], notes: [followed('zoya', T(5))] })
             const social = useSocialStore()
+            await useNotificationStore().refresh()
+            await nextTick()
             await social.refresh()
             await social.fetchPings()
-            expect(social.notice?.kind).toBe('request')
+            expect(social.notice?.kind).toBe('follow')
 
             // It waits its turn rather than being lost.
             social.dismissNotice()
-            await social.fetchPings()
             expect(social.notice?.kind).toBe('ping')
         })
 
-        it('waits for the friends list before announcing', async () => {
+        it('waits for the list before announcing', async () => {
             serve({ pings: [ping()] })
             const social = useSocialStore()
             await social.fetchPings()
@@ -399,16 +439,16 @@ describe('social store', () => {
             expect(social.notice).toEqual(expect.objectContaining({ kind: 'ping', ping: expect.objectContaining({ id: 'p2' }) }))
         })
 
-        it('gives a ping back when a request takes its place', async () => {
-            serve({ pings: [ping()] })
+        it('gives a ping back when a new follower takes its place', async () => {
+            serve({ pings: [ping()], notes: [followed('zoya', T(5))] })
             const social = useSocialStore()
             await social.refresh()
             await social.fetchPings()
             expect(social.notice?.kind).toBe('ping')
 
-            serve({ rows: [row({ user_id: 'friend' }), row({ user_id: 'asked-me', status: 'pending', incoming: true })], pings: [ping()] })
-            await social.refresh()
-            expect(social.notice?.kind).toBe('request')
+            await useNotificationStore().refresh()
+            await nextTick()
+            expect(social.notice?.kind).toBe('follow')
             social.dismissNotice()
             expect(social.notice?.kind).toBe('ping')
         })
@@ -438,14 +478,14 @@ describe('social store', () => {
             expect(social.pinged.has('c')).toBe(true)
         })
 
-        it('turns pings off until their SQL is run, without hiding friends', async () => {
+        it('turns pings off until their SQL is run, without hiding the list', async () => {
             serve({ missing: true })
             const social = useSocialStore()
             await social.refresh()
             await social.fetchPings()
             expect(social.pingsUnavailable).toBe(true)
             expect(social.unavailable).toBe(false)
-            expect(social.friends).toHaveLength(1)
+            expect(social.following).toHaveLength(1)
         })
 
         it('re-reads when a ping arrives for the signed-in player', async () => {
@@ -466,28 +506,14 @@ describe('social store', () => {
     })
 
     describe('live updates', () => {
-        it('re-reads when a friendship row changes for the signed-in player', async () => {
+        it('re-reads the moment someone follows', async () => {
             listReturns([])
             const social = useSocialStore()
-            const auth = useAuthStore()
-            auth.user = { id: 'me' } as never
+            useAuthStore().user = { id: 'me' } as never
             await nextTick()
-
-            const ch = channels.find(c => c.name === 'friendships:me')
-            expect(ch).toBeDefined()
-            // Requests to me arrive as inserts; my requests being accepted
-            // arrive as updates.
-            expect(ch!.filters).toEqual(expect.arrayContaining([
-                expect.objectContaining({ table: 'friendships', event: 'INSERT', filter: 'addressee_id=eq.me' }),
-                expect.objectContaining({ table: 'friendships', event: 'UPDATE', filter: 'requester_id=eq.me' }),
-                // A request re-sent after a decline is an update that turns
-                // the row around, not a new row.
-                expect.objectContaining({ table: 'friendships', event: 'UPDATE', filter: 'addressee_id=eq.me' }),
-            ]))
-
-            listReturns([row({ user_id: 'asked-me', status: 'pending', incoming: true })])
-            ch!.fire()
-            await vi.waitFor(() => expect(social.incoming).toHaveLength(1))
+            listReturns([row({ user_id: 'zoya', i_follow: false })])
+            channels.find(c => c.name === 'notifications:me')!.fire()
+            await vi.waitFor(() => expect(social.followers).toHaveLength(1))
         })
 
         it('leaves a screen opening to the channel, and catches up only after a few minutes', async () => {
@@ -495,8 +521,8 @@ describe('social store', () => {
             const social = useSocialStore()
             useAuthStore().user = { id: 'me' } as never
             await nextTick()
-            const reads = () => rpc.mock.calls.filter(([fn]) => fn === 'my_friends').length
-            const ch = channels.find(c => c.name === 'friendships:me')!
+            const reads = () => rpc.mock.calls.filter(([fn]) => fn === 'my_follows').length
+            const ch = channels.find(c => c.name === 'notifications:me')!
 
             // Still joining: the join reads when it lands.
             await social.catchUp()
@@ -508,22 +534,11 @@ describe('social store', () => {
             await social.catchUp()
             expect(reads()).toBe(1)
 
-            // Declines and unfriends stay quiet on the channel, so an old list is re-read.
+            // Unfollows stay quiet on the channel, so an old list is re-read.
             const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000)
             await social.catchUp()
             expect(reads()).toBe(2)
             nowSpy.mockRestore()
-        })
-
-        it('closes the channel once the friends SQL turns out to be missing', async () => {
-            rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
-            const social = useSocialStore()
-            const auth = useAuthStore()
-            auth.user = { id: 'me' } as never
-            await nextTick()
-            await social.refresh()
-            expect(social.unavailable).toBe(true)
-            expect(unsubscribe).toHaveBeenCalled()
         })
 
         it('drops a read that started before a sign-out', async () => {
@@ -533,22 +548,22 @@ describe('social store', () => {
             auth.user = { id: 'first' } as never
             await nextTick()
             rpc.mockReset()
-            rpc.mockImplementationOnce(() => new Promise(res => { release = res }))
+            rpc.mockImplementation((fn: string) => fn === 'my_follows' ? new Promise(res => { release = res }) : Promise.resolve({ data: [], error: null }))
             const pending = social.refresh()
             await vi.waitFor(() => expect(rpc).toHaveBeenCalled())
 
             auth.user = { id: 'second' } as never
             await nextTick()
-            release({ data: [row({ user_id: 'asked-first', status: 'pending', incoming: true })], error: null })
+            release({ data: [row()], error: null })
             await pending
 
-            // The first account's request must not land on the second account's screen.
+            // The first account's follower must not land on the second account's screen.
             expect(social.rows).toHaveLength(0)
             expect(social.notice).toBeNull()
         })
 
         it('ignores a slow read that lands after a newer one', async () => {
-            listReturns([row({ user_id: 'i-asked', status: 'pending', incoming: false })])
+            listReturns([])
             const social = useSocialStore()
             await social.refresh()
 
@@ -557,18 +572,11 @@ describe('social store', () => {
             const slow = social.refresh()
             await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2))
 
-            listReturns([row({ user_id: 'i-asked', status: 'accepted', incoming: false })])
+            listReturns([row()])
             await social.refresh()
-            expect(social.notice?.kind).toBe('accepted')
-            social.dismissNotice()
-
-            release({ data: [row({ user_id: 'i-asked', status: 'pending', incoming: false })], error: null })
+            release({ data: [], error: null })
             await slow
-            expect(social.friends).toHaveLength(1)
-
-            // And the friendship is not announced a second time.
-            await social.refresh()
-            expect(social.notice).toBeNull()
+            expect(social.following).toHaveLength(1)
         })
 
         it('closes the channel on sign-out', async () => {

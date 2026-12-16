@@ -1,4 +1,6 @@
--- Live friend requests. Run in the Supabase SQL Editor AFTER friends.sql.
+-- Live follows for the installed apps, which still call them friend requests;
+-- the site listens to notifications.sql instead. Run in the Supabase SQL Editor
+-- AFTER friends.sql.
 -- Additive: one policy, one publication change. Re-runnable.
 --
 -- Realtime delivers postgres_changes through RLS, so a row nobody may SELECT

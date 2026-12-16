@@ -21,6 +21,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from './authStore'
+import { useNotificationStore } from './notificationStore'
 import { isFatalSchemaError } from '../utils/supabaseErrors'
 import { hasLiveSession } from '../utils/liveSession'
 
@@ -88,7 +89,10 @@ export const useInviteStore = defineStore('invites', () => {
     /** Take it off screen first: an answered invite that lingers reads as a
      *  tap that did nothing. */
     async function dismiss(id: string): Promise<void> {
+        const invite = invites.value.find(i => i.id === id)
         invites.value = invites.value.filter(i => i.id !== id)
+        // Answered here, so the same invite in the inbox is not news either.
+        if (invite) void useNotificationStore().markRead(n => n.kind === 'invite' && n.actor_id === invite.from_user && n.data.room === invite.room_code)
         if (unavailable.value) return
         try {
             // Guarded like the read: on a merely-stale token this refreshes and

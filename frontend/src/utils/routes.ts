@@ -15,6 +15,9 @@ import { isRoomCode, normalizeRoomCode, ROOM_CODE_ALPHABET, ROOM_CODE_MAX, ROOM_
 /** Which board /leaderboard opens on. Absent means the daily deal. */
 export type LeaderboardTab = 'daily' | 'weekly' | 'alltime' | 'cup'
 
+/** The two public lists on a profile. */
+export type FollowTab = 'following' | 'followers'
+
 export type Route =
     | { name: 'home' }
     | { name: 'leaderboard'; tab?: LeaderboardTab }
@@ -22,6 +25,7 @@ export type Route =
     | { name: 'changelog' }
     | { name: 'profile'; code: string }
     | { name: 'profileGames'; code: string }
+    | { name: 'follows'; code: string; tab: FollowTab }
     | { name: 'public' }
     | { name: 'room'; code: string }
     | { name: 'daily' }
@@ -51,6 +55,7 @@ export const router = createRouter({
         { path: '/public', name: 'public', component: Screen },
         { path: '/daily', name: 'daily', component: Screen },
         { path: '/bot', name: 'bot', component: Screen },
+        // Your own Following page. Keeps the address the friends list had.
         { path: '/friends', name: 'friends', component: Screen },
         // Matching ignores case, so a hand-typed /r/xk7p2m lands too.
         { path: `/r/:code([${ROOM_CODE_ALPHABET}]{${ROOM_CODE_MIN},${ROOM_CODE_MAX}})`, name: 'room', component: Screen },
@@ -62,6 +67,7 @@ export const router = createRouter({
         { path: '/changelog', name: 'changelog', component: Screen },
         { path: '/p/:code([A-Za-z0-9]{4,32})', name: 'profile', component: Screen },
         { path: '/p/:code([A-Za-z0-9]{4,32})/games', name: 'profileGames', component: Screen },
+        { path: '/p/:code([A-Za-z0-9]{4,32})/:tab(following|followers)', name: 'follows', component: Screen },
         // A dare: the sender's share code and the day's deal it is for.
         { path: '/d/:code([A-Za-z0-9]{4,32})/:date(\\d{4}-\\d{2}-\\d{2})', name: 'dare', component: Screen },
         // Keeps the query and hash, where invite codes and auth redirects ride.
@@ -76,6 +82,7 @@ export function toRoute(r: Pick<RouteLocationGeneric, 'name' | 'params'>): Route
     if (r.name === 'changelog') return { name: 'changelog' }
     if (r.name === 'profile') return { name: 'profile', code: p.code! }
     if (r.name === 'profileGames') return { name: 'profileGames', code: p.code! }
+    if (r.name === 'follows') return { name: 'follows', code: p.code!, tab: p.tab!.toLowerCase() as FollowTab }
     if (r.name === 'public' || r.name === 'daily' || r.name === 'bot' || r.name === 'friends') return { name: r.name }
     if (r.name === 'room') return { name: 'room', code: normalizeRoomCode(p.code!) }
     if (r.name === 'dare') return { name: 'dare', code: p.code!, date: p.date! }
@@ -89,6 +96,7 @@ export function routePath(route: Route): string {
     }
     if (route.name === 'profile') return `/p/${route.code}`
     if (route.name === 'profileGames') return `/p/${route.code}/games`
+    if (route.name === 'follows') return `/p/${route.code}/${route.tab}`
     if (route.name === 'room') return `/r/${route.code}`
     if (route.name === 'dare') return `/d/${route.code}/${route.date}`
     if (route.name === 'badges' && route.badge) return `/badges/${route.badge}`
@@ -105,7 +113,7 @@ export function navigate(route: Route): Promise<unknown> {
 
 // Pages BACK may return to. Never a room or a game: stepping back into /r/CODE
 // or /daily would rejoin or restart it.
-const BROWSING = new Set(['home', 'leaderboard', 'badges', 'changelog', 'profile', 'profileGames', 'friends'])
+const BROWSING = new Set(['home', 'leaderboard', 'badges', 'changelog', 'profile', 'profileGames', 'follows', 'friends'])
 
 /**
  * The in-app page BACK should return to, or null to go home instead. Every

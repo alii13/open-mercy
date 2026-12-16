@@ -60,12 +60,11 @@
             </button>
             <button v-if="chat.available" class="account-item" role="menuitem" @click="chatsFromMenu">
               Chats
-              <span v-if="chat.unreadTotal" class="account-count">{{ chat.unreadTotal > 9 ? '9+' : chat.unreadTotal }}</span>
+              <span v-if="chatCount" class="account-count">{{ chatCount > 9 ? '9+' : chatCount }}</span>
             </button>
-            <button v-if="!social.unavailable" class="account-item" role="menuitem" @click="friendsFromMenu">
-              Friends
-              <span v-if="social.incoming.length" class="account-count">{{ social.incoming.length }}</span>
-              <span v-else-if="social.friends.length" class="menu-friends-n">{{ social.friends.length }}</span>
+            <button v-if="!social.unavailable" class="account-item" role="menuitem" @click="followingFromMenu">
+              Following
+              <span v-if="followingOnline" class="menu-online">{{ followingOnline }} online</span>
             </button>
             <button v-if="authStore.profile?.share_code" class="account-item" role="menuitem" @click="viewProfile">View profile</button>
             <!-- Name, photo, email and deleting live in the account modal. -->
@@ -680,6 +679,8 @@ import { useLiveTables } from '../composables/useLiveTables'
 import { useOnlineCount } from '../composables/useOnlineCount'
 import { useSocialStore } from '../stores/socialStore'
 import { useChatStore } from '../stores/chatStore'
+import { useNow } from '../composables/useClock'
+import { isOnline } from '../utils/relativeTime'
 import { usePresence } from '../composables/usePresence'
 import InviteFriends from './InviteFriends.vue'
 import WhatsNew from './WhatsNew.vue'
@@ -975,7 +976,7 @@ const ladderHint = computed(() =>
 
 const live = useLiveTables()
 const online = useOnlineCount()
-// Read once on the lobby so a waiting friend request can announce itself
+// Read once on the lobby so a new follower can announce themselves
 // here, rather than only inside a screen nobody opens on purpose.
 const social = useSocialStore()
 const chat = useChatStore()
@@ -1103,15 +1104,16 @@ function closeAccount() { accountOpen.value = false }
 const whatsNewRef = ref<InstanceType<typeof WhatsNew> | null>(null)
 const inboxOpen = ref(false)
 const { unread: whatsNewUnread } = useWhatsNew()
-// The burger is the only route to friends on a phone, so a waiting request lights it too.
-/** The menu holds What's new, Chats and Friends: its button carries all three counts as one. */
-const menuCount = computed(() => whatsNewUnread.value + social.incoming.length + chat.unreadTotal)
-/** Desktop shows What's new in the bar, so the name chip carries chats and friend requests. */
-const chipCount = computed(() => social.incoming.length + chat.unreadTotal)
-const chipTitle = computed(() => [
-    chat.unreadTotal ? `${chat.unreadTotal} unread message${chat.unreadTotal > 1 ? 's' : ''}` : '',
-    social.incoming.length ? `${social.incoming.length} friend request${social.incoming.length > 1 ? 's' : ''}` : '',
-].filter(Boolean).join(', '))
+/** Unread chats, and new people in Requests. */
+const chatCount = computed(() => chat.unreadTotal + chat.newRequests)
+/** The menu holds What's new and Chats: its button carries both counts as one.
+ *  A new follower asks for nothing, so it never adds to them. */
+const menuCount = computed(() => whatsNewUnread.value + chatCount.value)
+/** Desktop shows What's new in the bar, so the name chip carries chats alone. */
+const chipCount = computed(() => chatCount.value)
+const chipTitle = computed(() => chatCount.value ? `${chatCount.value} unread message${chatCount.value > 1 ? 's' : ''}` : '')
+const now = useNow()
+const followingOnline = computed(() => social.following.filter(f => isOnline(f.last_seen_at, now.value)).length)
 
 function chatsFromMenu() {
     closeAccount()
@@ -1121,7 +1123,7 @@ function chatsFromMenu() {
     chat.open()
 }
 
-function friendsFromMenu() {
+function followingFromMenu() {
     closeAccount()
     void navigate({ name: 'friends' })
 }
@@ -1129,8 +1131,7 @@ function friendsFromMenu() {
 const burgerLabel = computed(() => {
     const parts = [
         whatsNewUnread.value ? `${whatsNewUnread.value} new` : '',
-        chat.unreadTotal ? `${chat.unreadTotal} unread message${chat.unreadTotal > 1 ? 's' : ''}` : '',
-        social.incoming.length ? `${social.incoming.length} friend request${social.incoming.length > 1 ? 's' : ''}` : '',
+        chatCount.value ? `${chatCount.value} unread message${chatCount.value > 1 ? 's' : ''}` : '',
     ].filter(Boolean)
     return parts.length ? `Menu, ${parts.join(', ')}` : 'Menu'
 })
@@ -2142,7 +2143,7 @@ function copyLink() {
   gap: var(--spacing-3);
 }
 
-/* Counts are red, the same pill as the bell's: chats, friend requests, the
+/* Counts are red, the same pill as the bell's: chats, the
    chip's total. White on full alert red is too faint, so it is darkened. */
 .chip-badge,
 .account-count {
@@ -2316,11 +2317,11 @@ function copyLink() {
   font-variant-numeric: tabular-nums;
 }
 
-.menu-friends-n {
+.menu-online {
   margin-left: auto;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-neon-green);
   font-variant-numeric: tabular-nums;
 }
 

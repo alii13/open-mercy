@@ -10,7 +10,7 @@ const msg = (over: Partial<ChatMessage>): ChatMessage => ({
 })
 
 const row = (over: Partial<ChatRow>): ChatRow => ({
-    friend_id: B, username: 'Riya', share_code: null, skin: null, last_seen_at: null, is_friend: true,
+    friend_id: B, username: 'Riya', share_code: null, skin: null, last_seen_at: null, can_write: 'open', is_request: false,
     last_kind: 'text', last_body: 'hi', last_from_me: false, last_at: '2026-12-14T09:00:00Z', unread: 0, ...over,
 })
 

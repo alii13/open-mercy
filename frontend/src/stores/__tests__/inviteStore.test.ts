@@ -49,6 +49,7 @@ vi.mock('../../utils/liveSession', () => ({
 
 import { useInviteStore, type RoomInvite } from '../inviteStore'
 import { useAuthStore } from '../authStore'
+import { useNotificationStore } from '../notificationStore'
 
 const invite = (over: Partial<RoomInvite> = {}): RoomInvite => ({
     id: 'i1',
@@ -101,6 +102,18 @@ describe('invite store', () => {
         const ch = channelFor.mock.calls[0]![0] as { handlers: ((p: unknown) => void)[] }
         ch.handlers[0]!({ new: { id: 'i2' } })
         await vi.waitFor(() => expect(store.current?.from_username).toBe('NEWCOMER'))
+    })
+
+    it('reads the same invite in the inbox once it is answered here', async () => {
+        const note = (id: string, room: string) => ({ id, kind: 'invite', actor_id: 'u2', actor_name: 'RIVAL', actor_code: null, data: { room }, created_at: '2026-08-15T12:00:00Z', is_read: false })
+        rpc.mockImplementation(async (fn: string) => ({
+            data: fn === 'my_invites' ? [invite()] : fn === 'my_notifications' ? [note('n1', 'ABC123'), note('n2', 'OTHER1')] : null, error: null,
+        }))
+        const store = useInviteStore()
+        const notifications = useNotificationStore()
+        await Promise.all([store.refresh(), notifications.refresh()])
+        await store.dismiss('i1')
+        expect(notifications.unread.map(n => n.id)).toEqual(['n2'])
     })
 
     it('drops the invite from the screen before the server confirms', async () => {

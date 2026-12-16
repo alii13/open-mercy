@@ -47,21 +47,25 @@
           </button>
         </article>
 
-        <ol v-else-if="messages.length" class="ib-list">
-          <li v-for="m in messages" :key="m.id">
-            <button class="ib-row" :class="{ unread: !m.read }" type="button" @click="openMessage(m)">
-              <span class="ib-icon" :class="`ib-icon--${m.icon}`">
-                <component :is="ICONS[m.icon]" :size="20" :stroke-width="2" aria-hidden="true" />
+        <ol v-else-if="entries.length" class="ib-list">
+          <li v-for="e in entries" :key="e.id">
+            <button class="ib-row" :class="{ unread: !e.read }" type="button" @click="openEntry(e)">
+              <span v-if="'items' in e" class="ib-face">
+                <Avatar :uid="e.items[0]!.actor_id" :name="e.items[0]!.actor_name" :size="40" />
+                <component :is="KINDS[e.kind]!.icon" :size="14" :stroke-width="2" class="ib-face-mark" aria-hidden="true" />
+              </span>
+              <span v-else class="ib-icon" :class="`ib-icon--${e.icon}`">
+                <component :is="ICONS[e.icon]" :size="20" :stroke-width="2" aria-hidden="true" />
               </span>
               <span class="ib-text">
                 <span class="ib-row-top">
-                  <span class="ib-row-title">{{ m.title }}</span>
-                  <span class="ib-when">{{ relativeTime(m.sentAt) }}</span>
+                  <span class="ib-row-title">{{ 'items' in e ? notificationTitle(e.kind, e.items.map(n => n.actor_name)) : e.title }}</span>
+                  <span class="ib-when">{{ relativeTime(e.sentAt) }}</span>
                 </span>
-                <span class="ib-preview">{{ m.body }}</span>
+                <span class="ib-preview">{{ 'items' in e ? KINDS[e.kind]!.line(e.items, ctx) : e.body }}</span>
               </span>
               <span class="ib-dot" aria-hidden="true"></span>
-              <span v-if="!m.read" class="sr-only">Unread</span>
+              <span v-if="!e.read" class="sr-only">Unread</span>
             </button>
           </li>
         </ol>
@@ -69,7 +73,7 @@
         <div v-else class="ib-empty">
           <Bell :size="40" :stroke-width="2" aria-hidden="true" />
           <p class="ib-empty-title">No messages right now</p>
-          <p class="ib-empty-body">Cup invites, results and news from Open Mercy land here.</p>
+          <p class="ib-empty-body">New followers, cup invites and news land here.</p>
         </div>
       </div>
     </Teleport>
@@ -77,19 +81,44 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { Bell, ChevronLeft, Mail, Megaphone, Trophy, X } from 'lucide-vue-next'
 import { loadInbox, markInboxRead, useInbox } from '../composables/useInbox'
 import { useAuthStore } from '../stores/authStore'
+import { useNotificationStore, type Notification } from '../stores/notificationStore'
+import { useSocialStore } from '../stores/socialStore'
+import { useChatStore } from '../stores/chatStore'
+import { useNow } from '../composables/useClock'
+import { KINDS, notificationEntries, notificationTitle, type KindContext, type NotificationEntry } from '../utils/notifications'
+import Avatar from './Avatar.vue'
 import { relativeTime } from '../utils/relativeTime'
-import { router } from '../utils/routes'
+import { navigate, router } from '../utils/routes'
 import { track } from '../utils/analytics'
 import type { InboxIcon, InboxMessage } from '../utils/inbox'
 
 const ICONS: Record<InboxIcon, typeof Mail> = { cup: Trophy, news: Megaphone, mail: Mail }
 
 const authStore = useAuthStore()
-const { messages, available, unread } = useInbox()
+const { messages, available } = useInbox()
+
+// What players did sits among the messages from Open Mercy. It is live, so the
+// bell lights the moment it happens. utils/notifications.ts has the kinds.
+const notifications = useNotificationStore()
+const social = useSocialStore()
+const chat = useChatStore()
+const now = useNow()
+const ctx = computed<KindContext>(() => ({
+    now: now.value,
+    myCode: authStore.profile?.share_code ?? null,
+    iFollow: id => social.relation(id).iFollow,
+}))
+/** Unread when this panel showed them: opening the inbox reads them all, as on
+ *  X, but they stay lit until it closes so the player can tell which. */
+const lit = ref<Set<string>>(new Set())
+const isUnread = (n: Notification) => !n.is_read || lit.value.has(n.id)
+const entries = computed<(InboxMessage | NotificationEntry)[]>(() =>
+    [...messages.value, ...notificationEntries(notifications.items, isUnread)].sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt)))
+const unread = computed(() => entries.value.filter(e => !e.read).length)
 
 // Must match the max-width in the media query below, as in WhatsNew.
 const SHEET_BREAKPOINT = '(max-width: 640px)'
@@ -97,6 +126,11 @@ const SHEET_BREAKPOINT = '(max-width: 640px)'
 const emit = defineEmits<{ openChange: [open: boolean] }>()
 
 const open = ref(false)
+watch(() => open.value && notifications.unread.length > 0, (showing) => {
+    if (!showing) return
+    lit.value = new Set([...lit.value, ...notifications.unread.map(n => n.id)])
+    void notifications.markRead()
+})
 const selected = ref<InboxMessage | null>(null)
 const rootEl = ref<HTMLElement | null>(null)
 const panelEl = ref<HTMLElement | null>(null)
@@ -127,7 +161,20 @@ function close() {
     if (!open.value) return
     open.value = false
     selected.value = null
+    lit.value = new Set()
     triggerEl.value?.focus()
+}
+
+function openEntry(e: InboxMessage | NotificationEntry) {
+    if (!('items' in e)) return openMessage(e)
+    track('inbox_notification_opened', { kind: e.kind, count: e.items.length })
+    const to = KINDS[e.kind]!.to(e.items, ctx.value)
+    close()
+    if (!to) return
+    if ('chat' in to) {
+        const n = e.items[0]!
+        chat.open(to.chat, { user_id: n.actor_id, username: n.actor_name, share_code: n.actor_code })
+    } else void navigate(to)
 }
 
 function openMessage(m: InboxMessage) {
@@ -242,6 +289,25 @@ onUnmounted(() => {
   line-height: 1;
   color: white;
   font-variant-numeric: tabular-nums;
+}
+
+.ib-face {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.ib-face-mark {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-alert) 78%, var(--color-alert-dim));
+  box-shadow: 0 0 0 2px var(--bg-concrete-light);
+  color: #fff;
 }
 
 .ib-scrim { display: none; }
@@ -419,7 +485,8 @@ onUnmounted(() => {
   flex: none;
   width: 8px;
   height: 8px;
-  margin-top: var(--spacing-2);
+  /* Centred on the title's line, level with the name and the time. */
+  margin-top: calc((var(--text-base) * 1.35 - 8px) / 2);
   border-radius: var(--radius-pill);
 }
 

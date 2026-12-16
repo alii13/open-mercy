@@ -1,5 +1,5 @@
 <template>
-  <Transition name="friend-toast">
+  <Transition name="follow-toast">
     <div
       v-if="notice"
       :key="key"
@@ -13,8 +13,8 @@
     >
       <div class="ft-head">
         <Avatar
-          :uid="notice.row.user_id"
-          :name="notice.row.username"
+          :uid="lead!.id"
+          :name="lead!.name"
           :size="44"
           :badge="info?.badge"
           :points="info?.points"
@@ -23,22 +23,25 @@
         />
         <div class="ft-text">
           <span class="ft-name">{{ title }}</span>
-          <span class="ft-sub" :class="{ 'ft-sub--live': notice.kind !== 'request' && online }">{{ subtitle }}</span>
+          <span class="ft-sub" :class="{ 'ft-sub--live': notice.kind === 'ping' && online }">{{ subtitle }}</span>
         </div>
         <button class="ft-close" aria-label="Dismiss notification" @click="social.dismissNotice()">
           <X :size="16" :stroke-width="2" aria-hidden="true" />
         </button>
       </div>
-      <div class="ft-actions">
+      <!-- A follow asks for nothing. Following back is offered only when one
+           person followed and you do not follow them yet. -->
+      <div v-if="notice.kind === 'ping' || canFollowBack" class="ft-actions">
         <Button
-          v-if="notice.kind === 'request'"
+          v-if="notice.kind === 'follow'"
           variant="hazard"
           size="sm"
           class="ft-primary"
-          @click="accept"
-        >ACCEPT</Button>
+          :disabled="followingBack || (!!problem && problem !== 'TRY AGAIN')"
+          @click="followBack"
+        >{{ followingBack ? '…' : (problem ?? 'FOLLOW BACK') }}</Button>
         <Button
-          v-else-if="notice.kind === 'ping' && !online"
+          v-else-if="!online"
           variant="primary"
           size="sm"
           class="ft-primary"
@@ -53,9 +56,7 @@
           :disabled="busy !== null"
           @click="play"
         >{{ busy ? '…' : (asked[notice.row.user_id] === 'TRY AGAIN' ? 'TRY AGAIN' : 'INVITE') }}</Button>
-        <button class="ft-later" @click="later">
-          {{ notice.kind === 'request' ? 'Not now' : 'Later' }}
-        </button>
+        <button v-if="notice.kind === 'ping'" type="button" class="ft-later" @click="later">Later</button>
       </div>
       <div class="ft-timer" aria-hidden="true"><span :style="{ animationDuration: `${HIDE_MS}ms` }" /></div>
     </div>
@@ -67,51 +68,76 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
 import Button from './ui/Button.vue'
+import { useAuthStore } from '../stores/authStore'
 import { useSocialStore } from '../stores/socialStore'
 import { useBadges } from '../composables/useBadges'
+import { followProblem, useFollow } from '../composables/useFollow'
+import { useFollowCounts } from '../composables/useFollowCounts'
 import { usePlayWithFriend } from '../composables/usePlayWithFriend'
 import { isOnline, relativeTime } from '../utils/relativeTime'
+import { notificationTitle } from '../utils/notifications'
 
+const auth = useAuthStore()
 const social = useSocialStore()
+const { follow } = useFollow()
 const { badges, fetchBadges } = useBadges()
 const { busy, asked, playWith } = usePlayWithFriend()
 
 /** Long enough to read and reach for, short enough not to camp on the
- *  screen. The username chip count keeps it after this. */
+ *  screen. The inbox keeps it after this. */
 const HIDE_MS = 8000
 
 const notice = computed(() => social.notice)
-const key = computed(() => notice.value ? `${notice.value.kind}:${notice.value.row.user_id}` : '')
-const info = computed(() => notice.value ? badges.value[notice.value.row.user_id] : undefined)
-const online = computed(() => notice.value ? isOnline(notice.value.row.last_seen_at, Date.now()) : false)
+/** Whose face is on it: the newest follower, or whoever pinged. */
+const lead = computed(() => {
+  const n = notice.value
+  if (n?.kind === 'ping') return { id: n.row.user_id, name: n.row.username }
+  const newest = n?.people[0]
+  return newest && { id: newest.actor_id, name: newest.actor_name }
+})
+const key = computed(() => notice.value
+  ? `${notice.value.kind}:${notice.value.kind === 'follow' ? notice.value.people.map(n => n.id).join() : notice.value.row.user_id}`
+  : '')
+const info = computed(() => lead.value ? badges.value[lead.value.id] : undefined)
+const online = computed(() => notice.value?.kind === 'ping' && isOnline(notice.value.row.last_seen_at, Date.now()))
+const followingBack = ref(false)
+const canFollowBack = computed(() => notice.value?.kind === 'follow' && notice.value.people.length === 1
+  && (followingBack.value || !social.relation(notice.value.people[0]!.actor_id).iFollow))
+
+const { counts } = useFollowCounts(() => (notice.value?.kind === 'follow' && notice.value.people.length > 1 ? auth.user?.id : null))
 
 const title = computed(() => {
   const n = notice.value
   if (!n) return ''
-  return n.kind === 'accepted' ? `${n.row.username} accepted` : n.row.username
+  if (n.kind === 'ping') return n.row.username
+  return notificationTitle('follow', n.people.map(p => p.actor_name))
 })
 
 const subtitle = computed(() => {
   const n = notice.value
   if (!n) return ''
-  if (n.kind === 'accepted') return online.value ? "You're friends · online now" : "You're friends"
   // A ping from hours ago to someone now offline: PLAY would invite them to
   // a room they will not see, so the toast says when, and offers a ping back.
   if (n.kind === 'ping') return online.value ? 'wants to play · online now' : `wanted to play · ${relativeTime(n.ping.created_at)}`
+  if (n.people.length > 1) return counts.value && counts.value.followers >= n.people.length ? `You have ${counts.value.followers.toLocaleString('en-US')} followers now` : 'New followers'
+  const who = n.people[0]!
+  if (social.relation(who.actor_id).iFollow) return 'You follow each other now'
+  const played = social.recent.find(r => r.user_id === who.actor_id)?.games
+  if (played) return `You played ${played} ${played === 1 ? 'game' : 'games'} together this week`
   // Under a few seconds - or a server clock a moment ahead - reads as
   // "in 0 seconds" from relativeTime, so call it what it is.
-  const age = Date.now() - Date.parse(n.row.created_at)
-  const when = age < 5000 ? 'just now' : relativeTime(n.row.created_at)
-  return when ? `wants to be friends · ${when}` : 'wants to be friends'
+  const age = Date.now() - Date.parse(who.created_at)
+  return age < 5000 ? 'Just now' : relativeTime(who.created_at) || 'Just now'
 })
 
 // The clock stops while a pointer or keyboard focus is on the toast, so
-// nobody loses ACCEPT on the way to it, and it never runs out mid-PLAY.
+// nobody loses the button on the way to it, and it never runs out mid-PLAY.
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 let remaining = HIDE_MS
 let startedAt = 0
 const paused = ref(false)
 const pinging = ref(false)
+const problem = ref<string | null>(null)
 /** Why PING BACK did not go out, as its label. */
 const pingFailed = ref<string | null>(null)
 
@@ -124,7 +150,7 @@ function runHide(): void {
   clearHide()
   startedAt = Date.now()
   hideTimer = setTimeout(() => {
-    if (busy.value || pinging.value) return
+    if (busy.value || pinging.value || followingBack.value) return
     social.dismissNotice()
   }, remaining)
 }
@@ -147,26 +173,30 @@ watch(key, (k) => {
   clearHide()
   paused.value = false
   remaining = HIDE_MS
-  if (!k || !notice.value) return
-  void fetchBadges([notice.value.row.user_id])
+  problem.value = null
+  if (!k || !lead.value) return
+  social.noticeShown()
+  void fetchBadges([lead.value.id])
+  if (notice.value?.kind === 'follow' && notice.value.people.length === 1) void social.fetchRecent()
   runHide()
 }, { immediate: true })
 onUnmounted(clearHide)
 
-async function accept() {
-  const n = notice.value
-  if (!n) return
-  social.dismissNotice()
-  await social.respond(n.row.user_id, true)
+async function followBack() {
+  const who = lead.value
+  if (!who || followingBack.value) return
+  followingBack.value = true
+  const why = followProblem(await follow(who, 'alert').finally(() => { followingBack.value = false }))
+  if (why) problem.value = why.toUpperCase()
+  else social.dismissNotice()
 }
 
 async function play() {
   const n = notice.value
-  if (!n) return
+  if (n?.kind !== 'ping') return
   // The waiting room takes over the screen on its own once the room exists.
   if (!(await playWith(n.row.user_id))) return
-  if (n.kind === 'ping') await social.answerPing(n.ping.id)
-  else social.dismissNotice()
+  await social.answerPing(n.ping.id)
 }
 
 async function pingBack() {
@@ -177,7 +207,7 @@ async function pingBack() {
     const result = await social.sendPing(n.row.user_id)
     if (result === 'failed') pingFailed.value = 'TRY AGAIN'
     else if (result === 'rate_limited') pingFailed.value = 'LIMIT TODAY'
-    // Sent, already sent, or no longer friends: nothing left to answer.
+    // Sent, already sent, or no longer following each other: nothing left to answer.
     else await social.answerPing(n.ping.id)
   } finally {
     pinging.value = false
@@ -187,9 +217,7 @@ async function pingBack() {
 /** "Later" on a ping retires it: it keeps for a day, and would otherwise
  *  come back on every visit. The close button only hides it for now. */
 function later() {
-  const n = notice.value
-  if (n?.kind === 'ping') void social.answerPing(n.ping.id)
-  else social.dismissNotice()
+  if (notice.value?.kind === 'ping') void social.answerPing(notice.value.ping.id)
 }
 </script>
 
@@ -337,21 +365,21 @@ function later() {
   }
 }
 
-.friend-toast-enter-active,
-.friend-toast-leave-active {
+.follow-toast-enter-active,
+.follow-toast-leave-active {
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
-.friend-toast-enter-from,
-.friend-toast-leave-to {
+.follow-toast-enter-from,
+.follow-toast-leave-to {
   opacity: 0;
   transform: translateY(12px);
 }
 
 /* After the base rule, so the phone version slides down from the top. */
 @media (max-width: 900px) {
-  .friend-toast-enter-from,
-  .friend-toast-leave-to {
+  .follow-toast-enter-from,
+  .follow-toast-leave-to {
     transform: translateY(-12px);
   }
 }

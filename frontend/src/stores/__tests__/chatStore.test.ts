@@ -29,7 +29,22 @@ vi.mock('../../lib/supabase', () => ({
     },
 }))
 
-const social = reactive({ friends: [] as { user_id: string; username: string; share_code: null; skin: null; last_seen_at: null; created_at: string }[], refresh: vi.fn(async () => {}) })
+interface Known { user_id: string; username: string; share_code: null; skin: null; last_seen_at: null; i_follow: boolean; follows_me: boolean; blocked: boolean }
+const known = (id: string, over: Partial<Known> = {}): Known => ({ user_id: id, username: 'Riya', share_code: null, skin: null, last_seen_at: null, i_follow: true, follows_me: true, blocked: false, ...over })
+const social = reactive({
+    rows: [] as Known[],
+    get blocked() { return this.rows.filter((r: Known) => r.blocked) },
+    get following() { return this.rows.filter((r: Known) => r.i_follow) },
+    relation(id: string) {
+        const r = this.rows.find((x: Known) => x.user_id === id)
+        return { iFollow: !!r?.i_follow, followsMe: !!r?.follows_me, blocked: !!r?.blocked }
+    },
+    refresh: vi.fn(async () => {}),
+})
+const notifications = reactive({ items: [] as { id: string; kind: string; is_read: boolean; actor_id: string }[], get unread() { return this.items.filter(n => !n.is_read) }, markRead: vi.fn(async () => {}), drop: vi.fn() })
+vi.mock('../notificationStore', () => ({ useNotificationStore: () => notifications }))
+const disk = new Map<string, string>()
+vi.stubGlobal('localStorage', { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => { disk.set(k, v) }, removeItem: (k: string) => { disk.delete(k) } })
 vi.mock('../authStore', () => ({ useAuthStore: () => ({ user: { id: ME } }) }))
 vi.mock('../socialStore', () => ({ useSocialStore: () => social }))
 vi.mock('../../composables/useSoundEffects', () => ({ soundEffects: { playChatSend: vi.fn(), playChatReceive: vi.fn() } }))
@@ -67,15 +82,15 @@ async function ready() {
     rpc.mockImplementation(async (name: string, args?: { p_user?: string }) => {
         if (name === 'send_chat_message') return sendAnswer()
         if (name === 'chat_unread_total') return { data: 0, error: null }
-        if (name === 'register_chat_device') return { data: 'ok', error: null }
+        if (name === 'publish_chat_device') return { data: { status: 'ok', has_chats: false }, error: null }
         if (name === 'chat_device_keys') {
             const d = args?.p_user === RIYA ? keyring.riya : args?.p_user === KABIR ? keyring.kabir : keyring.me
             return { data: d ? [{ device_id: d.id, public_key: d.pub }] : [], error: null }
         }
-        if (name === 'chat_history' || name === 'my_chats') return { data: [], error: null }
+        if (name === 'chat_history' || name === 'my_conversations') return { data: [], error: null }
         return { data: 0, error: null }
     })
-    social.friends = [{ user_id: RIYA, username: 'Riya', share_code: null, skin: null, last_seen_at: null, created_at: '2026-12-11T10:00:00Z' }]
+    social.rows = [known(RIYA)]
     const chat = useChatStore()
     await nextTick(); await flush()
     return chat
@@ -92,18 +107,50 @@ describe('the chat store', () => {
         rpc.mockReset()
         channels.clear()
         sendAnswer = async () => ({ data: { status: 'sent', message: { id: crypto.randomUUID() } }, error: null })
-        social.friends = []
+        social.rows = []
+        notifications.items = []
+        disk.clear()
     })
 
     // Each store watches the shared friends list; a live one from an earlier
     // test would open its own channels over this test's.
     afterEach(() => useChatStore().$dispose())
 
-    it('opens no live channel for a player with no friends', async () => {
-        useChatStore()
-        await nextTick(); await flush()
+    it('publishes a key so anyone can write, but opens no live channel for someone who follows nobody', async () => {
+        rpc.mockResolvedValue({ data: { status: 'ok', has_chats: false }, error: null })
+        const chat = useChatStore()
+        await vi.waitFor(() => expect(chat.available).toBe(true))
+        await flush()
         expect(channels.size).toBe(0)
+        expect(rpc.mock.calls.map(c => c[0])).toEqual(['publish_chat_device'])
+
+        // Not again today: every visit would otherwise cost a request.
+        chat.$dispose()
+        setActivePinia(createPinia())
+        rpc.mockClear()
+        const again = useChatStore()
+        await vi.waitFor(() => expect(again.available).toBe(true))
         expect(rpc).not.toHaveBeenCalled()
+    })
+
+    it('goes live for someone who has a chat, though they follow nobody', async () => {
+        disk.set(`om:chat-used:${ME}`, '1')
+        rpc.mockImplementation(async (name: string) => ({ data: name === 'publish_chat_device' ? { status: 'ok', has_chats: false } : 0, error: null }))
+        useChatStore()
+        await vi.waitFor(() => expect(channels.has(`chat:${ME}`)).toBe(true))
+    })
+
+    it('goes live on a new device for someone the server knows has chats', async () => {
+        rpc.mockImplementation(async (name: string) => ({ data: name === 'publish_chat_device' ? { status: 'ok', has_chats: true } : 0, error: null }))
+        useChatStore()
+        await vi.waitFor(() => expect(channels.has(`chat:${ME}`)).toBe(true))
+    })
+
+    it('hides every chat surface until the SQL is run', async () => {
+        rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
+        const chat = useChatStore()
+        await nextTick(); await flush()
+        expect(chat.available).toBe(false)
     })
 
     it('shows a message at once as sending, then sent', async () => {
@@ -234,17 +281,213 @@ describe('the chat store', () => {
         await vi.waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(['you there?']))
     })
 
-    it('stops offering a retry once you are no longer friends', async () => {
+    it('stops offering a retry once they have blocked you', async () => {
         const chat = await ready()
+        social.rows = [known(RIYA, { follows_me: false })]
         await chat.openChat(RIYA)
-        sendAnswer = async () => ({ data: { status: 'not_friends' }, error: null })
+        sendAnswer = async () => ({ data: { status: 'blocked' }, error: null })
         chat.send('hello?')
         await vi.waitFor(() => expect(last(chat.messages)?.state).toBe('failed'))
-        expect(social.refresh).toHaveBeenCalled()
+        expect(chat.active?.can).toBe('blocked')
         const sends = rpc.mock.calls.filter(c => c[0] === 'send_chat_message').length
         chat.retry(last(chat.messages)!.client_id)
+        chat.send('again')
         await flush()
         expect(rpc.mock.calls.filter(c => c[0] === 'send_chat_message').length).toBe(sends)
+    })
+
+    describe('requests', () => {
+        const STRANGER = { user_id: KABIR, username: 'Kabir', share_code: 'k1' }
+        const row = (over: Record<string, unknown> = {}) => ({
+            friend_id: KABIR, username: 'Kabir', share_code: 'k1', skin: null, last_seen_at: null, can_write: 'open', is_request: true,
+            last_kind: 'invite', last_body: '', last_from_me: false, last_at: '2026-12-16T10:00:00Z', unread: 1, ...over,
+        })
+        const answers = (map: Record<string, unknown>) => {
+            const base = rpc.getMockImplementation()!
+            rpc.mockImplementation((name: string, args?: unknown) => (name in map ? Promise.resolve({ data: map[name], error: null }) : base(name, args)))
+        }
+        const sends = () => rpc.mock.calls.filter(c => c[0] === 'send_chat_message').length
+
+        it('lets you write one message to someone new, then waits', async () => {
+            const chat = await ready()
+            chat.open(KABIR, STRANGER)
+            expect(chat.active).toMatchObject({ username: 'Kabir', can: 'request' })
+            // Nothing tells them you are here before they accept.
+            await vi.waitFor(() => expect(chat.historyLoaded).toBe(true))
+            expect([...channels.keys()].some(k => k.startsWith('dm:'))).toBe(false)
+
+            sendAnswer = async () => ({ data: { status: 'sent', request: true, message: { id: 'm1' } }, error: null })
+            chat.send('gg!')
+            await vi.waitFor(() => expect(chat.active?.can).toBe('waiting'))
+            chat.send('hello?')
+            await flush()
+            expect(sends()).toBe(1)
+        })
+
+        it('opens up live when they reply, or when their read receipt shows they accepted', async () => {
+            for (const event of ['message', 'read']) {
+                setActivePinia(createPinia())
+                channels.clear()
+                const chat = await ready()
+                chat.open(KABIR, STRANGER)
+                await vi.waitFor(() => expect(chat.historyLoaded).toBe(true))
+                sendAnswer = async () => ({ data: { status: 'sent', request: true, message: { id: 'm1' } }, error: null })
+                chat.send('gg!')
+                await vi.waitFor(() => expect(chat.active?.can).toBe('waiting'))
+                channels.get(`chat:${ME}`)!.handlers[event]!(event === 'read'
+                    ? { payload: { reader: KABIR, read_at: new Date().toISOString() } }
+                    : await incoming(KABIR, 'Kabir', 'one more?'))
+                await vi.waitFor(() => expect(chat.active?.can).toBe('open'))
+                chat.$dispose()
+            }
+        })
+
+        it('writes straight to someone who follows you', async () => {
+            const chat = await ready()
+            social.rows = [known(KABIR, { i_follow: false })]
+            await chat.openChat(KABIR)
+            expect(chat.active?.can).toBe('open')
+            // Its read receipt goes out on a timer: let it, or it lands in the next test.
+            await vi.waitFor(() => expect(rpc).toHaveBeenCalledWith('mark_chat_read', { p_friend: KABIR }))
+        })
+
+        it('keeps requests out of the chats and the unread count, and does not mark them read', async () => {
+            const chat = await ready()
+            answers({ my_conversations: [row(), row({ friend_id: RIYA, username: 'Riya', is_request: false, unread: 2 })] })
+            await chat.loadChats()
+            expect(chat.requests.map(r => r.friend_id)).toEqual([KABIR])
+            expect(chat.inboxChats.map(r => r.friend_id)).toEqual([RIYA])
+            expect(chat.unreadTotal).toBe(2)
+            await chat.openChat(KABIR)
+            await flush()
+            expect(rpc).not.toHaveBeenCalledWith('mark_chat_read', { p_friend: KABIR })
+        })
+
+        it('accepting opens the chat both ways and marks it read', async () => {
+            const chat = await ready()
+            answers({ my_conversations: [row()], accept_chat_request: 'accepted' })
+            await chat.loadChats()
+            await chat.openChat(KABIR)
+            expect(await chat.acceptRequest(KABIR)).toBe(true)
+            expect(chat.active).toMatchObject({ can: 'open', is_request: false })
+            expect(chat.requests).toHaveLength(0)
+            await vi.waitFor(() => expect(rpc).toHaveBeenCalledWith('mark_chat_read', { p_friend: KABIR }))
+            expect([...channels.keys()].some(k => k.startsWith('dm:'))).toBe(true)
+        })
+
+        it('answering one clears its red count', async () => {
+            const chat = await ready()
+            answers({ my_conversations: [row()], accept_chat_request: 'accepted', delete_chat_request: 'deleted' })
+            notifications.items = [{ id: 'n1', kind: 'message', is_read: false, actor_id: KABIR }]
+            notifications.markRead.mockClear(); notifications.drop.mockClear()
+            await chat.loadChats()
+            expect(chat.newRequests).toBe(1)
+            await chat.acceptRequest(KABIR)
+            const which = (notifications.markRead.mock.calls as unknown as [(n: unknown) => boolean][])[0]![0]
+            expect(which({ kind: 'message', actor_id: KABIR })).toBe(true)
+            expect(which({ kind: 'message', actor_id: RIYA })).toBe(false)
+            expect(which({ kind: 'follow', actor_id: KABIR })).toBe(false)
+            await chat.deleteRequest(KABIR)
+            expect(notifications.drop).toHaveBeenCalled()
+        })
+
+        it('accepting one leaves the other chats\' unread count alone', async () => {
+            const chat = await ready()
+            answers({ my_conversations: [row(), row({ friend_id: RIYA, username: 'Riya', is_request: false, unread: 1 })], accept_chat_request: 'accepted', mark_chat_read: 1, chat_unread_total: 1 })
+            await chat.loadChats()
+            await chat.openChat(KABIR)
+            await chat.acceptRequest(KABIR)
+            await vi.waitFor(() => expect(rpc).toHaveBeenCalledWith('mark_chat_read', { p_friend: KABIR }))
+            expect(chat.unreadTotal).toBe(1)
+        })
+
+        it('asks for the count again when someone is blocked, from any screen', async () => {
+            const chat = await ready()
+            answers({ chat_unread_total: 2 })
+            channels.get(`chat:${ME}`)!.rejoin!()
+            await vi.waitFor(() => expect(chat.unreadTotal).toBe(2))
+            answers({ chat_unread_total: 0 })
+            social.rows = [known(RIYA), known(KABIR, { blocked: true, i_follow: false, follows_me: false })]
+            await vi.waitFor(() => expect(chat.unreadTotal).toBe(0))
+        })
+
+        it('does not count someone twice once you follow them', async () => {
+            const chat = await ready()
+            notifications.items = [{ id: 'n1', kind: 'message', is_read: false, actor_id: KABIR }]
+            social.rows = [known(KABIR, { follows_me: false })]
+            expect(chat.newRequests).toBe(0)
+        })
+
+        it('opened from the inbox, waits to know it is a request before showing the box', async () => {
+            const chat = await ready()
+            let list: (v: unknown) => void = () => {}
+            const base = rpc.getMockImplementation()!
+            rpc.mockImplementation((name: string, args?: unknown) => (name === 'my_conversations' ? new Promise(r => { list = r }) : base(name, args)))
+            chat.open(KABIR, STRANGER)
+            await flush()
+            expect(chat.historyLoaded).toBe(false)
+            list({ data: [row()], error: null })
+            await vi.waitFor(() => expect(chat.historyLoaded).toBe(true))
+            expect(chat.active?.is_request).toBe(true)
+            expect(rpc).not.toHaveBeenCalledWith('mark_chat_read', { p_friend: KABIR })
+        })
+
+        it('a list already on its way does not bring back a request you just answered', async () => {
+            const chat = await ready()
+            answers({ my_conversations: [row()], accept_chat_request: 'accepted' })
+            await chat.loadChats()
+            const slow: ((v: unknown) => void)[] = []
+            const base = rpc.getMockImplementation()!
+            rpc.mockImplementation((name: string, args?: unknown) => (name === 'my_conversations' && !slow.length ? new Promise(r => { slow.push(r) }) : base(name, args)))
+            const load = chat.loadChats()
+            await vi.waitFor(() => expect(slow).toHaveLength(1))
+            answers({ my_conversations: [row({ is_request: false })] })
+            await chat.acceptRequest(KABIR)
+            slow[0]!({ data: [row()], error: null })
+            await load
+            await flush()
+            expect(chat.requests).toHaveLength(0)
+            expect(chat.chatsLoaded).toBe(true)
+        })
+
+        it('following them answers it too', async () => {
+            const chat = await ready()
+            answers({ my_conversations: [row()] })
+            await chat.loadChats()
+            social.rows = [known(KABIR, { follows_me: false })]
+            expect(chat.requests).toHaveLength(0)
+            expect(chat.inboxChats).toHaveLength(1)
+        })
+
+        it('deleting takes it off the list, and keeps it when the server did not answer', async () => {
+            const chat = await ready()
+            answers({ my_conversations: [row()], delete_chat_request: null })
+            await chat.loadChats()
+            await chat.openChat(KABIR)
+            expect(await chat.deleteRequest(KABIR)).toBe(false)
+            expect(chat.requests).toHaveLength(1)
+            answers({ delete_chat_request: 'deleted' })
+            expect(await chat.deleteRequest(KABIR)).toBe(true)
+            expect(chat.chats).toHaveLength(0)
+            expect(chat.activeId).toBeNull()
+        })
+
+        it('opens the chat asked for before this device was ready', async () => {
+            rpc.mockImplementation(async (name: string) => ({ data: name === 'publish_chat_device' ? { status: 'ok', has_chats: false } : name === 'chat_unread_total' ? 0 : [], error: null }))
+            const chat = useChatStore()
+            chat.open(KABIR, STRANGER)
+            expect(chat.isOpen).toBe(false)
+            await vi.waitFor(() => expect(chat.activeId).toBe(KABIR))
+        })
+
+        it('reads the list again when a new request lands', async () => {
+            const chat = await ready()
+            await chat.loadChats()
+            answers({ my_conversations: [row()] })
+            notifications.items = [{ id: 'n1', kind: 'message', is_read: false, actor_id: KABIR }]
+            await vi.waitFor(() => expect(chat.requests).toHaveLength(1))
+            expect(chat.newRequests).toBe(1)
+        })
     })
 
     it('keeps a message that failed out of the chat list', async () => {
@@ -272,7 +515,7 @@ describe('the chat store', () => {
         const row = (id: string, name: string) => ({ friend_id: id, username: name, share_code: null, skin: null, last_seen_at: null, last_kind: 'invite', last_body: '', last_room_code: 'ROOM1', last_from_me: false, last_at: new Date().toISOString(), unread: unread[id] })
         const base = rpc.getMockImplementation()!
         rpc.mockImplementation((name: string, args?: { p_friend?: string }) => {
-            if (name === 'my_chats') return Promise.resolve({ data: [row(RIYA, 'Riya'), row(KABIR, 'Kabir')], error: null })
+            if (name === 'my_conversations') return Promise.resolve({ data: [row(RIYA, 'Riya'), row(KABIR, 'Kabir')], error: null })
             if (name === 'chat_unread_total') return Promise.resolve({ data: (unread[RIYA] ?? 0) + (unread[KABIR] ?? 0), error: null })
             if (name === 'mark_chat_read') { const n = unread[args!.p_friend!]; unread[args!.p_friend!] = 0; return Promise.resolve({ data: n, error: null }) }
             return base(name, args)

@@ -56,6 +56,13 @@ describe('parseRoute', () => {
         expect(routePath({ name: 'profileGames', code: '9f3ac21b' })).toBe('/p/9f3ac21b/games')
     })
 
+    it('maps the two follow lists under a profile', () => {
+        expect(parseRoute('/p/9f3ac21b/followers')).toEqual({ name: 'follows', code: '9f3ac21b', tab: 'followers' })
+        expect(parseRoute('/p/9f3ac21b/Following')).toEqual({ name: 'follows', code: '9f3ac21b', tab: 'following' })
+        expect(parseRoute('/p/9f3ac21b/friends')).toEqual({ name: 'home' })
+        expect(routePath({ name: 'follows', code: '9f3ac21b', tab: 'following' })).toBe('/p/9f3ac21b/following')
+    })
+
     it('maps /public to the public table', () => {
         expect(parseRoute('/public')).toEqual({ name: 'public' })
     })

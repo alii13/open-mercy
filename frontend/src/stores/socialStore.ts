@@ -1,49 +1,46 @@
 /**
- * Friends: the list, the two pending directions, and the people you blocked.
+ * Follows: who you follow, who follows you, and the people you blocked.
  *
- * A store rather than a composable because three unrelated screens read the
- * same state - the dashboard, a profile page, and the game-over modal, where
- * "add the person who just beat you" is the highest-intent moment in the app.
+ * A store rather than a composable because unrelated screens read the same
+ * state - the Following page, every profile, the game-over modal, chat.
  *
- * Feature-detects like every other definer surface: until friends.sql runs,
- * `unavailable` is true and each screen hides its friends section rather than
- * showing a broken one.
+ * Feature-detects like every other definer surface: until follow.sql runs,
+ * `unavailable` is true and each screen hides its follow controls rather than
+ * showing broken ones.
  *
- * Live: a Realtime channel on friendships nudges a re-read, the same way
- * inviteStore treats room_invites - the payload is a trigger, not data. Each
- * read is compared with the last one to raise a `notice` for the toast: a
- * request nobody has seen yet, or a request you sent that is now a friendship.
- * Comparing reads rather than reading payloads also catches the request that
- * landed while the player was away, which is most of them.
+ * Live: someone following you is a notification (notificationStore), and each
+ * one that lands re-reads this list. New followers also raise a `notice` for
+ * the alert, once, including the ones that landed while the player was away.
  */
 
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from './authStore'
+import { useNotificationStore, type Notification } from './notificationStore'
 import { isFatalSchemaError } from '../utils/supabaseErrors'
 import { hasLiveSession } from '../utils/liveSession'
 
-export interface FriendRow {
+export interface FollowRow {
     user_id: string
     username: string
     share_code: string | null
     skin: string | null
     last_seen_at: string | null
-    status: 'accepted' | 'pending' | 'blocked'
-    /** True when they asked you. False when you asked them. */
-    incoming: boolean
-    created_at: string
+    i_follow: boolean
+    follows_me: boolean
+    blocked: boolean
 }
 
-/** What send_friend_request answers. Every one is a normal outcome, not an
- *  error: two people can press ADD at the same moment. */
-export type SendResult =
-    | 'sent' | 'accepted' | 'already' | 'blocked' | 'declined' | 'self'
-    | 'rate_limited' | 'not_found' | 'unauthorized' | 'failed'
+/** What follow_player answers. 'register_first' is a guest: only a claimed
+ *  account can follow. */
+export type FollowResult =
+    | 'followed' | 'already' | 'blocked' | 'register_first'
+    | 'rate_limited' | 'self' | 'not_found' | 'unauthorized' | 'failed'
 
-/** Someone you shared a multiplayer table with lately and are not yet
- *  connected to - the people a friend request is most likely to land with. */
+export interface Relation { iFollow: boolean, followsMe: boolean, blocked: boolean }
+
+/** Someone you shared a multiplayer table with lately and do not follow. */
 export interface RecentOpponent {
     user_id: string
     username: string
@@ -55,7 +52,8 @@ export interface RecentOpponent {
     last_played: string
 }
 
-/** A friend asking to play while you were away. No room: it outlives any. */
+/** Someone you follow, who follows you, asking to play while you were away.
+ *  No room: it outlives any. */
 export interface Ping {
     id: string
     from_user: string
@@ -63,14 +61,19 @@ export interface Ping {
     created_at: string
 }
 
-export type FriendNotice =
-    | { kind: 'request' | 'accepted', row: FriendRow }
-    | { kind: 'ping', row: FriendRow, ping: Ping }
+export type SocialNotice =
+    /** New followers, newest first. Several arrive as one. */
+    | { kind: 'follow', people: Notification[] }
+    | { kind: 'ping', row: FollowRow, ping: Ping }
+
+/** The newest follower an alert has told this account about, on this device.
+ *  The inbox keeps its own unread state, on the server. */
+const toldKey = (uid: string) => `om:followers-told:${uid}`
 
 export const useSocialStore = defineStore('social', () => {
-    const rows = ref<FriendRow[]>([])
+    const rows = ref<FollowRow[]>([])
     const loading = ref(false)
-    /** True once the SQL is known to be missing - hides every friends surface. */
+    /** True once the SQL is known to be missing - hides every follow control. */
     const unavailable = ref(false)
     /** User ids with a request in flight, so a button can disable itself. */
     const pendingIds = ref<Set<string>>(new Set())
@@ -78,46 +81,49 @@ export const useSocialStore = defineStore('social', () => {
     /** Separate from `unavailable`: a missing extra must not hide the list. */
     let recentUnavailable = false
     /** The one thing the toast shows. */
-    const notice = ref<FriendNotice | null>(null)
-    /** Requests already shown once this session, so a dismissed one stays
-     *  dismissed. Keyed on the request, not the person: someone unfriended who
-     *  asks again has sent a new request. */
-    let announced = new Set<string>()
-    const requestKey = (r: FriendRow) => `${r.user_id}:${r.created_at}`
-    let channel: { unsubscribe: () => void } | null = null
-    /** Where the friendships channel stands. Joining means a read is coming
-     *  on SUBSCRIBED; live means every change it carries reads at once. */
-    let channelState: 'off' | 'joining' | 'live' = 'off'
+    const notice = ref<SocialNotice | null>(null)
+    /** Followers up to here have had their alert. Null until it is looked up. */
+    let toldAt: string | null = null
+    /** A press shows at once; the server's answer settles it. */
+    const pressed = ref<Map<string, boolean>>(new Map())
+    const notifications = useNotificationStore()
     let lastReadAt = 0
 
     const pings = ref<Ping[]>([])
-    /** Friends you pinged inside the server's six-hour window. */
+    /** People you pinged inside the server's six-hour window. */
     const pinged = ref<Set<string>>(new Set())
     /** Separate from `unavailable`, like the recent list. */
     const pingsUnavailable = ref(false)
     let announcedPings = new Set<string>()
     let pingChannel: { unsubscribe: () => void } | null = null
-    /** Bumped only on an account change. Pings are not ordered against the
-     *  friends read, so readSeq would drop them for no reason. */
+    /** Bumped only on an account change. Pings and recent opponents are not
+     *  ordered against the follows read, so readSeq would drop them for no reason. */
     let accountSeq = 0
 
-    const friends = computed(() => rows.value.filter(r => r.status === 'accepted'))
-    const incoming = computed(() => rows.value.filter(r => r.status === 'pending' && r.incoming))
-    const outgoing = computed(() => rows.value.filter(r => r.status === 'pending' && !r.incoming))
-    const blocked = computed(() => rows.value.filter(r => r.status === 'blocked'))
+    const following = computed(() => rows.value.filter(r => r.i_follow))
+    const followers = computed(() => rows.value.filter(r => r.follows_me))
+    /** You follow each other: who you can chat with and ping. */
+    const mutuals = computed(() => rows.value.filter(r => r.i_follow && r.follows_me))
+    const blocked = computed(() => rows.value.filter(r => r.blocked))
 
-    /** Everyone already connected to you in some way - one lookup for the
-     *  buttons that must not offer ADD twice. */
-    const knownIds = computed(() => new Set(rows.value.map(r => r.user_id)))
+    const byId = computed(() => new Map(rows.value.map(r => [r.user_id, r])))
 
-    /** Read on open, but the friends list moves live: someone who asked you
-     *  since is a request now, not a suggestion. */
-    const recent = computed(() => recentRows.value.filter(r => !knownIds.value.has(r.user_id)))
+    /** Where you stand with someone - the one lookup behind every button. */
+    function relation(userId: string): Relation {
+        const r = byId.value.get(userId)
+        return {
+            iFollow: pressed.value.get(userId) ?? r?.i_follow ?? false,
+            followsMe: r?.follows_me ?? false,
+            blocked: r?.blocked ?? false,
+        }
+    }
+
+    const recent = computed(() => recentRows.value.filter(r => !relation(r.user_id).blocked))
 
     /** Bumped by every read and every account change. A read answers only if
      *  it is still the latest - a slow one landing after a newer one would
-     *  roll a friendship back to pending, and one landing after a sign-out
-     *  would put the last account's requests on the next account's screen. */
+     *  undo a follow on screen, and one landing after a sign-out
+     *  would put the last account's list on the next account's screen. */
     let readSeq = 0
 
     async function refresh(): Promise<void> {
@@ -126,7 +132,7 @@ export const useSocialStore = defineStore('social', () => {
         loading.value = true
         try {
             if (!(await hasLiveSession())) return
-            const { data, error } = await supabase.rpc('my_friends')
+            const { data, error } = await supabase.rpc('my_follows')
             if (seq !== readSeq) return
             if (error) {
                 if (isFatalSchemaError(error)) {
@@ -135,9 +141,7 @@ export const useSocialStore = defineStore('social', () => {
                 }
                 return
             }
-            const next = (data ?? []) as FriendRow[]
-            raiseNotice(rows.value, next)
-            rows.value = next
+            rows.value = (data ?? []) as FollowRow[]
             lastReadAt = Date.now()
             // A ping that arrived before the list did waits for it.
             raisePing()
@@ -150,46 +154,52 @@ export const useSocialStore = defineStore('social', () => {
 
     /** For a screen opening. A joining channel reads the moment it lands and a
      *  live one reads on every change it carries, so the only thing left to
-     *  catch is what Realtime keeps quiet on purpose (a decline, an unfriend):
+     *  catch is what Realtime keeps quiet on purpose (an unfollow):
      *  worth a read every few minutes, not on every return to the lobby. */
     const CATCH_UP_MS = 5 * 60_000
     function catchUp(): Promise<void> {
-        if (channelState === 'joining') return Promise.resolve()
-        if (channelState === 'live' && Date.now() - lastReadAt < CATCH_UP_MS) return Promise.resolve()
+        if (notifications.channelState === 'joining') return Promise.resolve()
+        if (notifications.channelState === 'live' && Date.now() - lastReadAt < CATCH_UP_MS) return Promise.resolve()
         return refresh()
     }
 
-    function raiseNotice(prev: FriendRow[], next: FriendRow[]): void {
-        const wasPendingOut = new Set(prev.filter(r => r.status === 'pending' && !r.incoming).map(r => r.user_id))
-        const accepted = next.find(r => r.status === 'accepted' && wasPendingOut.has(r.user_id))
-        if (accepted) {
-            // A request on screen gives way, but is not spent: it comes back
-            // on the next read.
-            if (notice.value?.kind === 'request') announced.delete(requestKey(notice.value.row))
-            if (notice.value?.kind === 'ping') announcedPings.delete(notice.value.ping.id)
-            notice.value = { kind: 'accepted', row: accepted }
-            return
-        }
-        const fresh = next
-            .filter(r => r.status === 'pending' && r.incoming && !announced.has(requestKey(r)))
-            .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
-        if (!fresh) return
-        // A ping on screen gives way to a request, and comes back after it.
-        if (notice.value?.kind === 'ping') announcedPings.delete(notice.value.ping.id)
-        announced.add(requestKey(fresh))
-        notice.value = { kind: 'request', row: fresh }
+    function readTold(): string {
+        try { return localStorage.getItem(toldKey(useAuthStore().user?.id ?? '')) ?? '' } catch { return '' }
     }
 
-    /** Only into an empty slot: a request needs an answer, a ping can wait
-     *  for the next read. Only from someone who is still a friend. */
+    function raiseFollows(): void {
+        const told = toldAt ??= readTold()
+        const fresh = notifications.unread.filter(n => n.kind === 'follow' && n.created_at > told)
+        if (!fresh.length) {
+            if (notice.value?.kind === 'follow') dismissNotice()
+            return
+        }
+        // A ping on screen gives way to a new follower, and comes back after.
+        if (notice.value?.kind === 'ping') announcedPings.delete(notice.value.ping.id)
+        notice.value = { kind: 'follow', people: fresh }
+    }
+    // Read in the inbox counts as told, so the alert goes too.
+    watch(() => notifications.items, raiseFollows)
+
+    /** On screen now, so a reload does not tell it again. Not on arrival: one
+     *  that lands during a game is only shown once the player is back. */
+    function noticeShown(): void {
+        if (notice.value?.kind !== 'follow') return
+        try {
+            localStorage.setItem(toldKey(useAuthStore().user?.id ?? ''), notice.value.people[0]?.created_at ?? '')
+        } catch { /* private mode */ }
+    }
+
+    /** Only into an empty slot, and only from someone you still follow who
+     *  follows you. */
     function raisePing(): void {
         if (notice.value) return
         for (const p of pings.value) {
             if (announcedPings.has(p.id)) continue
-            const friend = rows.value.find(r => r.user_id === p.from_user && r.status === 'accepted')
-            if (!friend) continue
+            const from = mutuals.value.find(r => r.user_id === p.from_user)
+            if (!from) continue
             announcedPings.add(p.id)
-            notice.value = { kind: 'ping', row: friend, ping: p }
+            notice.value = { kind: 'ping', row: from, ping: p }
             return
         }
     }
@@ -251,6 +261,10 @@ export const useSocialStore = defineStore('social', () => {
     }
 
     function dismissNotice(): void {
+        if (notice.value?.kind === 'follow') {
+            noticeShown()
+            toldAt = notice.value.people[0]?.created_at ?? toldAt
+        }
         notice.value = null
         raisePing()
     }
@@ -270,60 +284,51 @@ export const useSocialStore = defineStore('social', () => {
 
     async function fetchRecent(): Promise<void> {
         if (unavailable.value || recentUnavailable) return
-        const seq = readSeq
+        const seq = accountSeq
         try {
             if (!(await hasLiveSession())) return
             const { data, error } = await supabase.rpc('recent_opponents')
             // Asked for by an account that has since signed out.
-            if (seq !== readSeq) return
+            if (seq !== accountSeq) return
             if (error) {
                 if (isFatalSchemaError(error)) recentUnavailable = true
                 return
             }
-            recentRows.value = (data ?? []) as RecentOpponent[]
+            // Not filtered again as you follow people: a row that left under the
+            // finger would read as the press doing nothing.
+            recentRows.value = ((data ?? []) as RecentOpponent[]).filter(r => !relation(r.user_id).iFollow)
         } catch { /* transient - keep the list on screen */ }
     }
 
-    async function sendRequest(userId: string): Promise<SendResult> {
+    async function change(userId: string, want: boolean): Promise<string> {
         if (unavailable.value || pendingIds.value.has(userId)) return 'failed'
+        const seq = accountSeq
         pendingIds.value = new Set(pendingIds.value).add(userId)
+        pressed.value = new Map(pressed.value).set(userId, want)
         try {
-            const result = await call('send_friend_request', { p_user: userId }) as SendResult
-            // Only a request that went out takes them off the list; a rate
-            // limit or a refusal leaves them there for the caller to explain.
-            if (result === 'sent' || result === 'accepted' || result === 'already') {
-                recentRows.value = recentRows.value.filter(r => r.user_id !== userId)
-            }
-            // The server decides the outcome - a simultaneous ADD from the
-            // other side comes back as 'accepted', not 'sent' - so re-read
-            // rather than guessing the new row.
-            if (result === 'sent' || result === 'accepted') await refresh()
+            const result = await call(want ? 'follow_player' : 'unfollow_player', { p_user: userId }).catch(() => 'failed')
+            if (seq !== accountSeq) return 'failed'
+            await refresh()
             return result
         } finally {
-            const next = new Set(pendingIds.value)
-            next.delete(userId)
-            pendingIds.value = next
+            if (seq === accountSeq) {
+                const ids = new Set(pendingIds.value)
+                ids.delete(userId)
+                pendingIds.value = ids
+                const p = new Map(pressed.value)
+                p.delete(userId)
+                pressed.value = p
+            }
         }
     }
 
-    async function respond(userId: string, accept: boolean): Promise<void> {
-        // Drop the row first: an answered request must leave the screen at
-        // once, and the refresh below settles the truth.
-        rows.value = rows.value.filter(r => !(r.user_id === userId && r.status === 'pending'))
-        await call('respond_friend_request', { p_user: userId, p_accept: accept })
-        await refresh()
-    }
-
-    /** Unfriend. Blocking was the only exit, and it says something much
-     *  stronger than "we do not play any more". */
-    async function remove(userId: string): Promise<void> {
-        rows.value = rows.value.filter(r => r.user_id !== userId)
-        await call('remove_friend', { p_user: userId })
-        await refresh()
-    }
+    const follow = (userId: string) => change(userId, true) as Promise<FollowResult>
+    /** Ends your follow only. They still follow you, and are not told. */
+    const unfollow = (userId: string) => change(userId, false)
 
     async function block(userId: string): Promise<void> {
         await call('block_player', { p_user: userId })
+        notifications.drop(n => n.actor_id === userId)
         await refresh()
     }
 
@@ -338,35 +343,12 @@ export const useSocialStore = defineStore('social', () => {
     }
 
     function stop(): void {
-        channel?.unsubscribe()
-        channel = null
-        channelState = 'off'
         stopPings()
     }
 
     function start(userId: string): void {
         stop()
         if (unavailable.value) return
-        const nudge = () => { void refresh() }
-        const ch = supabase
-            .channel(`friendships:${userId}`)
-            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'friendships', filter: `addressee_id=eq.${userId}` }, nudge)
-            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'friendships', filter: `requester_id=eq.${userId}` }, nudge)
-            // A request re-sent after a decline turns the existing row around
-            // rather than inserting one.
-            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'friendships', filter: `addressee_id=eq.${userId}` }, nudge)
-        channel = ch
-        channelState = 'joining'
-        ch.subscribe((status: string) => {
-            // A torn-down channel still reports its close.
-            if (channel !== ch) return
-            channelState = status === 'SUBSCRIBED' ? 'live' : 'off'
-            // A row written while the socket was down is never replayed.
-            if (status === 'SUBSCRIBED') nudge()
-        })
-
-        // Its own channel: until friends-ping.sql runs the table does not
-        // exist, and that must not take the friend requests down with it.
         if (pingsUnavailable.value) return
         const pingNudge = () => { void fetchPings() }
         pingChannel = supabase
@@ -382,16 +364,19 @@ export const useSocialStore = defineStore('social', () => {
         recentRows.value = []
         pendingIds.value = new Set()
         notice.value = null
-        announced = new Set()
+        toldAt = null
+        pressed.value = new Map()
         accountSeq++
         pings.value = []
         pinged.value = new Set()
         announcedPings = new Set()
     }
 
+    notifications.onArrival(() => { if (useAuthStore().user) void refresh() })
+
     // A Pinia store outlives a sign-out, because nothing reloads the page.
     // Without this, signing in as someone else on the same device shows the
-    // previous account's friends, requests and block list until a read
+    // previous account's follows and block list until a read
     // returns - another person's social graph on a stranger's screen.
     watch(() => useAuthStore().user?.id, (id) => {
         reset()
@@ -401,8 +386,8 @@ export const useSocialStore = defineStore('social', () => {
 
     return {
         rows, loading, unavailable, pendingIds, notice, recent, pinged, pingsUnavailable,
-        friends, incoming, outgoing, blocked, knownIds,
-        refresh, catchUp, fetchRecent, sendRequest, respond, remove, block, unblock, reset, dismissNotice,
+        following, followers, mutuals, blocked, relation,
+        refresh, catchUp, fetchRecent, follow, unfollow, block, unblock, reset, dismissNotice, noticeShown,
         fetchPings, sendPing, answerPing,
     }
 })

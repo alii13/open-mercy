@@ -1,5 +1,5 @@
 -- Room invites. Run in the Supabase SQL Editor AFTER friends.sql (the block
--- check reads `friendships`). Additive: one table, one policy, three
+-- check reads `friendships`) and notifications.sql (an invite goes in the inbox). Additive: one table, one policy, three
 -- SECURITY DEFINER functions, one publication change.
 --
 -- Reach is open by decision: anyone may invite anyone, and friendship is not
@@ -84,6 +84,11 @@ begin
     if p_code is null or p_code !~ '^[A-Za-z0-9]{4,12}$' then return 'bad_code'; end if;
     if not exists (select 1 from profiles where id = p_user) then return 'not_found'; end if;
 
+    -- One at a time per sender, or a burst of calls would all pass the limits
+    -- below before any of them counted. Then the pair's, as block_player does.
+    perform pg_advisory_xact_lock(hashtextextended('invite:' || me::text, 0));
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || least(me, p_user)::text || greatest(me, p_user)::text, 0));
+
     -- A block stops the invite whichever side placed it.
     if exists (
         select 1 from friendships
@@ -112,6 +117,8 @@ begin
 
     insert into room_invites (from_user, to_user, room_code, players, mode)
     values (me, p_user, upper(p_code), greatest(0, least(coalesce(p_players, 0), 20)), left(coalesce(p_mode, ''), 16));
+    perform notify(p_user => p_user, p_kind => 'invite', p_actor => me,
+                   p_data => jsonb_build_object('room', upper(p_code)), p_key => upper(p_code), p_again => true);
     return 'sent';
 end;
 $$;
