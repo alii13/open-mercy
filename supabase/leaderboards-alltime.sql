@@ -72,7 +72,7 @@ as $$
         (auth.uid() is not null and s.user_id = auth.uid()) as is_me
     from scored s
     order by 1
-    limit max_rows;
+    limit greatest(1, least(coalesce(max_rows, 100), 200));
 $$;
 
 grant execute on function public.alltime_leaderboard to anon, authenticated;

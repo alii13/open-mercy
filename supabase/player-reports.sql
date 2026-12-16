@@ -35,6 +35,12 @@ begin
         return 'bad_reason';
     end if;
 
+    perform pg_advisory_xact_lock(hashtextextended('report:' || me::text, 0));
+    if (select count(*) from player_reports
+        where reporter_id = me and created_at > now() - interval '1 day') >= 20 then
+        return 'reported';
+    end if;
+
     -- One report per player per room: tapping REPORT twice is not two reports.
     insert into player_reports (reporter_id, reported_id, reason, room_code)
     values (me, p_user, p_reason, left(p_room, 16))

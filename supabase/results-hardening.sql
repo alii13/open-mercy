@@ -56,6 +56,8 @@ begin
         end if;
     end if;
 
+    perform pg_advisory_xact_lock(hashtextextended('bot_result:' || me::text, 0));
+
     -- ponytail: at most 40 results per player per 10 minutes. Real players
     -- peak at 36 (99.9th percentile over 30 days); a script is capped at
     -- 4 fake results a minute. Spacing results out instead would drop real
@@ -66,6 +68,18 @@ begin
         where user_id = me and is_bot_game
           and played_at > now() - interval '10 minutes'
     ) >= 40 then return 'too_soon'; end if;
+
+    if (
+        select count(*) from game_results
+        where user_id = me and is_bot_game
+          and played_at > now() - interval '1 day'
+    ) >= 400 then return 'too_soon'; end if;
+    if (case p_result when 'won' then 100 else 12 end)
+        + greatest(coalesce(p_draw_cards_played, 0), 0)::bigint * 2
+        + greatest(coalesce(p_biggest_stack_survived, 0), 0)::bigint * 3
+        + greatest(coalesce(p_uno_calls, 0), 0)::bigint * 4 > 260 then
+        return 'bad_result';
+    end if;
 
     -- Ceilings sit well above anything a real game has produced (max seen:
     -- 100 cards played, 25 draw cards, 46-card stack survived).

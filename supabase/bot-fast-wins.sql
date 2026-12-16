@@ -70,7 +70,7 @@ as $$
         (auth.uid() is not null and s.user_id = auth.uid()) as is_me
     from scored s
     order by 1
-    limit max_rows;
+    limit greatest(1, least(coalesce(max_rows, 100), 200));
 $$;
 
 -- alltime_my_rank (source: supabase/leaderboards-alltime.sql)
@@ -175,7 +175,7 @@ as $$
         )::bigint as points,
         greatest(0, extract(day from (now() - max(gr.played_at)))::int) as days_idle
     from game_results gr
-    where gr.user_id = any(ids)
+    where gr.user_id = any(ids[1:300])
     group by gr.user_id;
 $$;
 
