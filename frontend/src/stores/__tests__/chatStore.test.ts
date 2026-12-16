@@ -473,7 +473,7 @@ describe('the chat store', () => {
         })
 
         it('opens the chat asked for before this device was ready', async () => {
-            rpc.mockResolvedValue({ data: { status: 'ok', has_chats: false }, error: null })
+            rpc.mockImplementation(async (name: string) => ({ data: name === 'publish_chat_device' ? { status: 'ok', has_chats: false } : name === 'chat_unread_total' ? 0 : [], error: null }))
             const chat = useChatStore()
             chat.open(KABIR, STRANGER)
             expect(chat.isOpen).toBe(false)
