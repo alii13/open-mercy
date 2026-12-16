@@ -251,7 +251,7 @@ function viewProfile() {
 .acct-overlay {
   position: fixed;
   inset: 0;
-  z-index: var(--z-modal);
+  z-index: var(--z-account);
   display: flex;
   align-items: flex-end;
   justify-content: center;

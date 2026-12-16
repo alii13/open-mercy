@@ -95,6 +95,9 @@
   --z-hand: 200;
   --z-toast: 500;
   --z-modal: 1000;
+  /* The account modal opens from the result screen too, over the quick-chat
+     button (2150 to 2500) and the cup result (2600). */
+  --z-account: 2650;
   /* Asks about something in a sheet, so it sits above every sheet (the player
      card is the highest, at 2600). */
   --z-confirm: 2700;
