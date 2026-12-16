@@ -55,6 +55,8 @@ Not doing: lives or energy, paywalls, fake "3 people are watching", padded wait 
 
 **Changed (2026-11-09, owner).** The first deal now waits 30 seconds, not fifteen, so people have time to sit down. Between hands the wait stays at 15 seconds, after the 10-second result screen, because everyone is already seated (`AUTO_START_MS`, `NEXT_DEAL_MS`).
 
+**Changed (2026-12-16, owner).** The first deal now waits 45 seconds. Between hands the wait stays at 15 seconds.
+
 **Check first.** Whether the game server can run a bot turn inside the Durable Object. Answered: yes, `autoPlayTurn` already plays a turn with the bot brain from the alarm. The solo bot AI lives in the engine package the server already imports, so the question is alarm scheduling, not AI. If it cannot, phase 1 is a client-side "bot table" (solo engine, multiplayer screen) and the public table keeps its current rules until it can.
 
 **Files.** `game-server/src/autoStart.ts` (clock from the first human, deal with house players), `game-server/src/seats.ts` (house seats yield), `shared/lounge.ts` (`PUBLIC_SEATS` becomes a per-table size), `frontend/src/components/PublicTableLounge.vue` and `frontend/src/lounge/scene.js` (house players walk in, the return to the lounge after a hand), `frontend/src/components/game/GameOverModal.vue` (mercy reveal, stay seated), `frontend/src/stores/multiplayerStore.ts` (house roster rendering).

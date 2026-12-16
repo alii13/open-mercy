@@ -728,7 +728,7 @@ export class GameRoomDO {
      * A finished public game goes back to the lounge: the result clears,
      * whoever is still connected keeps their seat, people who left give theirs
      * up, and house seats that have played their hands leave. The next deal
-     * is NEXT_DEAL_MS away: the 30-second wait is for people sitting down,
+     * is NEXT_DEAL_MS away: the 45-second wait is for people sitting down,
      * and everyone here already has.
      */
     private async nextHand(): Promise<void> {

@@ -3,7 +3,7 @@
  * A room's waiting room as the 3D table. Everyone connected stands at the
  * table as their own card; moves, flicks and draws go through the room
  * (`lounge` frames, see shared/lounge.ts) and quick chat shows as bubbles over
- * the cards. The room owns the clock. A public table deals 30 seconds after
+ * the cards. The room owns the clock. A public table deals 45 seconds after
  * the first person sits, with the room filling empty seats on its own, and
  * everyone comes back here after a hand. A private room deals when its host
  * taps START, 4 seconds later. Its room lives on the table: the code up top,
