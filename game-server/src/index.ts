@@ -1871,8 +1871,8 @@ export class GameRoomDO {
             })
             // Every room shares one list, so the same news twice in 5 s is sent once.
             if (body === this.dirSent.body && Date.now() - this.dirSent.at < 5_000) return
-            this.dirSent = { body, at: Date.now() }
-            await directoryStub(this.env).fetch('https://do/dir-register', { method: 'POST', body })
+            const res = await directoryStub(this.env).fetch('https://do/dir-register', { method: 'POST', body })
+            if (res.ok) this.dirSent = { body, at: Date.now() }
         } catch {
             // Directory unreachable — the room plays on regardless.
         }
