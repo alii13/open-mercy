@@ -9,6 +9,7 @@
 
 import { ref, type Directive } from 'vue'
 import { supabase } from '../lib/supabase'
+import { HOVER_OPEN_MS } from '../utils/hover'
 import type { PublicProfile } from './useProfile'
 
 export interface CardPlayer {
@@ -19,9 +20,6 @@ export interface CardPlayer {
     name: string
 }
 
-/** Long enough that crossing a list on the way elsewhere opens nothing and
- *  asks the server nothing. */
-const OPEN_MS = 450
 /** Time to travel from the name onto the card. */
 const CLOSE_MS = 200
 
@@ -74,7 +72,7 @@ function onOver(e: PointerEvent): void {
         if (!el.isConnected || !now?.code) return
         keepProfileCard()
         profileCard.value = { who: { ...now, code: now.code }, anchor: el }
-    }, OPEN_MS)
+    }, HOVER_OPEN_MS)
 }
 
 export const vProfileCard: Directive<HTMLElement, CardPlayer> = {

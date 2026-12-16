@@ -131,7 +131,7 @@ defineExpose({ asking: computed(() => !!followBtn.value?.asking) })
   flex-direction: column;
   gap: var(--spacing-3);
   padding: 20px;
-  border: 1px solid color-mix(in srgb, var(--rank) 50%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-lg);
   background:
     radial-gradient(260px 150px at 18% 0%, color-mix(in srgb, var(--rank) 20%, transparent), transparent),

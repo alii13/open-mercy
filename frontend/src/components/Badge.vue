@@ -7,7 +7,7 @@
         :role="link ? 'button' : undefined"
         :tabindex="link ? 0 : undefined"
         :aria-label="ariaLabel"
-        @mouseenter="openTip"
+        @mouseenter="scheduleOpen"
         @mouseleave="scheduleClose"
         @focusin="openTip"
         @focusout="scheduleClose"
@@ -59,6 +59,7 @@ import { BADGE_ART } from '../utils/badgeArt'
 import { BADGES, badgeSlug } from '../utils/badges'
 import { navigate } from '../utils/routes'
 import PresenceDot from './PresenceDot.vue'
+import { HOVER_OPEN_MS } from '../utils/hover'
 import { presenceLabel, presenceState } from '../utils/relativeTime'
 
 const props = withDefaults(
@@ -108,11 +109,24 @@ const rootEl = ref<HTMLElement | null>(null)
 const tipOpen = ref(false)
 const tipStyle = ref<Record<string, string>>({})
 let closeTimer: ReturnType<typeof setTimeout> | null = null
+let openTimer: ReturnType<typeof setTimeout> | null = null
 
 function cancelClose() {
     if (closeTimer) { clearTimeout(closeTimer); closeTimer = null }
 }
+function cancelOpen() {
+    if (openTimer) { clearTimeout(openTimer); openTimer = null }
+}
+/** A tap also raises mouseenter, and a tap is meant: only a mouse waits. */
+function scheduleOpen() {
+    cancelClose()
+    if (tipOpen.value) return
+    if (!window.matchMedia('(hover: hover)').matches) { openTip(); return }
+    cancelOpen()
+    openTimer = setTimeout(openTip, HOVER_OPEN_MS)
+}
 function openTip() {
+    cancelOpen()
     cancelClose()
     const el = rootEl.value
     if (!el) return
@@ -127,6 +141,7 @@ function openTip() {
     tipOpen.value = true
 }
 function scheduleClose() {
+    cancelOpen()
     cancelClose()
     closeTimer = setTimeout(() => { tipOpen.value = false }, 160)
 }
@@ -138,11 +153,12 @@ function goToBadges() {
 function onActivate(e: Event) {
     if (!props.link) return
     e.stopPropagation()
+    cancelOpen()
     cancelClose()
     tipOpen.value = false
     navigate({ name: 'badges', badge: badgeSlug(props.badge) })
 }
-onUnmounted(cancelClose)
+onUnmounted(() => { cancelOpen(); cancelClose() })
 </script>
 
 <style scoped>
