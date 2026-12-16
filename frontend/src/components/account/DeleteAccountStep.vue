@@ -43,7 +43,7 @@ defineProps<{ wide?: boolean }>()
 defineEmits<{ keep: [] }>()
 
 // What supabase/delete-account.sql and the photo cleanup actually remove.
-const LOSES = ['Your name, profile and photo', 'Every game, stat and badge', 'Your friends list']
+const LOSES = ['Your name, profile and photo', 'Every game, stat and badge', 'Who you follow, and who follows you']
 
 const authStore = useAuthStore()
 const name = computed(() => authStore.username)

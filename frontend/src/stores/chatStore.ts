@@ -1,12 +1,18 @@
 /**
- * Friend chat (supabase/friend-chat.sql).
+ * Chat (supabase/friend-chat.sql).
  *
- * Real time with no polling. Each player with at least one friend holds one
- * receive-only channel, chat:<their id>, where the server pushes new messages
- * and read receipts, and announces themselves on online:<their id>. Opening a
- * chat adds two more for as long as it stays open: the pair channel (typing,
- * and whether the friend has this chat open) and the friend's online channel.
- * A player with no friends opens nothing.
+ * Anyone can write to anyone. Someone who does not follow you lands in your
+ * Requests until you accept them; `active.can` says which side of that rule the
+ * open chat is on.
+ *
+ * Real time with no polling. Every signed-in player publishes a device key, so
+ * they can be written to. Those who can be written to live - they follow
+ * someone, or have a chat - also hold one receive-only channel, chat:<their
+ * id>, where the server pushes new messages and read receipts, and announce
+ * themselves on online:<their id>. A new request arrives as a notification
+ * instead. Opening a chat adds two more for as long as it stays open: the pair
+ * channel (typing, and whether they have this chat open) and their online
+ * channel.
  *
  * Reads happen once: the unread count at load, the chat list when it opens,
  * a conversation when it opens. After that every change arrives live.
@@ -17,13 +23,14 @@ import { computed, ref, watch } from 'vue'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { useAuthStore } from './authStore'
+import { useNotificationStore } from './notificationStore'
 import { useSocialStore } from './socialStore'
 import { soundEffects } from '../composables/useSoundEffects'
 import { decryptMessage, encryptMessage, exportPublicKey, type DeviceTarget, type SealedMessage } from '../utils/chatCrypto'
 import { loadDevice, type DeviceIdentity } from '../utils/deviceKeys'
 import {
     dmTopic, mergeIncoming, mergeOutgoing, withReadReceipt,
-    type ChatMessage, type ChatRow, type IncomingMessage, type SealedParts,
+    type CanWrite, type ChatMessage, type ChatRow, type IncomingMessage, type SealedParts,
 } from '../utils/chat'
 
 /** A send with no answer by now is shown as not sent, with a retry. */
@@ -37,13 +44,34 @@ const DEVICES_MS = 60_000
 /** An unknown sender device forces a re-read, but no more often than this. */
 const DEVICES_REFRESH_MS = 10_000
 
+/** A device key is published again at most this often. */
+const KEY_FRESH_MS = 24 * 3600_000
+const keyStamp = (uid: string) => `om:chat-key:${uid}`
+/** Set once this player has any chat: they hold the live channel from load. */
+const usedFlag = (uid: string) => `om:chat-used:${uid}`
+function stored(key: string): string | null {
+    try { return localStorage.getItem(key) } catch { return null }
+}
+function store(key: string, value: string): void {
+    try { localStorage.setItem(key, value) } catch { /* private mode: asked again next visit */ }
+}
+
+/** Enough of someone to open a chat with them before any message exists. */
+export interface ChatPerson {
+    user_id: string
+    username: string
+    share_code: string | null
+    last_seen_at?: string | null
+}
+
 type Listener = (m: IncomingMessage) => void
 
 export const useChatStore = defineStore('chat', () => {
     const authStore = useAuthStore()
     const social = useSocialStore()
+    const notifications = useNotificationStore()
 
-    /** False until chat_unread_total answers: an unrun SQL file hides every chat surface. */
+    /** False until this device's key is published: an unrun SQL file hides every chat surface. */
     const available = ref(false)
     const unreadTotal = ref(0)
     const chats = ref<ChatRow[]>([])
@@ -52,6 +80,8 @@ export const useChatStore = defineStore('chat', () => {
     /** The chat screen (phone) or drawer (desktop) is showing. */
     const isOpen = ref(false)
     const activeId = ref<string | null>(null)
+    /** The panel is on the Requests list. */
+    const showRequests = ref(false)
     const messages = ref<ChatMessage[]>([])
     const historyLoaded = ref(false)
     /** The friend is typing in this chat; clears itself a few seconds after the last signal. */
@@ -88,23 +118,46 @@ export const useChatStore = defineStore('chat', () => {
     let openSeq = 0
     /** Live messages open one at a time, so they land in the order they arrived. */
     let inbox: Promise<void> = Promise.resolve()
-    /** The friend as the chat was opened, kept for a header after they leave every list. */
+    /** Who the chat was opened with, kept for a header after they leave every list. */
     let openedAs: NonNullable<ReturnType<typeof findActive>> | null = null
 
     const me = computed(() => authStore.user?.id ?? null)
-    const hasFriends = computed(() => social.friends.length > 0)
+    /** Someone opened from a profile, with no chat and no follow between you yet. */
+    const person = ref<ChatPerson | null>(null)
+    /** Asked for before this device's key was ready. */
+    let wanted: ChatPerson | null = null
+    /** What the server said about writing to someone, until the list is read again. */
+    const told = ref<Map<string, CanWrite>>(new Map())
+    const tell = (id: string, can: CanWrite) => { told.value = new Map(told.value).set(id, can) }
+
+    /** Following them answers their request. */
+    const isRequest = (r: ChatRow) => r.is_request && !social.relation(r.friend_id).iFollow
+    const requests = computed(() => chats.value.filter(isRequest))
+    const inboxChats = computed(() => chats.value.filter(r => !isRequest(r)))
+    /** Requests the player has not been shown yet, for the red counts. */
+    const newRequests = computed(() => notifications.unread
+        .filter(n => n.kind === 'message' && !social.relation(n.actor_id).iFollow).length)
+
+    function canWrite(id: string): CanWrite {
+        const rel = social.relation(id)
+        if (rel.blocked) return 'blocked'
+        if (rel.followsMe) return 'open'
+        return told.value.get(id) ?? chats.value.find(r => r.friend_id === id)?.can_write ?? 'request'
+    }
+
     function findActive(id: string) {
         const row = chats.value.find(r => r.friend_id === id)
-        const friend = social.friends.find(f => f.user_id === id)
-        if (!row && !friend) return null
+        const known = social.rows.find(f => f.user_id === id) ?? (person.value?.user_id === id ? person.value : undefined)
+        if (!row && !known) return null
         return {
             friend_id: id,
-            username: friend?.username ?? row!.username,
-            share_code: friend?.share_code ?? row?.share_code ?? null,
-            skin: friend?.skin ?? row?.skin ?? null,
-            last_seen_at: friend?.last_seen_at ?? row?.last_seen_at ?? null,
-            is_friend: !!friend,
-            friends_since: friend?.created_at ?? null,
+            username: known?.username ?? row!.username,
+            share_code: known?.share_code ?? row?.share_code ?? null,
+            skin: row?.skin ?? null,
+            last_seen_at: known?.last_seen_at ?? row?.last_seen_at ?? null,
+            can: canWrite(id),
+            is_request: !!row && isRequest(row),
+            mutual: social.relation(id).iFollow && social.relation(id).followsMe,
         }
     }
     const active = computed(() => {
@@ -112,8 +165,8 @@ export const useChatStore = defineStore('chat', () => {
         if (!id) return null
         const found = findActive(id)
         if (found) return found
-        // Unfriended before any message reached the list: keep the header, closed.
-        return openedAs?.friend_id === id ? { ...openedAs, is_friend: false, friends_since: null } : null
+        // Gone from every list meanwhile: keep the header.
+        return openedAs?.friend_id === id ? { ...openedAs, can: canWrite(id), is_request: false, mutual: false } : null
     })
 
     function setTyping(on: boolean): void {
@@ -127,20 +180,45 @@ export const useChatStore = defineStore('chat', () => {
         return () => listeners.delete(fn)
     }
 
-    // --- Channels you hold while you have friends -----------------------------
+    // --- This device, and the channels it holds --------------------------------
 
-    async function start(uid: string): Promise<void> {
+    /** Publishes this device's key, so anyone can write to this player. */
+    async function prepare(uid: string): Promise<void> {
         const s = session
-        const { data, error } = await supabase.rpc('chat_unread_total')
-        if (error || s !== session) return
         const mine = await loadDevice(uid)
         if (!mine || s !== session) return
         const pub = await exportPublicKey(mine.keys.publicKey)
-        const reg = await supabase.rpc('register_chat_device', { p_device: mine.id, p_public_key: pub })
-        if (reg.error || reg.data !== 'ok' || s !== session) return
+        const stamp = stored(keyStamp(uid))?.split('|') ?? []
+        if (stamp[0] !== mine.id || Date.now() - Number(stamp[1]) > KEY_FRESH_MS) {
+            const { data, error } = await supabase.rpc('publish_chat_device', { p_device: mine.id, p_public_key: pub })
+            const answer = data as { status?: string; has_chats?: boolean } | null
+            if (error || answer?.status !== 'ok' || s !== session) return
+            store(keyStamp(uid), `${mine.id}|${Date.now()}`)
+            // A new phone does not know yet, and someone who follows nobody would
+            // never go live.
+            if (answer.has_chats) chatted()
+        }
+        if (s !== session) return
         device = mine
         devicePublic = pub
         available.value = true
+        if (wanted) { const who = wanted; wanted = null; open(who.user_id, who) }
+    }
+
+    /** True once this player has a chat, kept on the device across visits. */
+    const hasChats = ref(false)
+    function chatted(): void {
+        if (hasChats.value || !me.value) return
+        hasChats.value = true
+        store(usedFlag(me.value), '1')
+    }
+    /** A message can land in their chats without a request first. */
+    const reachableLive = computed(() => available.value && (social.following.length > 0 || hasChats.value || isOpen.value))
+
+    async function connect(uid: string): Promise<void> {
+        const s = session
+        const { data, error } = await supabase.rpc('chat_unread_total')
+        if (error || s !== session || ownChannel) return
         unreadTotal.value = typeof data === 'number' ? data : 0
 
         ownChannel = supabase
@@ -148,6 +226,8 @@ export const useChatStore = defineStore('chat', () => {
             .on('broadcast', { event: 'message' }, ({ payload }) => receiveSealed(payload as IncomingMessage))
             .on('broadcast', { event: 'read' }, ({ payload }) => {
                 const p = payload as { reader: string; read_at: string }
+                // Only someone who accepted you sends one.
+                tell(p.reader, 'open')
                 if (p.reader === activeId.value) messages.value = withReadReceipt(messages.value, p.read_at)
             })
         let joinedOnce = false
@@ -169,12 +249,19 @@ export const useChatStore = defineStore('chat', () => {
 
     function stop(): void {
         session++
+        chatsSeq++
+        loading = null
         leaveChat()
         device = null
         devicePublic = ''
         devices.clear()
         deviceLoads.clear()
         missed.value = { count: 0, from: [] }
+        told.value = new Map()
+        person.value = null
+        wanted = null
+        hasChats.value = false
+        showRequests.value = false
         for (const ch of [ownChannel, onlineChannel]) if (ch) void supabase.removeChannel(ch)
         ownChannel = null
         onlineChannel = null
@@ -185,10 +272,21 @@ export const useChatStore = defineStore('chat', () => {
         isOpen.value = false
     }
 
-    watch(() => (me.value && hasFriends.value ? me.value : null), (uid, prev) => {
+    watch(me, (uid, prev) => {
         if (prev) stop()
-        if (uid) void start(uid)
+        if (!uid) return
+        hasChats.value = stored(usedFlag(uid)) === '1'
+        void prepare(uid)
     }, { immediate: true })
+    watch(reachableLive, (on) => { if (on && me.value && !ownChannel) void connect(me.value) }, { immediate: true })
+    // Their unread messages leave the count, wherever the block was pressed.
+    watch(() => social.blocked.length, () => {
+        if (!ownChannel) return
+        void refreshUnread()
+        if (chatsLoaded.value) void loadChats()
+    })
+    // A request is told by its notification, not pushed as a message.
+    watch(() => notifications.items.find(n => n.kind === 'message')?.id, (id) => { if (id && chatsLoaded.value) void loadChats() })
 
     async function refreshUnread(): Promise<void> {
         const s = session
@@ -262,6 +360,8 @@ export const useChatStore = defineStore('chat', () => {
     function receive(m: IncomingMessage): void {
         const inChat = isOpen.value && activeId.value === m.sender_id
         const seeing = inChat && (typeof document === 'undefined' || document.visibilityState === 'visible')
+        tell(m.sender_id, 'open')
+        chatted()
         chats.value = mergeIncoming(chats.value, m, seeing)
         if (inChat) {
             setTyping(false)
@@ -308,9 +408,20 @@ export const useChatStore = defineStore('chat', () => {
 
     // --- The list --------------------------------------------------------------
 
-    async function loadChats(): Promise<void> {
+    /** Bumped when an answer here makes a list on its way out of date. */
+    let chatsSeq = 0
+    let loading: Promise<void> | null = null
+
+    function loadChats(): Promise<void> {
+        const run = readChats().finally(() => { if (loading === run) loading = null })
+        loading = run
+        return run
+    }
+
+    async function readChats(): Promise<void> {
         const s = session
-        const { data, error } = await supabase.rpc('my_chats')
+        const seq = ++chatsSeq
+        const { data, error } = await supabase.rpc('my_conversations')
         const uid = me.value
         if (error || s !== session || !uid) return
         const rows = await Promise.all(((data ?? []) as ChatRow[]).map(async r => {
@@ -318,7 +429,7 @@ export const useChatStore = defineStore('chat', () => {
             const words = await unseal({ body: r.last_body, iv: r.last_iv ?? null, keys: r.last_keys ?? null, from_device: r.last_from_device ?? null }, r.last_from_me ? uid : r.friend_id)
             return { ...r, last_body: words ?? '', last_locked: words === null }
         }))
-        if (s !== session) return
+        if (s !== session || seq !== chatsSeq) return
         // Messages that arrived or were sent while this loaded are newer than the snapshot.
         const live = new Map(chats.value.map(r => [r.friend_id, r]))
         const merged = rows.map(r => {
@@ -329,10 +440,15 @@ export const useChatStore = defineStore('chat', () => {
         const extra = chats.value.filter(r => !rows.some(x => x.friend_id === r.friend_id))
         chats.value = [...extra, ...merged].sort((a, b) => b.last_at.localeCompare(a.last_at))
         chatsLoaded.value = true
-        unreadTotal.value = chats.value.reduce((n, r) => n + r.unread, 0)
+        // The list is newer than anything said about one person before it.
+        told.value = new Map()
+        if (chats.value.length) chatted()
+        unreadTotal.value = inboxChats.value.reduce((n, r) => n + r.unread, 0)
     }
 
-    function open(friendId?: string): void {
+    function open(friendId?: string, who?: ChatPerson): void {
+        if (who) person.value = who
+        if (!available.value) { wanted = who ?? null; return }
         isOpen.value = true
         if (!chatsLoaded.value) void loadChats()
         if (friendId) void openChat(friendId)
@@ -341,6 +457,7 @@ export const useChatStore = defineStore('chat', () => {
     function close(): void {
         leaveChat()
         isOpen.value = false
+        showRequests.value = false
     }
 
     // --- One conversation ------------------------------------------------------
@@ -359,23 +476,14 @@ export const useChatStore = defineStore('chat', () => {
         friendOnline.value = null
         friendReachable.value = null
 
-        await loadHistory(uid, friendId, stale)
+        // The list says whether this is a request, which decides what the chat offers.
+        await Promise.all([loadHistory(uid, friendId, stale), chatsLoaded.value ? null : loading ?? loadChats()])
         if (stale()) return
         historyLoaded.value = true
         scheduleRead(0)
         void checkReachable(friendId, stale, true)
 
-        pairChannel = supabase
-            .channel(dmTopic(uid, friendId), { config: { private: true, presence: { key: uid } } })
-            .on('broadcast', { event: 'typing' }, ({ payload }) => {
-                if ((payload as { from?: string }).from === friendId) setTyping(true)
-            })
-            .on('presence', { event: 'sync' }, () => {
-                friendHere.value = !!pairChannel && friendId in pairChannel.presenceState()
-            })
-        pairChannel.subscribe((status: string) => {
-            if (status === 'SUBSCRIBED') void pairChannel?.track({ at: Date.now() })
-        })
+        joinPair(uid, friendId)
 
         friendOnlineChannel = supabase
             .channel(`online:${friendId}`, { config: { private: true } })
@@ -384,6 +492,32 @@ export const useChatStore = defineStore('chat', () => {
             })
         friendOnlineChannel.subscribe()
     }
+
+    /** Typing, and whether they are in this chat. Only where both write freely:
+     *  someone in Requests is not told anything until they are accepted. */
+    function joinPair(uid: string, friendId: string): void {
+        if (pairChannel || active.value?.can !== 'open' || active.value.is_request) return
+        pairChannel = supabase
+            .channel(dmTopic(uid, friendId), { config: { private: true, presence: { key: uid } } })
+            .on('broadcast', { event: 'typing' }, ({ payload }) => {
+                if ((payload as { from?: string }).from === friendId) setTyping(true)
+            })
+            .on('presence', { event: 'sync' }, () => {
+                friendHere.value = !!pairChannel && friendId in pairChannel.presenceState()
+            })
+        const ch = pairChannel
+        ch.subscribe((status: string) => {
+            if (status === 'SUBSCRIBED') void ch.track({ at: Date.now() })
+            // Refused until both have written: the next send tries again.
+            else if (status === 'CHANNEL_ERROR' && pairChannel === ch) {
+                pairChannel = null
+                void supabase.removeChannel(ch)
+            }
+        })
+    }
+    watch(() => [active.value?.can, active.value?.is_request], () => {
+        if (me.value && activeId.value && historyLoaded.value) joinPair(me.value, activeId.value)
+    })
 
     /** Reads the chat from the server and merges it with what is on screen. */
     async function loadHistory(uid: string, friendId: string, stale: () => boolean): Promise<void> {
@@ -448,7 +582,8 @@ export const useChatStore = defineStore('chat', () => {
 
     async function markRead(): Promise<void> {
         const id = activeId.value
-        if (!id) return
+        // Looking at a request is not answering it.
+        if (!id || active.value?.is_request) return
         const row = chats.value.find(r => r.friend_id === id)
         if (row?.unread) {
             unreadTotal.value = Math.max(0, unreadTotal.value - row.unread)
@@ -486,14 +621,18 @@ export const useChatStore = defineStore('chat', () => {
         }
         const timeout = new Promise<{ status: 'timeout' }>(resolve => setTimeout(() => resolve({ status: 'timeout' }), SEND_TIMEOUT_MS))
         const call = supabase.rpc('send_chat_message', { p_to: friendId, p_client_id: clientId, ...payload })
-            .then(({ data, error }) => (error ? { status: 'failed' } : (data as { status: string; message?: Partial<ChatMessage> })))
+            .then(({ data, error }) => (error ? { status: 'failed' } : (data as { status: string; request?: boolean; message?: Partial<ChatMessage> })))
         const res = await Promise.race([call, timeout])
         // Signed out meanwhile: nothing here belongs to the next account.
         if (s !== session) return
         if (res.status === 'sent' && 'message' in res && res.message) {
             // The list shows a message once it is really sent, never one that failed.
             const sent = messages.value.find(m => m.client_id === clientId)
-            chats.value = mergeOutgoing(chats.value, friend, {
+            const can = 'request' in res && res.request ? 'waiting' as const : 'open' as const
+            tell(friendId, can)
+            chatted()
+            if (me.value && activeId.value === friendId) joinPair(me.value, friendId)
+            chats.value = mergeOutgoing(chats.value, friend, can, {
                 ...(sent ?? { id: null, client_id: clientId, from_me: true, read_at: null, state: 'sent' as const }),
                 kind: 'room' in what ? 'invite' : 'text',
                 body: 'room' in what ? '' : what.text,
@@ -501,7 +640,7 @@ export const useChatStore = defineStore('chat', () => {
                 created_at: res.message.created_at ?? new Date().toISOString(),
             })
         }
-        if (res.status === 'not_friends') void social.refresh()
+        if (res.status === 'waiting' || res.status === 'blocked') tell(friendId, res.status)
         messages.value = messages.value.map(m => {
             if (m.client_id !== clientId) return m
             if (res.status === 'sent' && 'message' in res && res.message) {
@@ -514,7 +653,7 @@ export const useChatStore = defineStore('chat', () => {
     function send(text: string): void {
         const body = text.trim()
         const friend = active.value
-        if (!body || !friend || !friend.is_friend) return
+        if (!body || !friend || (friend.can !== 'open' && friend.can !== 'request')) return
         const m: ChatMessage = {
             id: null, client_id: crypto.randomUUID(), from_me: true, kind: 'text', body, room_code: null,
             created_at: new Date().toISOString(), read_at: null, state: 'sending',
@@ -528,7 +667,7 @@ export const useChatStore = defineStore('chat', () => {
 
     /** Takes the friend, not the open chat: opening the room closes the chat first. */
     function sendInvite(roomCode: string, friend: Target): void {
-        if (!friend.is_friend) return
+        if (friend.can !== 'open') return
         const m: ChatMessage = {
             id: null, client_id: crypto.randomUUID(), from_me: true, kind: 'invite', body: '', room_code: roomCode,
             created_at: new Date().toISOString(), read_at: null, state: 'sending',
@@ -540,11 +679,52 @@ export const useChatStore = defineStore('chat', () => {
     /** Same client id as the first try, so a send that did land is never stored twice. */
     function retry(clientId: string): void {
         const m = messages.value.find(x => x.client_id === clientId)
-        // No longer friends: trying again cannot work.
         const friend = active.value
-        if (!m || !friend || m.state !== 'failed' || m.error === 'not_friends') return
+        if (!m || !friend || m.state !== 'failed') return
+        // Trying again cannot work.
+        if (friend.can !== 'open' && friend.can !== 'request') return
         messages.value = messages.value.map(x => (x.client_id === clientId ? { ...x, state: 'sending' as const, error: undefined } : x))
         void deliver(clientId, m.kind === 'invite' ? { room: m.room_code ?? '' } : { text: m.body }, friend)
+    }
+
+    // --- Requests ---------------------------------------------------------------
+
+    const theirs = (id: string) => (n: { kind: string; actor_id: string }) => n.kind === 'message' && n.actor_id === id
+    /** A list on its way was read before this answer: read it again. */
+    function outdated(): void {
+        chatsSeq++
+        if (loading) void loadChats()
+    }
+
+    /** Moves them into your chats. From here they see when you have read. */
+    async function acceptRequest(id: string): Promise<boolean> {
+        const { data, error } = await supabase.rpc('accept_chat_request', { p_user: id })
+        if (error || (data !== 'accepted' && data !== 'not_found')) return false
+        tell(id, 'open')
+        outdated()
+        void notifications.markRead(theirs(id))
+        // Never in the total, so reading it takes nothing off.
+        chats.value = chats.value.map(r => (r.friend_id === id ? { ...r, is_request: false, can_write: 'open' as const, unread: 0 } : r))
+        showRequests.value = false
+        if (activeId.value === id) scheduleRead(0)
+        return true
+    }
+
+    /** Throws their message away. They are not told. */
+    async function deleteRequest(id: string): Promise<boolean> {
+        const { data, error } = await supabase.rpc('delete_chat_request', { p_user: id })
+        if (error || (data !== 'deleted' && data !== 'not_found')) return false
+        forget(id)
+        return true
+    }
+
+    /** Off the list and out of the open chat, after a delete or a block. */
+    function forget(id: string): void {
+        outdated()
+        notifications.drop(theirs(id))
+        if (activeId.value === id) leaveChat()
+        chats.value = chats.value.filter(r => r.friend_id !== id)
+        if (!requests.value.length) showRequests.value = false
     }
 
     function typing(): void {
@@ -556,7 +736,7 @@ export const useChatStore = defineStore('chat', () => {
 
     return {
         available, unreadTotal, chats, chatsLoaded, isOpen, activeId, messages, historyLoaded,
-        friendHere, friendOnline, friendReachable, theyAreTyping, active, hasFriends,
-        onChatMessage, takeMissed, loadChats, open, close, openChat, leaveChat, send, sendInvite, retry, typing, markRead,
+        friendHere, friendOnline, friendReachable, theyAreTyping, active, requests, inboxChats, newRequests, showRequests, canWrite,
+        onChatMessage, takeMissed, loadChats, open, close, openChat, leaveChat, send, sendInvite, retry, typing, markRead, acceptRequest, deleteRequest, forget,
     }
 })

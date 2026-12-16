@@ -16,7 +16,7 @@ export function openAccountModal(step: AccountStep = 'home'): void {
 }
 
 /** The button a claim started from, for analytics. */
-export type ClaimFrom = 'lobby' | 'menu' | 'streak' | 'result' | 'cup' | 'photo' | 'account'
+export type ClaimFrom = 'lobby' | 'menu' | 'streak' | 'result' | 'cup' | 'photo' | 'account' | 'follow'
 
 const CLAIM_FROM_KEY = 'om_claim_from'
 let openedFrom: ClaimFrom | null = null

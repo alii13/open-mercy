@@ -43,77 +43,15 @@ alter table friendships drop constraint if exists friendships_status_check;
 alter table friendships add constraint friendships_status_check
     check (status in ('pending', 'accepted', 'blocked', 'declined'));
 
+-- True when both sides pressed block. With room for only one blocker, the
+-- second block was lost, and the first side could lift its own and come back.
+alter table friendships add column if not exists blocked_both boolean not null default false;
+
 alter table friendships enable row level security;
 
 -- --- Writes -----------------------------------------------------------------
 
--- Ask to be friends. Returns one of: sent, accepted, already, blocked, self,
--- rate_limited. A request to someone who already asked you accepts theirs -
--- two people pressing ADD at the same time should end as friends, not as two
--- pending rows nobody can resolve.
-
-create or replace function public.send_friend_request(p_user uuid)
-returns text
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-    me uuid := auth.uid();
-    existing friendships%rowtype;
-    sent_today int;
-begin
-    if me is null then return 'unauthorized'; end if;
-    if p_user is null or p_user = me then return 'self'; end if;
-
-    if not exists (select 1 from profiles where id = p_user) then return 'not_found'; end if;
-
-    select * into existing from friendships
-    where least(requester_id, addressee_id) = least(me, p_user)
-      and greatest(requester_id, addressee_id) = greatest(me, p_user);
-
-    -- Tested on the row, not on FOUND: FOUND belongs to the last statement
-    -- that set it, and anything added above this line would silently move it.
-    if existing.requester_id is not null then
-        if existing.status = 'blocked' then return 'blocked'; end if;
-        if existing.status = 'accepted' then return 'already'; end if;
-        if existing.status = 'declined' then
-            -- A refusal holds for a week. Long enough that DECLINE means
-            -- something, short enough that it is not a life sentence.
-            if existing.responded_at > now() - interval '7 days' then return 'declined'; end if;
-            update friendships
-            set requester_id = me, addressee_id = p_user, status = 'pending',
-                created_at = now(), responded_at = null
-            where requester_id = existing.requester_id and addressee_id = existing.addressee_id;
-            return 'sent';
-        end if;
-        -- Pending: theirs to me becomes friendship, mine to them stays put.
-        if existing.addressee_id = me then
-            update friendships set status = 'accepted', responded_at = now()
-            where requester_id = existing.requester_id and addressee_id = existing.addressee_id;
-            return 'accepted';
-        end if;
-        return 'already';
-    end if;
-
-    -- A cap on strangers asked per day. The number is deliberately generous:
-    -- it is here to stop a script, not a sociable player.
-    --
-    -- Declined rows count. They used to be deleted, which meant a burst of
-    -- refusals handed the sender their slots straight back - the cap only
-    -- ever bit someone nobody had answered yet.
-    select count(*) into sent_today from friendships
-    where requester_id = me and created_at > now() - interval '24 hours';
-    if sent_today >= 20 then return 'rate_limited'; end if;
-
-    insert into friendships (requester_id, addressee_id, status)
-    values (me, p_user, 'pending');
-    return 'sent';
-end;
-$$;
-
-revoke execute on function public.send_friend_request(uuid) from public, anon;
-grant execute on function public.send_friend_request(uuid) to authenticated;
+-- send_friend_request lives in follow.sql: asking is following.
 
 -- Answer a request addressed to me. Declining keeps the row as 'declined'
 -- rather than deleting it: a deleted refusal let the same person ask again
@@ -132,16 +70,26 @@ declare
 begin
     if me is null then return 'unauthorized'; end if;
 
+    -- The locks follow_player takes, in its order, so an unfollow in this moment
+    -- cannot turn an accept into a new follow.
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || me::text, 0));
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || least(me, p_user)::text || greatest(me, p_user)::text, 0));
+
+    -- Accepting is following back, so it goes through follow_player (follow.sql)
+    -- and its rules.
     if p_accept then
-        update friendships set status = 'accepted', responded_at = now()
-        where requester_id = p_user and addressee_id = me and status = 'pending';
-        if not found then return 'not_found'; end if;
+        if not exists (
+            select 1 from friendships
+            where requester_id = p_user and addressee_id = me and status = 'pending'
+        ) then return 'not_found'; end if;
+        if follow_player(p_user) not in ('followed', 'already') then return 'failed'; end if;
         return 'accepted';
     end if;
 
     update friendships set status = 'declined', responded_at = now()
     where requester_id = p_user and addressee_id = me and status = 'pending';
     if not found then return 'not_found'; end if;
+    perform unnotify(p_user => me, p_actor => p_user, p_kind => 'follow');
     return 'declined';
 end;
 $$;
@@ -149,8 +97,9 @@ $$;
 revoke execute on function public.respond_friend_request(uuid, boolean) from public, anon;
 grant execute on function public.respond_friend_request(uuid, boolean) to authenticated;
 
--- Block. Overwrites whatever the pair had, including an accepted friendship,
--- and send_friend_request refuses both directions afterwards.
+-- Block. Overwrites whatever the pair had, including a follow both ways, and
+-- follow_player refuses both directions afterwards. Both sides can block: each
+-- block stands until the side that placed it lifts it.
 
 create or replace function public.block_player(p_user uuid)
 returns text
@@ -160,23 +109,36 @@ set search_path = public
 as $$
 declare
     me uuid := auth.uid();
+    pair friendships%rowtype;
 begin
     if me is null then return 'unauthorized'; end if;
     if p_user is null or p_user = me then return 'self'; end if;
 
-    if exists (
-        select 1 from friendships
-        where status = 'blocked' and blocked_by <> me
-          and least(requester_id, addressee_id) = least(me, p_user)
-          and greatest(requester_id, addressee_id) = greatest(me, p_user)
-    ) then return 'blocked'; end if;
+    -- The same lock as follow_player, so a follow in this moment cannot make
+    -- the block fail.
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || least(me, p_user)::text || greatest(me, p_user)::text, 0));
+
+    select * into pair from friendships
+    where least(requester_id, addressee_id) = least(me, p_user)
+      and greatest(requester_id, addressee_id) = greatest(me, p_user)
+    for update;
+
+    if pair.status = 'blocked' then
+        if pair.blocked_by <> me then
+            update friendships set blocked_both = true
+            where requester_id = pair.requester_id and addressee_id = pair.addressee_id;
+        end if;
+        return 'blocked';
+    end if;
 
     delete from friendships
-    where least(requester_id, addressee_id) = least(me, p_user)
-      and greatest(requester_id, addressee_id) = greatest(me, p_user);
+    where requester_id = pair.requester_id and addressee_id = pair.addressee_id;
 
     insert into friendships (requester_id, addressee_id, status, blocked_by, responded_at)
     values (me, p_user, 'blocked', me, now());
+    perform unnotify(me, p_user);
+    perform unnotify(p_user, me);
+    perform drop_chat_request(me, p_user);
     return 'blocked';
 end;
 $$;
@@ -196,6 +158,14 @@ declare
     me uuid := auth.uid();
 begin
     if me is null then return 'unauthorized'; end if;
+
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || least(me, p_user)::text || greatest(me, p_user)::text, 0));
+
+    update friendships set blocked_by = p_user, blocked_both = false
+    where status = 'blocked' and blocked_both
+      and least(requester_id, addressee_id) = least(me, p_user)
+      and greatest(requester_id, addressee_id) = greatest(me, p_user);
+    if found then return 'unblocked'; end if;
 
     delete from friendships
     where status = 'blocked' and blocked_by = me
@@ -246,7 +216,7 @@ as $$
       on p.id = case when f.requester_id = auth.uid() then f.addressee_id else f.requester_id end
     where (f.requester_id = auth.uid() or f.addressee_id = auth.uid())
       and f.status <> 'declined'
-      and (f.status <> 'blocked' or f.blocked_by = auth.uid())
+      and (f.status <> 'blocked' or f.blocked_by = auth.uid() or f.blocked_both)
     order by f.created_at desc
 $$;
 
@@ -274,11 +244,15 @@ declare
 begin
     if me is null then return 'unauthorized'; end if;
 
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || least(me, p_user)::text || greatest(me, p_user)::text, 0));
+
     delete from friendships
     where status in ('accepted', 'pending')
       and least(requester_id, addressee_id) = least(me, p_user)
       and greatest(requester_id, addressee_id) = greatest(me, p_user);
     if not found then return 'not_found'; end if;
+    perform unnotify(p_user => me, p_actor => p_user, p_kind => 'follow');
+    perform unnotify(p_user => p_user, p_actor => me, p_kind => 'follow');
     return 'removed';
 end;
 $$;

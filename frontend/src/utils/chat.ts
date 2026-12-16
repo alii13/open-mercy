@@ -1,9 +1,16 @@
 /**
- * Friend chat (supabase/friend-chat.sql): the pure parts the store and the
+ * Chat (supabase/friend-chat.sql): the pure parts the store and the
  * screens share. Nothing here talks to the network.
  */
 
 export type ChatKind = 'text' | 'invite'
+
+/**
+ * Whether you can write to someone. `open`: it lands in their chats.
+ * `request`: they do not follow you, so the first one goes to their Requests.
+ * `waiting`: they have that one and have not answered.
+ */
+export type CanWrite = 'open' | 'request' | 'waiting' | 'blocked'
 
 /** One message in a conversation, as the screen holds it. */
 export interface ChatMessage {
@@ -30,14 +37,16 @@ export interface SealedParts {
     from_device: string | null
 }
 
-/** One row of my_chats(). */
+/** One row of my_conversations(). */
 export interface ChatRow {
     friend_id: string
     username: string
     share_code: string | null
     skin: string | null
     last_seen_at: string | null
-    is_friend: boolean
+    can_write: CanWrite
+    /** Their message waits in your Requests. */
+    is_request: boolean
     last_kind: ChatKind
     /** The last message's words once opened on this device; sealed until then. */
     last_body: string
@@ -99,7 +108,10 @@ export function statusLabel(m: ChatMessage): { text: string; seen: boolean; fail
     if (m.state === 'failed') {
         const text = m.error === 'rate_limited' ? 'Not sent. Slow down a moment'
             : m.error === 'no_device' ? 'Not sent. They need to open Open Mercy first'
-            : m.error === 'not_friends' ? "Not sent. You're no longer friends"
+            : m.error === 'waiting' ? 'Not sent. They have to accept your first message'
+            : m.error === 'blocked' ? "Not sent. You can't message this player"
+            : m.error === 'daily_limit' ? "Not sent. That's enough new people for today"
+            : m.error === 'register_first' ? 'Not sent. Claim your account to message someone new'
             : 'Not sent. Tap to try again'
         return { text, seen: false, failed: true }
     }
@@ -122,7 +134,9 @@ export function mergeIncoming(list: ChatRow[], m: IncomingMessage, open: boolean
         share_code: m.share_code,
         skin: m.skin,
         last_seen_at: m.last_seen_at ?? prev?.last_seen_at ?? null,
-        is_friend: true,
+        // Their message reached your chats, so you can write back.
+        can_write: 'open',
+        is_request: false,
         last_kind: m.kind,
         last_body: m.body,
         last_locked: !!m.locked,
@@ -134,11 +148,16 @@ export function mergeIncoming(list: ChatRow[], m: IncomingMessage, open: boolean
 }
 
 /** The chat list after you send: that chat on top with your words. */
-export function mergeOutgoing(list: ChatRow[], friend: Pick<ChatRow, 'friend_id' | 'username' | 'share_code' | 'skin' | 'last_seen_at'>, m: ChatMessage): ChatRow[] {
+export function mergeOutgoing(list: ChatRow[], friend: Pick<ChatRow, 'friend_id' | 'username' | 'share_code' | 'skin' | 'last_seen_at'>, can: CanWrite, m: ChatMessage): ChatRow[] {
     const prev = list.find(r => r.friend_id === friend.friend_id)
     const next: ChatRow = {
-        ...friend,
-        is_friend: true,
+        friend_id: friend.friend_id,
+        username: friend.username,
+        share_code: friend.share_code,
+        skin: friend.skin,
+        last_seen_at: friend.last_seen_at,
+        can_write: can,
+        is_request: false,
         last_kind: m.kind,
         last_body: m.body,
         last_from_me: true,

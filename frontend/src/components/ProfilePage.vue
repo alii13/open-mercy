@@ -123,6 +123,12 @@
             <span>Joined {{ memberSince }}</span>
           </p>
 
+          <p v-if="counts" class="pp-follows">
+            <a :href="followsHref('following')" class="pp-follows-link" @click.exact.prevent="openFollows('following')"><strong>{{ counts.following.toLocaleString('en-US') }}</strong> Following</a>
+            <a :href="followsHref('followers')" class="pp-follows-link" @click.exact.prevent="openFollows('followers')"><strong>{{ counts.followers.toLocaleString('en-US') }}</strong> {{ counts.followers === 1 ? 'Follower' : 'Followers' }}</a>
+            <span v-if="relation?.followsMe && !isOwn" class="pp-follows-you">Follows you</span>
+          </p>
+
           <p v-if="headerMedal" class="pp-cup-chip">
             <img :src="headerMedal.src" alt="" width="24" height="24" />
             <span>{{ headerMedal.title }}</span>
@@ -171,25 +177,9 @@
       <!-- On a phone this is the bar at the bottom of the screen; on a wide
            screen it sits beside the name. -->
       <div v-if="showActions" class="pp-actions">
-        <template v-if="!social.unavailable">
-          <button v-if="friendState === 'asked-me'" type="button" class="pp-friend pp-friend--accept" @click="acceptFromProfile">
-            <UserPlus :size="16" :stroke-width="2" aria-hidden="true" />
-            Accept request
-          </button>
-          <button
-            v-else
-            type="button"
-            class="pp-friend"
-            :class="{ 'pp-friend--done': friendState === 'friends' || friendState === 'asked' }"
-            :disabled="friendState !== 'none' || adding"
-            @click="addFriend"
-          >
-            <Check v-if="friendState === 'friends' || friendState === 'asked'" :size="16" :stroke-width="2" aria-hidden="true" />
-            <UserPlus v-else :size="16" :stroke-width="2" aria-hidden="true" />
-            {{ addLabel }}
-          </button>
-        </template>
-        <button type="button" class="pp-play" :disabled="!!invite.busy.value" @click="playTogether">{{ playLabel }}</button>
+        <FollowButton v-if="!social.unavailable" :user-id="p.user_id!" :name="p.username" from="profile" size="bar" @count="by => bump('followers', by)" />
+        <button v-if="canMessage" type="button" class="pp-message" @click="message({ user_id: p.user_id!, username: p.username, share_code: code, last_seen_at: lastSeen })">Message</button>
+        <ProfileMore :user-id="p.user_id!" :name="p.username" />
       </div>
 
       <div class="pp-body" :class="{ 'pp-body--empty': p.games === 0 }">
@@ -397,7 +387,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
-import { ArrowRight, Camera, Check, ChevronLeft, Pencil, Plus, Share, Trophy, UserPlus, X } from 'lucide-vue-next'
+import { ArrowRight, Camera, Check, ChevronLeft, Pencil, Plus, Share, Trophy, X } from 'lucide-vue-next'
 import { siInstagram, siX } from 'simple-icons'
 import gsap from 'gsap'
 import { useProfile, type ProfileSocials } from '../composables/useProfile'
@@ -412,15 +402,19 @@ import { shareProfile } from '../utils/share'
 import { track } from '../utils/analytics'
 import { useBadges } from '../composables/useBadges'
 import { useProfileDossier } from '../composables/useProfileDossier'
-import { usePlayWithFriend } from '../composables/usePlayWithFriend'
+import { useFollowCounts } from '../composables/useFollowCounts'
+import { useFollow } from '../composables/useFollow'
+import { useChatStore } from '../stores/chatStore'
 import { BADGES, badgeSlug } from '../utils/badges'
 import { dayLabel, headToHeadLine, RESULT_LETTER } from '../utils/profileGames'
 import { socialUrl, type SocialNetwork } from '../utils/socialHandles'
-import { navigate, routePath } from '../utils/routes'
+import { navigate, routePath, type FollowTab } from '../utils/routes'
 import SiteFooter from './SiteFooter.vue'
 import Button from './ui/Button.vue'
 import Badge from './Badge.vue'
 import Avatar from './Avatar.vue'
+import FollowButton from './FollowButton.vue'
+import ProfileMore from './ProfileMore.vue'
 import ProfileGameRow from './ProfileGameRow.vue'
 import InfoTip from './InfoTip.vue'
 import CardBack from './game/CardBack.vue'
@@ -605,85 +599,26 @@ function onSocialsSaved(saved: ProfileSocials) {
 // the player left is a small lie.
 const presenceNow = useNow()
 
-// Friends. The list is read once so the button can say what it already is,
-// rather than offering ADD to someone you asked yesterday.
+// Follows. The list is read once so the button can say where you stand.
 const social = useSocialStore()
 onMounted(() => { if (authStore.isAuthenticated) void social.catchUp() })
+const relation = computed(() => (p.value?.user_id ? social.relation(p.value.user_id) : null))
+const { counts, bump, read: readCounts } = useFollowCounts(() => p.value?.user_id)
+// The press moves the number at once; this settles it, and catches a follow that
+// finished on its own after a claim.
+watch(() => [p.value?.user_id, social.following.some(r => r.user_id === p.value?.user_id)] as const, ([id], [before]) => { if (id === before) void readCounts() })
 
-type FriendState = 'none' | 'friends' | 'asked' | 'asked-me' | 'blocked'
-const friendState = computed<FriendState>(() => {
-  const id = p.value?.user_id
-  const row = id ? social.rows.find(r => r.user_id === id) : undefined
-  if (!row) return 'none'
-  if (row.status === 'accepted') return 'friends'
-  if (row.status === 'blocked') return 'blocked'
-  if (row.status === 'pending') return row.incoming ? 'asked-me' : 'asked'
-  return 'none'
-})
+// Anyone can be written to. Someone who does not follow you gets it in their Requests.
+const chat = useChatStore()
+const { message } = useFollow()
+const canMessage = computed(() => !relation.value?.blocked && (chat.available || !authStore.isAuthenticated))
+
+const followsHref = (tab: FollowTab) => routePath({ name: 'follows', code: props.code, tab })
+function openFollows(tab: FollowTab) {
+  void navigate({ name: 'follows', code: props.code, tab })
+}
 
 const showActions = computed(() => !isOwn.value && !!p.value?.user_id)
-
-const adding = ref(false)
-const addResult = ref<string | null>(null)
-// One result per profile: an answer about the last player must not label the next.
-watch(() => props.code, () => { addResult.value = null })
-const addLabel = computed(() => {
-  if (adding.value) return 'Adding…'
-  if (friendState.value === 'friends') return 'Friends'
-  if (friendState.value === 'asked') return 'Request sent'
-  if (friendState.value === 'blocked') return 'You blocked this player'
-  switch (addResult.value) {
-    case 'rate_limited': return 'Too many requests today'
-    case 'declined': return 'Try again in a few days'
-    case 'blocked': return "Can't add this player"
-    case 'failed': return 'Try again'
-    default: return 'Add friend'
-  }
-})
-
-// A visitor from a shared link is often signed out. ADD makes them a guest
-// first - the same identity PLAY would give them - and stays on this page.
-async function ensureSignedIn(): Promise<boolean> {
-  if (authStore.isAuthenticated) return true
-  const res = await authStore.signInAnonymously()
-  if (res.success) await social.refresh()
-  return res.success
-}
-
-async function addFriend(): Promise<void> {
-  const id = p.value?.user_id
-  if (!id || adding.value) return
-  adding.value = true
-  try {
-    if (!(await ensureSignedIn())) { addResult.value = 'failed'; return }
-    if (friendState.value !== 'none') return
-    const result = await social.sendRequest(id)
-    addResult.value = result === 'sent' || result === 'accepted' || result === 'already' ? null : result
-  } finally {
-    adding.value = false
-  }
-}
-
-async function acceptFromProfile(): Promise<void> {
-  const id = p.value?.user_id
-  if (id) await social.respond(id, true)
-}
-
-// Anyone may invite anyone (supabase/invites.sql). Opening the room moves the
-// URL to /r/CODE (useRoomUrl), which shows the waiting room; navigating home
-// from there would leave the room, so this page does not navigate at all.
-const invite = usePlayWithFriend()
-const playLabel = computed(() => {
-  const id = p.value?.user_id
-  if (id && invite.busy.value === id) return 'OPENING…'
-  return (id && invite.asked.value[id]) || 'INVITE TO PLAY'
-})
-
-async function playTogether(): Promise<void> {
-  const id = p.value?.user_id
-  if (!id) return
-  if (await invite.playWith(id, ensureSignedIn)) track('profile_play_together')
-}
 
 // Same batched lookup and same cache the leaderboard and the friends list
 // use - one presence path, so the dot cannot disagree with itself.
@@ -950,6 +885,7 @@ watch(() => props.code, (code) => {
   .pp-content--empty .pp-who { align-items: center; }
   .pp-content--empty .pp-name,
   .pp-content--empty .pp-meta,
+  .pp-content--empty .pp-follows,
   .pp-content--empty .pp-socials { justify-content: center; }
   .pp-content--empty .pp-actions { justify-self: center; }
   .pp-content--empty .pp-own { justify-self: center; }
@@ -1212,6 +1148,38 @@ watch(() => props.code, (code) => {
   color: var(--text-secondary);
 }
 
+.pp-follows {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 var(--spacing-4);
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--text-secondary);
+}
+.pp-follows-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35ch;
+  min-height: 44px;
+  margin: -10px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.pp-follows-link strong { color: var(--text-primary); }
+.pp-follows-you {
+  padding: 3px var(--spacing-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-metal);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.3;
+}
+@media (hover: hover) {
+  .pp-follows-link:hover { color: var(--text-primary); }
+}
+
 .pp-meta-strong { color: var(--text-primary); }
 .pp-dot { color: var(--text-muted); }
 .pp-flag { font-size: 1em; line-height: 1; }
@@ -1311,6 +1279,7 @@ watch(() => props.code, (code) => {
 
 @media (min-width: 1024px) {
   .pp-socials,
+  .pp-follows,
   .pp-meta { justify-content: flex-start; }
 }
 
@@ -1324,16 +1293,16 @@ watch(() => props.code, (code) => {
   z-index: var(--z-hud);
   display: flex;
   gap: var(--spacing-2);
-  padding: var(--spacing-4) var(--spacing-4) calc(var(--spacing-4) + env(safe-area-inset-bottom));
+  padding: var(--spacing-3) var(--spacing-4) calc(var(--spacing-3) + env(safe-area-inset-bottom));
   background: var(--bg-concrete);
   border-top: 1px solid var(--surface-metal);
 }
 
 .pp-page--actions {
-  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  padding-bottom: calc(69px + env(safe-area-inset-bottom));
 }
 :global(html:has(.pp-page--actions)) {
-  scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(69px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 1024px) {
@@ -1348,37 +1317,26 @@ watch(() => props.code, (code) => {
   }
 }
 
-.pp-friend {
-  flex: 0 1 auto;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-2);
-  height: 56px;
-  padding: 0 var(--spacing-4);
+.pp-message {
+  flex: none;
+  width: 112px;
+  height: 44px;
+  padding: 0;
   background: var(--surface-metal-dark);
   border: 1px solid var(--surface-metal);
   border-radius: var(--radius-md);
   font-family: var(--font-body);
   font-size: var(--text-base);
   font-weight: 600;
-  line-height: 1.2;
-  text-align: left;
   color: var(--text-primary);
   cursor: pointer;
-  transition: border-color var(--duration-snap) var(--ease-snap), background var(--duration-snap) var(--ease-snap);
+  transition: border-color var(--duration-snap) var(--ease-snap);
 }
-.pp-friend:hover:not(:disabled) { border-color: var(--text-muted); }
-.pp-friend:disabled { cursor: default; }
-.pp-friend--done { color: var(--text-secondary); }
-.pp-friend--done svg { color: var(--color-neon-green); }
-
-/* Answering someone is the game's solid gold. */
-.pp-friend--accept {
-  background: var(--color-hazard);
-  border-color: var(--color-hazard);
-  color: var(--bg-concrete);
+@media (hover: hover) {
+  .pp-message:hover { border-color: var(--text-muted); }
+}
+@media (min-width: 1024px) {
+  .pp-message { width: 100px; height: 40px; }
 }
 
 .pp-play {
@@ -1410,7 +1368,6 @@ watch(() => props.code, (code) => {
     width: 240px;
     height: 52px;
   }
-  .pp-friend { height: 52px; }
 }
 
 /* ---- body ----------------------------------------------------------------- */

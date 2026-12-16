@@ -95,6 +95,9 @@
   --z-hand: 200;
   --z-toast: 500;
   --z-modal: 1000;
+  /* Asks about something in a sheet, so it sits above every sheet (the player
+     card is the highest, at 2600). */
+  --z-confirm: 2700;
   --z-drag: 2000;
 
   /* Focus ring */

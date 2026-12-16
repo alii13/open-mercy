@@ -5,7 +5,8 @@
 -- accounts, and the iOS app is a wrapper of this site.
 --
 -- Deleting the auth.users row cascades to profiles, game_results,
--- friendships, room_invites, poll_votes, pings and push_subscriptions. The
+-- friendships, follow_log, notifications, chat_messages,
+-- chat_requests, chat_devices, room_invites, poll_votes, pings and push_subscriptions. The
 -- function clears what the cascade does not reach first:
 --   - feedback and kill_cards set user_id to null on delete; the owner chose
 --     "delete everything", so their rows go too.

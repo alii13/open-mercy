@@ -1,21 +1,36 @@
 <template>
   <div class="cl">
     <header class="cl-head">
-      <button type="button" class="cl-close" aria-label="Close chats" @click="$emit('close')">
+      <button v-if="chat.showRequests" type="button" class="cl-close" aria-label="Back to chats" @click="chat.showRequests = false">
+        <ChevronLeft :size="16" :stroke-width="2" aria-hidden="true" />
+        <span>BACK</span>
+      </button>
+      <button v-else type="button" class="cl-close" aria-label="Close chats" @click="$emit('close')">
         <ChevronLeft :size="16" :stroke-width="2" class="cl-close-phone" aria-hidden="true" />
         <span class="cl-close-phone">BACK</span>
         <X :size="20" :stroke-width="2" class="cl-close-desk" aria-hidden="true" />
       </button>
-      <h2 class="cl-title">CHATS</h2>
+      <h2 class="cl-title">{{ chat.showRequests ? 'REQUESTS' : 'CHATS' }}</h2>
     </header>
 
-    <template v-if="social.friends.length || chat.chats.length">
-      <label class="cl-search">
+    <template v-if="social.mutuals.length || chat.chats.length">
+      <label v-if="!chat.showRequests" class="cl-search">
         <Search :size="16" :stroke-width="2" aria-hidden="true" />
-        <input v-model="query" type="search" placeholder="Search chats and friends" aria-label="Search chats and friends" />
+        <input v-model="query" type="search" placeholder="Search chats" aria-label="Search chats" />
       </label>
 
       <div class="cl-scroll">
+        <p v-if="chat.showRequests" class="cl-note">From people you don't follow. They won't know you've looked until you accept.</p>
+        <button v-else-if="chat.requests.length && !query" type="button" class="cl-row" @click="chat.showRequests = true">
+          <span class="cl-inbox" aria-hidden="true"><Inbox :size="20" :stroke-width="2" /></span>
+          <span class="cl-text">
+            <span class="cl-line"><span class="cl-name">Requests</span></span>
+            <span class="cl-line">
+              <span class="cl-preview">From people you don't follow</span>
+              <span class="cl-count">{{ chat.requests.length > 9 ? '9+' : chat.requests.length }}</span>
+            </span>
+          </span>
+        </button>
         <ul v-if="rows.length" class="cl-list">
           <li v-for="r in rows" :key="r.friend_id">
             <button type="button" class="cl-row" @click="chat.openChat(r.friend_id)">
@@ -27,14 +42,14 @@
                 </span>
                 <span class="cl-line">
                   <span class="cl-preview" :class="{ 'cl-preview--unread': r.unread }">{{ chatPreview(r) }}</span>
-                  <span v-if="r.unread" class="cl-count">{{ r.unread > 9 ? '9+' : r.unread }}</span>
+                  <span v-if="r.unread && !chat.showRequests" class="cl-count">{{ r.unread > 9 ? '9+' : r.unread }}</span>
                 </span>
               </span>
             </button>
           </li>
         </ul>
 
-        <div v-if="starters.length" class="cl-start">
+        <div v-if="starters.length && !chat.showRequests" class="cl-start">
           <div class="cl-label">Start a chat</div>
           <ul class="cl-list">
             <li v-for="f in starters" :key="f.user_id" class="cl-start-row">
@@ -51,22 +66,22 @@
           </ul>
         </div>
 
-        <p v-if="query && !rows.length && !starters.length" class="cl-none">No chats or friends called "{{ query }}"</p>
+        <p v-if="query && !rows.length && !starters.length" class="cl-none">No chats with "{{ query }}"</p>
       </div>
     </template>
 
     <div v-else class="cl-empty">
       <MessageCircle :size="40" :stroke-width="2" aria-hidden="true" />
-      <span class="cl-empty-title">Chats are for friends</span>
-      <span class="cl-empty-body">Add someone you just played, or send your friend link. Once they accept, you can message them here.</span>
-      <Button variant="primary" size="md" @click="openFriends">FIND FRIENDS</Button>
+      <span class="cl-empty-title">No chats yet</span>
+      <span class="cl-empty-body">Open any player's profile and tap Message. Start with someone you just played.</span>
+      <Button variant="primary" size="md" @click="openFollowing">FIND PEOPLE</Button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { ChevronLeft, MessageCircle, Search, X } from 'lucide-vue-next'
+import { ChevronLeft, Inbox, MessageCircle, Search, X } from 'lucide-vue-next'
 import Avatar from '../Avatar.vue'
 import Button from '../ui/Button.vue'
 import { useChatStore } from '../../stores/chatStore'
@@ -89,13 +104,13 @@ const clock = setInterval(() => { now.value = Date.now() }, 30_000)
 onUnmounted(() => clearInterval(clock))
 
 const match = (name: string) => name.toLowerCase().includes(query.value.trim().toLowerCase())
-const rows = computed(() => chat.chats.filter(r => match(r.username)))
+const rows = computed(() => (chat.showRequests ? chat.requests : chat.inboxChats.filter(r => match(r.username))))
 const starters = computed(() => {
   const talking = new Set(chat.chats.map(r => r.friend_id))
-  return social.friends.filter(f => !talking.has(f.user_id) && match(f.username))
+  return social.mutuals.filter(f => !talking.has(f.user_id) && match(f.username))
 })
 
-watch(() => [...chat.chats.map(r => r.friend_id), ...social.friends.map(f => f.user_id)], ids => {
+watch(() => [...chat.chats.map(r => r.friend_id), ...social.mutuals.map(f => f.user_id)], ids => {
   if (ids.length) void fetchBadges([...new Set(ids)])
 }, { immediate: true })
 
@@ -110,13 +125,32 @@ function seen(at: string | null): string {
   return rel ? `Last seen ${rel}` : 'Offline'
 }
 
-function openFriends(): void {
+function openFollowing(): void {
   chat.close()
   void navigate({ name: 'friends' })
 }
 </script>
 
 <style scoped>
+.cl-inbox {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-metal);
+  color: var(--text-primary);
+}
+
+.cl-note {
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-4) var(--spacing-3);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
 .cl {
   display: flex;
   flex-direction: column;

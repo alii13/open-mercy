@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { router } from '../../utils/routes'
 import ChatList from './ChatList.vue'
 import ChatThread from './ChatThread.vue'
@@ -36,15 +36,20 @@ watch(() => chat.isOpen, async (open) => {
     opener.focus()
     opener = null
   }
-})
+}, { immediate: true })
+
+function stepBack(): void {
+  if (chat.activeId) chat.leaveChat()
+  else if (chat.showRequests) chat.showRequests = false
+  else chat.close()
+}
 
 function onKey(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || !chat.isOpen) return
   // A half-typed message is not thrown away by Escape.
   const t = e.target
   if (t instanceof HTMLTextAreaElement && t.value.trim()) return
-  if (chat.activeId) chat.leaveChat()
-  else chat.close()
+  stepBack()
 }
 
 /*
@@ -63,8 +68,7 @@ function onPop(): void {
   if (ignorePops) { ignorePops--; return }
   if (!layers) return
   layers--
-  if (chat.activeId) chat.leaveChat()
-  else chat.close()
+  stepBack()
 }
 /** Takes our entries off when the chat closes from the screen, not from back. */
 function dropLayers(keep: number): void {
@@ -76,12 +80,13 @@ function dropLayers(keep: number): void {
   ignorePops++
   history.go(-extra)
 }
-watch(() => chat.isOpen, open => (open ? pushLayer() : dropLayers(0)))
-watch(() => chat.activeId, (id, prev) => {
-  if (!chat.isOpen) return
-  if (id && !prev) pushLayer()
-  else if (!id && prev) dropLayers(1)
-})
+/** The list, the Requests list over it, a conversation over either. */
+const depth = computed(() => (chat.isOpen ? 1 + Number(chat.showRequests) + Number(!!chat.activeId) : 0))
+watch(depth, (n) => {
+  while (layers < n) pushLayer()
+  dropLayers(n)
+  // The panel can arrive already open: a chat asked for before it was ready.
+}, { immediate: true })
 
 // Moving to another page closes the chat, and so does entering a room, which
 // moves to the room's page. The entries under the new page stay put: taking them

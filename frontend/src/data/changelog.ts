@@ -19,6 +19,7 @@ import type { Route } from '../utils/routes'
 import publicTableImage from '../assets/public-table.jpg'
 import badgesImage from '../assets/badges-card.jpg'
 import friendChatImage from '../assets/friend-chat-card.jpg'
+import followImage from '../assets/follow-card.jpg'
 
 export type ChangelogLevel = 'quiet' | 'loud'
 export type ChangelogTag = 'NEW' | 'IMPROVED' | 'FIXED'
@@ -72,6 +73,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+    {
+        id: '2026-12-16',
+        level: 'loud',
+        tag: 'NEW',
+        title: 'Follow players and message anyone',
+        body: "Played someone good? Follow them, and they'll know right away. You can message anyone now, even if you've never played together. Your friends are still here. You just follow each other now.",
+        cta: { label: 'FIND PLAYERS', route: { name: 'friends' } },
+        image: followImage,
+    },
     {
         id: '2026-12-14',
         level: 'loud',

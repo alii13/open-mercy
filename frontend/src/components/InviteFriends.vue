@@ -116,7 +116,7 @@ const seated = computed(() => new Set(mpStore.presentUserIds))
 // invite to it.
 const rows = computed(() => {
   if (social.unavailable || invitesStore.unavailable) return []
-  return byPresence(social.friends)
+  return byPresence(social.following)
     .filter(f => !seated.value.has(f.user_id)
       && (sentInvites.value[f.user_id] || presenceState(f.last_seen_at) !== 'offline'))
     .slice(0, 6)

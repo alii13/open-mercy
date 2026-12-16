@@ -90,6 +90,7 @@
  *   inbox_opened          { unread }        — envelope tapped, unread at that moment
  *   inbox_message_opened  { message_id }    — a message was opened
  *   inbox_button_clicked  { message_id }    — a message's button was taken
+ *   inbox_notification_opened { kind, count } — follow|invite|message: something a player did was opened
  *
  * Mercy Cup (supabase/mercy-cup.sql). cup is the cup number.
  *   cup_card_opened       { cup, state: open|in|chasing|closed } — lobby card tapped
@@ -130,10 +131,18 @@
  *   announcement_closed  { announcement_id, phase }  — tapped after it ended, or after two skips
  *   announcement_discord { announcement_id, phase }  — the Discord invite under "You're in"
  *
+ * Follows (supabase/follow.sql). `from` is the screen the button was on
+ * (FollowFrom in composables/useFollow.ts): profile|list|recent|result|table|alert|chat
+ *   player_followed       { from, claimed? } — claimed: it finished after a guest claimed
+ *   player_follow_stopped { from, why }      — pressed, and refused: register_first is a guest sent to claim
+ *   player_unfollowed     { from }
+ *   chat_opened_from_profile {}                — Message tapped on a profile or in Following
+ *   chat_request_answered { how: accept|delete } — someone new's message was answered
+ *
  * Guest claim funnel. `method` on the completion is what makes the email and
  * Google paths comparable — the whole point of instrumenting them. `from` is
  * the button the claim started from (ClaimFrom in composables/useAccountModal.ts):
- *   lobby|menu|streak|result|cup|photo|account
+ *   lobby|menu|streak|result|cup|photo|account|follow
  *   guest_claim_started        { from }            — email form sent
  *   guest_claim_email_sent     {}                  — confirmation dispatched
  *   guest_claim_email_exists   {}                  — email belongs to someone else

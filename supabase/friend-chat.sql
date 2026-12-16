@@ -1,19 +1,24 @@
--- Friend chat: text messages between accepted friends. Run in the Supabase
--- SQL Editor AFTER friends.sql and presence.sql. Additive: two tables, seven
--- SECURITY DEFINER functions, one helper, one trigger, five Realtime
--- policies. Re-running the whole file is safe. Until it runs, the app hides
--- Chats (it probes chat_unread_total once and treats an error as "no chat").
+-- Chat: text messages between any two players. Run in the Supabase SQL Editor
+-- AFTER friends.sql, presence.sql, notifications.sql and follow.sql. Three
+-- tables, one trigger, five Realtime policies, and the functions below.
+-- Re-running the whole file is safe. Until it runs, the app hides Chats (it
+-- probes register_chat_device and treats an error as "no chat").
+--
+-- Anyone can write to anyone. If the reader follows the writer, or has
+-- accepted them, the message lands in their chats. Otherwise it waits in their
+-- Requests: one message, until they accept (owner, 16 Dec). Writing to someone
+-- always lets them write back.
 --
 -- Real time without polling. A saved message is pushed by a trigger to the
 -- reader's private topic chat:<their id>, so the app never asks the server
 -- whether anything is new. Read receipts take the same path back. Typing and
 -- "in this chat" ride the pair topic dm:<lower id>:<higher id>, which a client
 -- joins only while that chat is open, and "online now" rides online:<id>,
--- which only players with friends announce.
+-- which only players who can be written to live announce.
 --
 -- The table has RLS on and no policies, so no client reads or writes it
 -- directly: every path goes through the functions below, which is where the
--- friendship check, the length cap and the rate limit live.
+-- request rule, the length cap and the rate limits live.
 --
 -- End-to-end encrypted (owner, 14 Dec). Each device makes its own key pair
 -- and keeps the private half; only public halves are stored here, in
@@ -47,6 +52,10 @@ create table if not exists public.chat_messages (
     unique (sender_id, client_id)
 );
 
+-- Thrown away by the reader with the request it came in. Hidden from them only:
+-- if it vanished for the sender too, they would know.
+alter table chat_messages add column if not exists hidden boolean not null default false;
+
 create index if not exists chat_messages_pair_idx
     on chat_messages ((least(sender_id, recipient_id)), (greatest(sender_id, recipient_id)), created_at desc);
 create index if not exists chat_messages_unread_idx
@@ -70,6 +79,107 @@ create table if not exists public.chat_devices (
 
 alter table chat_devices enable row level security;
 revoke all on chat_devices from anon, authenticated;
+
+-- Who may write to whom, one row per direction, for pairs where a follow does
+-- not already say so. waiting: one message sent, not answered. accepted: write
+-- freely. deleted: the reader threw the request away.
+create table if not exists public.chat_requests (
+    sender_id uuid not null references auth.users(id) on delete cascade,
+    recipient_id uuid not null references auth.users(id) on delete cascade,
+    status text not null check (status in ('waiting', 'accepted', 'deleted')),
+    -- When the sender asked. Null when the reader allowed them without being
+    -- asked, so a reply does not use up the other person's daily limit.
+    asked_at timestamptz,
+    primary key (sender_id, recipient_id)
+);
+
+create index if not exists chat_requests_recipient_idx on chat_requests (recipient_id, status);
+create index if not exists chat_requests_asked_idx on chat_requests (sender_id, asked_at);
+
+alter table chat_requests enable row level security;
+revoke all on chat_requests from anon, authenticated;
+
+-- Whether a message from one player goes straight into the other's chats. For
+-- other functions only.
+create or replace function public.chat_is_open(p_from uuid, p_to uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+    select case (
+        select case
+            when f.status = 'blocked' then 'no'
+            when f.status = 'accepted' or (f.status = 'pending' and f.requester_id = p_to) then 'yes'
+        end
+        from friendships f
+        where least(f.requester_id, f.addressee_id) = least(p_from, p_to)
+          and greatest(f.requester_id, f.addressee_id) = greatest(p_from, p_to)
+    )
+        when 'no' then false
+        when 'yes' then true
+        else exists (
+            select 1 from chat_requests r
+            where r.sender_id = p_from and r.recipient_id = p_to and r.status = 'accepted'
+        )
+    end
+$$;
+
+revoke execute on function public.chat_is_open(uuid, uuid) from public, anon, authenticated;
+
+-- Whether p_from's message sits unanswered in p_to's Requests. Following them
+-- answers it. For other functions only.
+create or replace function public.chat_is_waiting(p_from uuid, p_to uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+    select exists (
+        select 1 from chat_requests r
+        where r.sender_id = p_from and r.recipient_id = p_to and r.status = 'waiting'
+    ) and not chat_is_open(p_from, p_to)
+$$;
+
+revoke execute on function public.chat_is_waiting(uuid, uuid) from public, anon, authenticated;
+
+-- For block_player (friends.sql), p_a blocking p_b: both directions end, and a
+-- message of theirs still in Requests is thrown away. Kept as rows, so blocking
+-- and unblocking does not hand anyone their daily limit back.
+create or replace function public.drop_chat_request(p_a uuid, p_b uuid)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+    update chat_messages set hidden = true
+    where sender_id = p_b and recipient_id = p_a
+      and exists (select 1 from chat_requests r where r.sender_id = p_b and r.recipient_id = p_a and r.status = 'waiting');
+    update chat_requests set status = 'deleted'
+    where (sender_id = p_a and recipient_id = p_b) or (sender_id = p_b and recipient_id = p_a)
+$$;
+
+revoke execute on function public.drop_chat_request(uuid, uuid) from public, anon, authenticated;
+
+-- Whether either of two players blocked the other. For other functions only.
+create or replace function public.is_blocked_pair(p_a uuid, p_b uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+    select exists (
+        select 1 from friendships f
+        where f.status = 'blocked'
+          and least(f.requester_id, f.addressee_id) = least(p_a, p_b)
+          and greatest(f.requester_id, f.addressee_id) = greatest(p_a, p_b)
+    )
+$$;
+
+revoke execute on function public.is_blocked_pair(uuid, uuid) from public, anon, authenticated;
 
 -- --- Devices ------------------------------------------------------------------
 
@@ -101,8 +211,29 @@ $$;
 revoke execute on function public.register_chat_device(uuid, text) from public, anon;
 grant execute on function public.register_chat_device(uuid, text) to authenticated;
 
+-- The same, and whether this player has any chat yet: someone who follows
+-- nobody only needs the live channel if they do. One call, so a visit costs one.
+create or replace function public.publish_chat_device(p_device uuid, p_public_key text)
+returns jsonb
+language sql
+security definer
+set search_path = public
+as $$
+    select jsonb_build_object(
+        'status', register_chat_device(p_device, p_public_key),
+        'has_chats', exists (
+            select 1 from chat_messages
+            where (sender_id = auth.uid() or recipient_id = auth.uid()) and created_at > now() - interval '7 days'
+        ) or exists (select 1 from chat_requests where recipient_id = auth.uid() and status = 'accepted')
+    )
+$$;
+
+revoke execute on function public.publish_chat_device(uuid, text) from public, anon;
+grant execute on function public.publish_chat_device(uuid, text) to authenticated;
+
 -- A player's device keys, for addressing a message to them or opening one
--- from them: yours, a friend's, or someone you have messages with.
+-- from them: yours, someone you have messages with, or anyone who may hear
+-- from you. These are the public halves.
 create or replace function public.chat_device_keys(p_user uuid)
 returns table (device_id uuid, public_key text)
 language sql
@@ -116,12 +247,8 @@ as $$
       and auth.uid() is not null
       and (
           p_user = auth.uid()
-          or exists (
-              select 1 from friendships f
-              where f.status = 'accepted'
-                and least(f.requester_id, f.addressee_id) = least(auth.uid(), p_user)
-                and greatest(f.requester_id, f.addressee_id) = greatest(auth.uid(), p_user)
-          )
+          or chat_is_open(auth.uid(), p_user)
+          or (is_claimed(auth.uid()) and not is_blocked_pair(auth.uid(), p_user))
           or exists (
               select 1 from chat_messages m
               where least(m.sender_id, m.recipient_id) = least(auth.uid(), p_user)
@@ -137,8 +264,11 @@ grant execute on function public.chat_device_keys(uuid) to authenticated;
 
 -- --- Send ---------------------------------------------------------------------
 
--- Returns { status, message? }. status is one of: sent, not_friends, self,
--- empty, too_long, invalid, rate_limited, unauthorized. A text needs the
+-- Returns { status, request, message? }. status is one of: sent, waiting (they
+-- have your one message and have not answered), blocked, register_first (a guest
+-- writing to someone new), daily_limit (20 new people), self, empty, too_long,
+-- invalid, rate_limited, not_found, unauthorized. request is true when it went
+-- to their Requests. A text needs the
 -- sealed p_body, p_iv, p_keys and p_from_device; an invite needs p_room_code.
 create or replace function public.send_chat_message(
     p_to uuid,
@@ -159,19 +289,14 @@ declare
     clean text := '';
     k text := 'text';
     m chat_messages;
+    is_open boolean;
+    asked chat_requests%rowtype;
 begin
     if me is null then return jsonb_build_object('status', 'unauthorized'); end if;
     if p_to is null or p_to = me then return jsonb_build_object('status', 'self'); end if;
     if p_client_id is null then return jsonb_build_object('status', 'invalid'); end if;
 
-    if not exists (
-        select 1 from friendships
-        where status = 'accepted'
-          and least(requester_id, addressee_id) = least(me, p_to)
-          and greatest(requester_id, addressee_id) = greatest(me, p_to)
-    ) then
-        return jsonb_build_object('status', 'not_friends');
-    end if;
+    if not exists (select 1 from profiles where id = p_to) then return jsonb_build_object('status', 'not_found'); end if;
 
     if p_room_code is not null then
         if p_room_code !~ '^[A-Z0-9]{4,10}$' then return jsonb_build_object('status', 'invalid'); end if;
@@ -197,12 +322,44 @@ begin
         end if;
     end if;
 
+    -- One send at a time per sender, so a burst cannot get past the limits, then
+    -- the pair's lock, as a block takes it, so nothing lands across a new block.
+    perform pg_advisory_xact_lock(hashtextextended('chat:' || me::text, 0));
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || least(me, p_to)::text || greatest(me, p_to)::text, 0));
+
     -- A retry of a message that already landed reads as sent, and skips the limit.
     select * into m from chat_messages where sender_id = me and client_id = p_client_id;
-    if not found then
+    is_open := chat_is_open(me, p_to);
+    if m.id is null then
         if (select count(*) from chat_messages where sender_id = me and created_at > now() - interval '1 minute') >= 30 then
             return jsonb_build_object('status', 'rate_limited');
         end if;
+
+        if not is_open then
+            if not is_claimed(me) then return jsonb_build_object('status', 'register_first'); end if;
+            -- A room card from someone new is an invite, which has its own path.
+            if k = 'invite' then return jsonb_build_object('status', 'waiting'); end if;
+
+            -- An unanswered message expires with the rest after 7 days, and may
+            -- be tried again then. One thrown away holds for 30. Before the block
+            -- check: a blocked request reads as one nobody answered.
+            select * into asked from chat_requests where sender_id = me and recipient_id = p_to;
+            if (asked.status = 'waiting' and asked.asked_at > now() - interval '7 days')
+               or (asked.status = 'deleted' and asked.asked_at > now() - interval '30 days') then
+                return jsonb_build_object('status', 'waiting');
+            end if;
+            if is_blocked_pair(me, p_to) then return jsonb_build_object('status', 'blocked'); end if;
+            if (select count(*) from chat_requests where sender_id = me and asked_at > now() - interval '24 hours') >= 20 then
+                return jsonb_build_object('status', 'daily_limit');
+            end if;
+            insert into chat_requests (sender_id, recipient_id, status, asked_at) values (me, p_to, 'waiting', now())
+            on conflict (sender_id, recipient_id) do update set status = 'waiting', asked_at = now();
+            perform notify(p_user => p_to, p_kind => 'message', p_actor => me, p_again => true);
+        end if;
+
+        -- Writing to someone lets them write back, whatever was there before.
+        insert into chat_requests (sender_id, recipient_id, status) values (p_to, me, 'accepted')
+        on conflict (sender_id, recipient_id) do update set status = 'accepted' where chat_requests.status <> 'accepted';
 
         insert into chat_messages (sender_id, recipient_id, client_id, kind, body, room_code, iv, keys, from_device)
         values (me, p_to, p_client_id, k, clean, p_room_code,
@@ -215,10 +372,13 @@ begin
 
         -- Expired messages leave in small batches, carried by the sends themselves.
         delete from chat_messages
-        where id in (select id from chat_messages where created_at < now() - interval '7 days' limit 200);
+        where id in (
+            select id from chat_messages where created_at < now() - interval '7 days'
+            order by id limit 200 for update skip locked
+        );
     end if;
 
-    return jsonb_build_object('status', 'sent', 'message', jsonb_build_object(
+    return jsonb_build_object('status', 'sent', 'request', not is_open, 'message', jsonb_build_object(
         'id', m.id, 'client_id', m.client_id, 'kind', m.kind,
         'room_code', m.room_code, 'created_at', m.created_at, 'read_at', m.read_at
     ));
@@ -231,8 +391,89 @@ grant execute on function public.send_chat_message(uuid, uuid, text, text, uuid,
 -- --- Reads --------------------------------------------------------------------
 
 -- The chat list: one row per person you have messages with in the last 7 days,
--- newest first, with the last message and how many you have not read. Friends
--- you never messaged come from my_friends on the client.
+-- newest first, with the last message and how many you have not read. People
+-- you follow and never messaged come from my_follows on the client.
+--   can_write  open, request (the first one goes to their Requests), waiting
+--              (they have your one message) or blocked
+--   is_request their message waits in your Requests
+create or replace function public.my_conversations()
+returns table (
+    friend_id uuid,
+    username text,
+    share_code text,
+    skin text,
+    last_seen_at timestamptz,
+    can_write text,
+    is_request boolean,
+    last_kind text,
+    last_body text,
+    last_iv text,
+    last_keys jsonb,
+    last_from_device uuid,
+    last_from_me boolean,
+    last_at timestamptz,
+    unread int
+)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+    with mine as (
+        select m.*, case when m.sender_id = auth.uid() then m.recipient_id else m.sender_id end as other
+        from chat_messages m
+        where (m.sender_id = auth.uid() or m.recipient_id = auth.uid())
+          and m.created_at > now() - interval '7 days'
+          and not (m.hidden and m.recipient_id = auth.uid())
+    ),
+    latest as (
+        select distinct on (other) other, kind, body, iv, keys, from_device, sender_id = auth.uid() as from_me, created_at
+        from mine
+        order by other, created_at desc
+    ),
+    counts as (
+        select other, count(*) filter (where recipient_id = auth.uid() and read_at is null)::int as n
+        from mine
+        group by other
+    ),
+    all_of_them as (
+        select
+            l.other, p.username, p.share_code, p.equipped_card_back, p.last_seen_at,
+            case
+                when chat_is_open(auth.uid(), l.other) then 'open'
+                -- Also what a request that was blocked reads as.
+                when exists (
+                    select 1 from chat_requests r
+                    where r.sender_id = auth.uid() and r.recipient_id = l.other and r.status in ('waiting', 'deleted')
+                      and r.asked_at > now() - interval '7 days'
+                ) then 'waiting'
+                when is_blocked_pair(auth.uid(), l.other) then 'blocked'
+                else 'request'
+            end as can_write,
+            chat_is_waiting(l.other, auth.uid()) as is_request,
+            l.kind, l.body, l.iv, l.keys, l.from_device, l.from_me, l.created_at,
+            case when is_blocked_pair(auth.uid(), l.other) then 0 else coalesce(c.n, 0) end as n
+        from latest l
+        join profiles p on p.id = l.other
+        left join counts c on c.other = l.other
+    ),
+    -- 50 of each, so a pile of requests never pushes real chats off the list.
+    ranked as (
+        select a.*, row_number() over (partition by a.is_request order by a.created_at desc) as place
+        from all_of_them a
+    )
+    select other, username, share_code, equipped_card_back, last_seen_at, can_write, is_request,
+           kind, body, iv, keys, from_device, from_me, created_at, n
+    from ranked
+    where place <= 50
+    order by created_at desc
+$$;
+
+revoke execute on function public.my_conversations() from public, anon;
+grant execute on function public.my_conversations() to authenticated;
+
+-- The same list for the installed apps, which know one kind of chat. They never
+-- see Requests.
 create or replace function public.my_chats()
 returns table (
     friend_id uuid,
@@ -255,36 +496,10 @@ security definer
 set search_path = public
 stable
 as $$
-    with mine as (
-        select m.*, case when m.sender_id = auth.uid() then m.recipient_id else m.sender_id end as other
-        from chat_messages m
-        where (m.sender_id = auth.uid() or m.recipient_id = auth.uid())
-          and m.created_at > now() - interval '7 days'
-    ),
-    latest as (
-        select distinct on (other) other, kind, body, iv, keys, from_device, sender_id = auth.uid() as from_me, created_at
-        from mine
-        order by other, created_at desc
-    ),
-    counts as (
-        select other, count(*) filter (where recipient_id = auth.uid() and read_at is null)::int as n
-        from mine
-        group by other
-    )
-    select
-        l.other, p.username, p.share_code, p.equipped_card_back, p.last_seen_at,
-        exists (
-            select 1 from friendships f
-            where f.status = 'accepted'
-              and least(f.requester_id, f.addressee_id) = least(auth.uid(), l.other)
-              and greatest(f.requester_id, f.addressee_id) = greatest(auth.uid(), l.other)
-        ),
-        l.kind, l.body, l.iv, l.keys, l.from_device, l.from_me, l.created_at, coalesce(c.n, 0)
-    from latest l
-    join profiles p on p.id = l.other
-    left join counts c on c.other = l.other
-    order by l.created_at desc
-    limit 50
+    select friend_id, username, share_code, skin, last_seen_at, can_write = 'open',
+           last_kind, last_body, last_iv, last_keys, last_from_device, last_from_me, last_at, unread
+    from my_conversations()
+    where not is_request
 $$;
 
 revoke execute on function public.my_chats() from public, anon;
@@ -316,6 +531,7 @@ as $$
       and greatest(m.sender_id, m.recipient_id) = greatest(auth.uid(), p_friend)
       and auth.uid() is not null
       and m.created_at > now() - interval '7 days'
+      and not (m.hidden and m.recipient_id = auth.uid())
     order by m.created_at desc
     limit least(greatest(coalesce(p_limit, 200), 1), 200)
 $$;
@@ -324,7 +540,8 @@ revoke execute on function public.chat_history(uuid, int) from public, anon;
 grant execute on function public.chat_history(uuid, int) to authenticated;
 
 -- The red count at load: unread messages across every chat. One cheap read,
--- and the app keeps it current from live messages after that.
+-- and the app keeps it current from live messages after that. A request is a
+-- notification instead, so it is not counted here.
 create or replace function public.chat_unread_total()
 returns int
 language sql
@@ -337,6 +554,9 @@ as $$
     where recipient_id = auth.uid()
       and read_at is null
       and created_at > now() - interval '7 days'
+      and not hidden
+      and not chat_is_waiting(sender_id, auth.uid())
+      and not is_blocked_pair(sender_id, auth.uid())
 $$;
 
 revoke execute on function public.chat_unread_total() from public, anon;
@@ -345,7 +565,8 @@ grant execute on function public.chat_unread_total() to authenticated;
 -- --- Read receipts ------------------------------------------------------------
 
 -- Marks a friend's messages to you as read and tells them, so their "Sent"
--- turns into "Seen" without either side asking. Returns how many changed.
+-- turns into "Seen" without either side asking. Returns how many changed. A
+-- message in Requests stays unread: they are not told you looked.
 create or replace function public.mark_chat_read(p_friend uuid)
 returns int
 language plpgsql
@@ -356,12 +577,13 @@ declare
     me uuid := auth.uid();
     n int;
 begin
-    if me is null or p_friend is null then return 0; end if;
+    if me is null or p_friend is null or chat_is_waiting(p_friend, me) or is_blocked_pair(p_friend, me) then return 0; end if;
     update chat_messages
        set read_at = now()
      where sender_id = p_friend
        and recipient_id = me
        and read_at is null
+       and not hidden
        and created_at > now() - interval '7 days';
     get diagnostics n = row_count;
     if n > 0 then
@@ -383,11 +605,60 @@ $$;
 revoke execute on function public.mark_chat_read(uuid) from public, anon;
 grant execute on function public.mark_chat_read(uuid) to authenticated;
 
+-- --- Requests -------------------------------------------------------------------
+
+-- Moves someone's message from Requests into chats, and lets both write freely.
+create or replace function public.accept_chat_request(p_user uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    me uuid := auth.uid();
+begin
+    if me is null then return 'unauthorized'; end if;
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || least(me, p_user)::text || greatest(me, p_user)::text, 0));
+    if not chat_is_waiting(p_user, me) then return 'not_found'; end if;
+    update chat_requests set status = 'accepted' where sender_id = p_user and recipient_id = me;
+    insert into chat_requests (sender_id, recipient_id, status) values (me, p_user, 'accepted')
+    on conflict (sender_id, recipient_id) do update set status = 'accepted';
+    return 'accepted';
+end;
+$$;
+
+revoke execute on function public.accept_chat_request(uuid) from public, anon;
+grant execute on function public.accept_chat_request(uuid) to authenticated;
+
+-- Throws the message away for me. The sender still has it, and reads "waiting".
+create or replace function public.delete_chat_request(p_user uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    me uuid := auth.uid();
+begin
+    if me is null then return 'unauthorized'; end if;
+    perform pg_advisory_xact_lock(hashtextextended('follow:' || least(me, p_user)::text || greatest(me, p_user)::text, 0));
+    if not chat_is_waiting(p_user, me) then return 'not_found'; end if;
+    update chat_requests set status = 'deleted' where sender_id = p_user and recipient_id = me;
+    update chat_messages set hidden = true where sender_id = p_user and recipient_id = me;
+    perform unnotify(p_user => me, p_actor => p_user, p_kind => 'message');
+    return 'deleted';
+end;
+$$;
+
+revoke execute on function public.delete_chat_request(uuid) from public, anon;
+grant execute on function public.delete_chat_request(uuid) to authenticated;
+
 -- --- Live delivery ------------------------------------------------------------
 
 -- Push every new message to its reader, with the name and look the app shows.
 -- A failed push never costs the sender the saved message: the reader still
--- sees it on their next read.
+-- sees it on their next read. A request is not pushed here: its notification
+-- is what tells them, and the installed apps would show it as a chat.
 create or replace function public.chat_messages_broadcast()
 returns trigger
 language plpgsql
@@ -397,6 +668,7 @@ as $$
 declare
     who record;
 begin
+    if not chat_is_open(new.sender_id, new.recipient_id) then return null; end if;
     select username, share_code, equipped_card_back as skin, last_seen_at into who
     from profiles where id = new.sender_id;
     perform realtime.send(
@@ -435,7 +707,7 @@ create trigger chat_messages_broadcast
     for each row execute function public.chat_messages_broadcast();
 
 -- The pair topic dm:<lower id>:<higher id> is open to its two members while
--- they are friends, and to nobody else.
+-- both may write freely, and to nobody else.
 create or replace function public.can_use_dm_topic(p_topic text)
 returns boolean
 language plpgsql
@@ -456,12 +728,7 @@ begin
         return false;
     end;
     if a >= b or (me <> a and me <> b) then return false; end if;
-    return exists (
-        select 1 from friendships
-        where status = 'accepted'
-          and least(requester_id, addressee_id) = a
-          and greatest(requester_id, addressee_id) = b
-    );
+    return chat_is_open(a, b) and chat_is_open(b, a);
 end;
 $$;
 

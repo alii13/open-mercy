@@ -19,7 +19,7 @@
         <span class="ct-status" :class="{ 'ct-status--live': live }">{{ statusText }}</span>
       </div>
       <Button
-        v-if="friend?.is_friend"
+        v-if="friend?.can === 'open' && !friend.is_request"
         variant="primary"
         size="sm"
         class="ct-play"
@@ -30,11 +30,12 @@
 
     <div ref="scroller" class="ct-body" @scroll.passive="onScroll">
       <div class="ct-spacer" />
-      <div v-if="chat.historyLoaded && !chat.messages.length && friend" class="ct-intro">
+      <div v-if="friend && chat.historyLoaded && (!chat.messages.length || stranger)" class="ct-intro">
         <Avatar :uid="friend.friend_id" :name="friend.username" :size="72" :badge="badge?.badge" :points="badge?.points" :progress="badge?.progress" />
         <span class="ct-intro-name">{{ friend.username }}</span>
-        <span v-if="friendsSince" class="ct-intro-line">Friends since {{ friendsSince }}</span>
-        <div v-if="friend.is_friend && chat.friendReachable !== false" class="ct-starters">
+        <span v-if="introLine" class="ct-intro-line">{{ introLine }}</span>
+        <span v-if="friend.mutual" class="ct-intro-line">You follow each other</span>
+        <div v-if="canType && !chat.messages.length" class="ct-starters">
           <button v-for="s in STARTERS" :key="s" type="button" class="ct-chip" @click="useStarter(s)">{{ s }}</button>
         </div>
       </div>
@@ -94,38 +95,62 @@
       </TransitionGroup>
     </div>
 
-    <footer v-if="friend?.is_friend && chat.friendReachable === false" class="ct-closed">
-      <span>{{ friend.username }} hasn't opened Open Mercy since chat arrived. Ping them to come back, and you can chat as soon as they do.</span>
-      <button
-        type="button"
-        class="ct-add"
-        :disabled="pinging || social.pinged.has(friend.friend_id)"
-        @click="ping"
-      >{{ social.pinged.has(friend.friend_id) ? 'PINGED' : (pingError ?? 'PING') }}</button>
-    </footer>
-    <footer v-else-if="friend?.is_friend" class="ct-foot">
-      <div class="ct-box-wrap">
-        <textarea
-          ref="box"
-          v-model="draft"
-          class="ct-box"
-          rows="1"
-          :maxlength="MAX_CHARS"
-          :placeholder="`Message ${friend.username}`"
-          :aria-label="`Message ${friend.username}`"
-          @input="onInput"
-          @keydown.enter.exact.prevent="submit"
-        />
-        <span v-if="draft.length >= COUNTER_FROM" class="ct-count">{{ draft.length }} / {{ MAX_CHARS }}</span>
+    <!-- Someone new wrote to you. -->
+    <footer v-if="friend?.is_request" class="ct-answer">
+      <p class="ct-answer-line">You don't follow {{ friend.username }}. They won't know you've seen this unless you accept.</p>
+      <button type="button" class="ct-accept" :disabled="answering" @click="answer('accept')">{{ answerFailed ? 'Try again' : 'Accept' }}</button>
+      <div class="ct-answer-row">
+        <button type="button" class="ct-quiet" :disabled="answering" @click="answer('delete')">Delete</button>
+        <button type="button" class="ct-quiet ct-quiet--danger" @click="reporting = true">Block or report</button>
       </div>
-      <button type="button" class="ct-send" :class="{ 'ct-send--ready': canSend }" :disabled="!canSend" aria-label="Send message" @click="submit">
-        <ArrowUp :size="20" :stroke-width="2" aria-hidden="true" />
-      </button>
     </footer>
-    <footer v-else-if="friend" class="ct-closed">
-      <span>You and {{ friend.username }} are no longer friends, so this chat is closed. Your messages stay here until they expire.</span>
-      <button type="button" class="ct-add" :disabled="asked || social.pendingIds.has(friend.friend_id)" @click="addFriend">{{ asked ? 'REQUEST SENT' : (addError ?? 'ADD FRIEND') }}</button>
+    <footer v-else-if="friend?.can === 'waiting'" class="ct-answer">
+      <h3 class="ct-answer-title">Waiting for {{ friend.username }}</h3>
+      <p class="ct-answer-line">They don't follow you yet, so your message is in their Requests. You can write more once they accept.</p>
     </footer>
+    <footer v-else-if="friend?.can === 'blocked'" class="ct-answer">
+      <p class="ct-answer-line">{{ blockedByMe ? `You blocked ${friend.username}.` : `You can't message ${friend.username}.` }} Your messages stay here until they expire.</p>
+      <FollowButton v-if="blockedByMe" :user-id="friend.friend_id" :name="friend.username" from="chat" size="block" />
+    </footer>
+    <footer v-else-if="friend && chat.friendReachable === false" class="ct-answer">
+      <h3 class="ct-answer-title">{{ friend.username }} can't get messages yet</h3>
+      <template v-if="friend.mutual">
+        <p class="ct-answer-line">They haven't opened the game since chat arrived. Ping them to come back, and you can chat as soon as they do.</p>
+        <button
+          type="button"
+          class="ct-add"
+          :disabled="pinging || social.pinged.has(friend.friend_id)"
+          @click="ping"
+        >{{ social.pinged.has(friend.friend_id) ? 'PINGED' : (pingError ?? 'PING') }}</button>
+      </template>
+      <template v-else>
+        <p class="ct-answer-line">They haven't opened the game since chat arrived. {{ social.relation(friend.friend_id).iFollow ? "You follow them, and they'll see it when they're back." : "Follow them now and they'll see it when they're back." }}</p>
+        <FollowButton v-if="!social.relation(friend.friend_id).iFollow" :user-id="friend.friend_id" :name="friend.username" from="chat" size="block" />
+      </template>
+    </footer>
+    <template v-else-if="friend && (friend.can === 'open' || chat.historyLoaded)">
+      <p v-if="friend.can === 'request'" class="ct-first">{{ friend.username }} doesn't follow you, so this goes to their Requests. One message until they accept.</p>
+      <footer class="ct-foot">
+        <div class="ct-box-wrap">
+          <textarea
+            ref="box"
+            v-model="draft"
+            class="ct-box"
+            rows="1"
+            :maxlength="MAX_CHARS"
+            :placeholder="`Message ${friend.username}`"
+            :aria-label="`Message ${friend.username}`"
+            @input="onInput"
+            @keydown.enter.exact.prevent="submit"
+          />
+          <span v-if="draft.length >= COUNTER_FROM" class="ct-count">{{ draft.length }} / {{ MAX_CHARS }}</span>
+        </div>
+        <button type="button" class="ct-send" :class="{ 'ct-send--ready': canSend }" :disabled="!canSend" aria-label="Send message" @click="submit">
+          <ArrowUp :size="20" :stroke-width="2" aria-hidden="true" />
+        </button>
+      </footer>
+    </template>
+    <ReportPlayerDialog :target="reporting && friend ? { id: friend.friend_id, name: friend.username } : null" room-code="" offer-block @close="reporting = false" @blocked="friend && chat.forget(friend.friend_id)" />
   </div>
 </template>
 
@@ -134,11 +159,15 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowUp, Check, CheckCheck, ChevronLeft, CircleAlert, Clock, Lock } from 'lucide-vue-next'
 import Avatar from '../Avatar.vue'
 import Button from '../ui/Button.vue'
+import FollowButton from '../FollowButton.vue'
 import ChatInviteCard from './ChatInviteCard.vue'
 import { useChatStore } from '../../stores/chatStore'
 import { useSocialStore } from '../../stores/socialStore'
 import { useMultiplayerStore } from '../../stores/multiplayerStore'
 import { useBadges } from '../../composables/useBadges'
+import { useFollowCounts } from '../../composables/useFollowCounts'
+import { track } from '../../utils/analytics'
+import ReportPlayerDialog from '../game/ReportPlayerDialog.vue'
 import { navigate, router } from '../../utils/routes'
 import { usePlayWithFriend } from '../../composables/usePlayWithFriend'
 import { isOnline, relativeTime } from '../../utils/relativeTime'
@@ -158,27 +187,47 @@ const friend = computed(() => chat.active)
 const badge = computed(() => (friend.value ? badges.value[friend.value.friend_id] : undefined))
 watch(() => friend.value?.friend_id, id => { if (id) void fetchBadges([id]) }, { immediate: true })
 
+/** Someone new, on either side: the chat opens with who they are. */
+const stranger = computed(() => !!friend.value && (friend.value.is_request || friend.value.can === 'request' || friend.value.can === 'waiting'))
+const canType = computed(() => !!friend.value && !friend.value.is_request && chat.friendReachable !== false
+  && (friend.value.can === 'open' || friend.value.can === 'request'))
+const blockedByMe = computed(() => !!friend.value && social.relation(friend.value.friend_id).blocked)
+const { counts } = useFollowCounts(() => (stranger.value ? friend.value?.friend_id : null))
+const introLine = computed(() => {
+  const n = counts.value?.followers
+  return [badge.value?.badge.title, n === undefined ? '' : `${n.toLocaleString('en-US')} ${n === 1 ? 'follower' : 'followers'}`].filter(Boolean).join(' · ')
+})
+
+const answering = ref(false)
+const answerFailed = ref(false)
+const reporting = ref(false)
+async function answer(how: 'accept' | 'delete'): Promise<void> {
+  const f = friend.value
+  if (!f || answering.value) return
+  answering.value = true
+  const ok = how === 'accept' ? await chat.acceptRequest(f.friend_id) : await chat.deleteRequest(f.friend_id)
+  answering.value = false
+  answerFailed.value = !ok
+  if (ok) track('chat_request_answered', { how })
+}
+
 const now = ref(Date.now())
 const clock = setInterval(() => { now.value = Date.now() }, 30_000)
 
 // Live presence flips at once; the heartbeat covers the moment before it answers.
-// Someone who is no longer a friend shows no presence at all.
-const live = computed(() => !!friend.value?.is_friend && (chat.friendHere || chat.friendOnline === true
+// Nobody blocked shows presence.
+const live = computed(() => !!friend.value && friend.value.can !== 'blocked' && (chat.friendHere || chat.friendOnline === true
   || (chat.friendOnline === null && isOnline(friend.value?.last_seen_at, now.value))))
 const presenceFor = computed(() => {
-  if (!friend.value?.is_friend) return null
+  if (!friend.value || friend.value.can === 'blocked') return null
   return live.value ? new Date(now.value).toISOString() : friend.value.last_seen_at ?? null
 })
 const statusText = computed(() => {
   if (!friend.value) return ''
-  if (!friend.value.is_friend) return 'Not friends'
+  if (friend.value.can === 'blocked') return 'Chat closed'
   if (live.value) return 'Online now'
   const rel = relativeTime(friend.value.last_seen_at, now.value)
   return rel ? `Last seen ${rel}` : 'Offline'
-})
-const friendsSince = computed(() => {
-  const at = friend.value?.friends_since
-  return at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''
 })
 
 type Item =
@@ -196,6 +245,11 @@ function dayLabel(iso: string): string {
   return `${DAY.format(d)} ${time}`
 }
 
+function status(m: ChatMessage) {
+  const label = statusLabel(m)
+  return label && m.state === 'sent' && friend.value?.can === 'waiting' ? { ...label, text: 'Sent as a request' } : label
+}
+
 const items = computed<Item[]>(() => {
   const list = chat.messages
   const cs = corners(list)
@@ -209,7 +263,7 @@ const items = computed<Item[]>(() => {
       out.push({ type: 'day', key: `day:${m.client_id}`, label: dayLabel(m.created_at) })
     }
     const failed = m.state === 'failed'
-    out.push({ type: 'msg', key: m.client_id, m, c: cs[i] ?? { up: false, down: false }, status: i === newestMine || failed ? statusLabel(m) : null })
+    out.push({ type: 'msg', key: m.client_id, m, c: cs[i] ?? { up: false, down: false }, status: i === newestMine || failed ? status(m) : null })
   })
   return out
 })
@@ -307,22 +361,10 @@ async function ping(): Promise<void> {
   const result = await social.sendPing(f.friend_id)
   pinging.value = false
   if (result === 'sent' || result === 'too_soon') return
-  // They removed you: refreshing the list turns this into the closed chat.
+  // They unfollowed you: the list says where that leaves this chat.
   if (result === 'not_friends') { void social.refresh(); return }
   pingError.value = result === 'rate_limited' ? 'LIMIT TODAY' : 'TRY AGAIN'
   setTimeout(() => { pingError.value = null }, 2500)
-}
-
-const asked = ref(false)
-const addError = ref<string | null>(null)
-async function addFriend(): Promise<void> {
-  const f = friend.value
-  if (!f || social.pendingIds.has(f.friend_id)) return
-  const res = await social.sendRequest(f.friend_id)
-  asked.value = res === 'sent' || res === 'accepted' || res === 'already'
-  if (asked.value) return
-  addError.value = res === 'rate_limited' ? 'LIMIT TODAY' : res === 'blocked' || res === 'declined' ? "CAN'T ADD" : 'TRY AGAIN'
-  setTimeout(() => { addError.value = null }, 2500)
 }
 
 onMounted(() => {
@@ -698,18 +740,67 @@ onUnmounted(() => clearInterval(clock))
   transform: scale(0.9);
 }
 
-.ct-closed {
+.ct-answer {
   flex: none;
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: var(--spacing-3);
-  padding: var(--spacing-4) var(--spacing-6) calc(env(safe-area-inset-bottom, 0px) + var(--spacing-6));
+  padding: var(--spacing-4) var(--spacing-4) calc(env(safe-area-inset-bottom, 0px) + var(--spacing-4));
   border-top: 1px solid var(--bg-concrete-light);
-  text-align: center;
+}
+
+.ct-answer-title {
+  margin: 0 0 calc(-1 * var(--spacing-2));
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ct-answer-line,
+.ct-first {
+  margin: 0;
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--text-secondary);
+}
+
+/* Above the box, before the one message a stranger gets. */
+.ct-first {
+  flex: none;
+  padding: var(--spacing-3) var(--spacing-4) 0;
+  border-top: 1px solid var(--bg-concrete-light);
+}
+.ct-first + .ct-foot { border-top: none; }
+
+.ct-accept,
+.ct-quiet {
+  min-height: 44px;
+  border: none;
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+}
+/* The same red as Follow: white text reads at 4.5:1 on it. */
+.ct-accept {
+  background: color-mix(in srgb, var(--color-alert) 78%, var(--color-alert-dim));
+  color: #fff;
+}
+.ct-accept:disabled,
+.ct-quiet:disabled { opacity: 0.6; cursor: wait; }
+.ct-answer-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--spacing-2);
+}
+.ct-quiet {
+  background: none;
+  color: var(--text-primary);
+}
+.ct-quiet--danger { color: #ff8a8a; }
+@media (hover: hover) {
+  .ct-quiet:hover:not(:disabled) { background: var(--surface-metal-dark); }
 }
 
 .ct-add {
