@@ -52,7 +52,9 @@ export function useBadges() {
                 cache.set(id, infoFor(Number(r?.points ?? 0), Number(r?.days_idle ?? 0)))
             }
         }
-        const next: Record<string, BadgeInfo> = {}
+        // Added to what is here: two requests can be out at once, and a shorter one
+        // that answers last must not take the other's badges away.
+        const next = { ...badges.value }
         for (const id of userIds) {
             const info = cache.get(id)
             if (info) next[id] = info
