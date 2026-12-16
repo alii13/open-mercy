@@ -61,6 +61,7 @@ const pointed = ref(false)
 const fresh = ref(false)
 const asking = ref(false)
 const problem = ref<string | null>(null)
+defineExpose({ asking })
 let problemTimer: ReturnType<typeof setTimeout> | null = null
 onUnmounted(() => { if (problemTimer) clearTimeout(problemTimer) })
 watch(() => props.userId, () => { fresh.value = false; asking.value = false; problem.value = null })

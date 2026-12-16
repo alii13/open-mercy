@@ -15,6 +15,7 @@
           <span class="at-namerow">
             <component
               :is="champion.share_code ? 'button' : 'h2'"
+              v-profile-card="{ code: champion.share_code, id: champion.user_id, name: champion.username }"
               class="at-name"
               :class="{ clickable: !!champion.share_code }"
               @click="openProfile(champion.share_code)"
@@ -27,6 +28,7 @@
           </span>
         </div>
         <Avatar
+          v-profile-card="{ code: champion.share_code, id: champion.user_id, name: champion.username }"
           :uid="champion.user_id"
           :name="champion.username"
           :badge="championBadge?.badge"
@@ -97,6 +99,7 @@
               <td class="c-rank">{{ row.rank }}</td>
               <td class="c-mark">
                 <Avatar
+                  v-profile-card="{ code: row.share_code, id: row.user_id, name: row.username }"
                   :uid="row.user_id"
                   :name="row.username"
                   :size="24"
@@ -108,7 +111,7 @@
                 />
               </td>
               <td class="c-player">
-                <span class="at-username">{{ row.is_me ? 'YOU' : row.username }}</span>
+                <span v-profile-card="{ code: row.share_code, id: row.user_id, name: row.username }" class="at-username">{{ row.is_me ? 'YOU' : row.username }}</span>
                 <img v-if="listMedal(row.user_id)" :src="listMedal(row.user_id)!.src" :alt="listMedal(row.user_id)!.title" :title="listMedal(row.user_id)!.title" class="at-medal" width="16" height="16" />
                 <span v-if="flagEmoji(row.country)" class="at-flag" :title="row.country ?? ''">{{ flagEmoji(row.country) }}</span>
               </td>
@@ -151,6 +154,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import Avatar from './Avatar.vue'
+import { vProfileCard } from '../composables/useProfileCard'
 import CountrySelect from './CountrySelect.vue'
 import { useAuthStore } from '../stores/authStore'
 import { flagEmoji } from '../utils/country'

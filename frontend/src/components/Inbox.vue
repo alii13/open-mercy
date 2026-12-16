@@ -51,7 +51,7 @@
           <li v-for="e in entries" :key="e.id">
             <button class="ib-row" :class="{ unread: !e.read }" type="button" @click="openEntry(e)">
               <span v-if="'items' in e" class="ib-face">
-                <Avatar :uid="e.items[0]!.actor_id" :name="e.items[0]!.actor_name" :size="40" />
+                <Avatar v-profile-card="{ code: e.items[0]!.actor_code, id: e.items[0]!.actor_id, name: e.items[0]!.actor_name }" :uid="e.items[0]!.actor_id" :name="e.items[0]!.actor_name" :size="40" />
                 <component :is="KINDS[e.kind]!.icon" :size="14" :stroke-width="2" class="ib-face-mark" aria-hidden="true" />
               </span>
               <span v-else class="ib-icon" :class="`ib-icon--${e.icon}`">
@@ -91,6 +91,7 @@ import { useChatStore } from '../stores/chatStore'
 import { useNow } from '../composables/useClock'
 import { KINDS, notificationEntries, notificationTitle, type KindContext, type NotificationEntry } from '../utils/notifications'
 import Avatar from './Avatar.vue'
+import { vProfileCard } from '../composables/useProfileCard'
 import { relativeTime } from '../utils/relativeTime'
 import { navigate, router } from '../utils/routes'
 import { track } from '../utils/analytics'

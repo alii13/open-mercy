@@ -41,7 +41,7 @@
           <div class="acct-body">
             <!-- Desktop home -->
             <template v-if="step === 'home' && wide">
-              <FollowingSection v-if="activeTab === 'friends'" @opened-room="closeAccountModal" @opened-chat="closeAccountModal" />
+              <FollowingSection v-if="activeTab === 'friends'" @opened-room="closeAccountModal" />
 
               <template v-else>
                 <section class="acct-section">
@@ -106,7 +106,7 @@
             </template>
 
             <!-- Phones: Following opens in this sheet, like every other row. -->
-            <FollowingSection v-else-if="step === 'friends'" @opened-room="closeAccountModal" @opened-chat="closeAccountModal" />
+            <FollowingSection v-else-if="step === 'friends'" @opened-room="closeAccountModal" />
 
             <DeleteAccountStep v-else-if="step === 'delete'" :wide="wide" @keep="go('home')" />
 

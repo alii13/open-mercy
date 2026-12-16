@@ -7,6 +7,7 @@
         <template v-for="(s, j) in opponentSegments(game)" :key="j">
           <a
             v-if="s.code"
+            v-profile-card="{ code: s.code, name: s.text }"
             class="gr-player"
             :href="routePath({ name: 'profile', code: s.code })"
             @click.prevent="navigate({ name: 'profile', code: s.code })"
@@ -22,6 +23,7 @@
 
 <script setup lang="ts">
 import type { ProfileGame } from '../composables/useProfileDossier'
+import { vProfileCard } from '../composables/useProfileCard'
 import { gameSummary, opponentSegments, RESULT_LETTER } from '../utils/profileGames'
 import { navigate, routePath } from '../utils/routes'
 
