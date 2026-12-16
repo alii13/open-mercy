@@ -1494,8 +1494,9 @@ export class GameRoomDO {
                     const target = msg.action.targetUserId
                     const t = await this.getTimers()
                     const targetPlayer = game.engine.players.find(p => p.id === target)
+                    const caller = game.engine.players.find(p => p.id === tag.userId)
                     const windowOpen = t.catchFor === target && (t.catchAt ?? 0) > Date.now()
-                    if (!windowOpen || target === tag.userId || !targetPlayer || targetPlayer.isEliminated
+                    if (!windowOpen || !caller || caller.isEliminated || target === tag.userId || !targetPlayer || targetPlayer.isEliminated
                         || targetPlayer.hand.length !== 1 || game.engine.hasCalledUno[target]) {
                         this.send(ws, { t: 'error', code: 'invalid-intent', intentId: msg.id })
                         return

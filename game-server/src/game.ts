@@ -34,6 +34,8 @@ export interface GameRecord {
     /** Per-player stats, persisted to game_results at game end. */
     stats?: Record<string, PlayerGameStats>
     resultsLogged?: boolean
+    /** Cards each player had played at their last MERCY call. */
+    calledAtPlay?: Record<string, number>
     /** A seat was kicked out of this game. Such games are not scored: a host
      *  could otherwise kick the table and farm wins. */
     hadKick?: boolean
@@ -157,6 +159,11 @@ export function applyIntent(game: GameRecord, userId: string, action: IntentActi
     if (action.kind === 'CALL_UNO') {
         const player = s.players.find(p => p.id === userId)
         if (!player || player.isEliminated || player.hand.length > 2) return invalid
+        // Each call scores, so repeats before another card is played are a no-op.
+        // Not hasCalledUno alone: a swap can grow the hand and leave it set.
+        const played = statsFor(game, userId).cardsPlayedTotal
+        if (s.hasCalledUno[userId] && game.calledAtPlay?.[userId] === played) return { ok: true, events: [] }
+        game.calledAtPlay = { ...game.calledAtPlay, [userId]: played }
         s.hasCalledUno[userId] = true
         return { ok: true, events: [{ t: 'UNO_CALLED', playerId: userId }] }
     }
@@ -238,11 +245,12 @@ export function applyIntent(game: GameRecord, userId: string, action: IntentActi
         }
 
         case 'SWAP_HANDS': {
+            // An accepted move restarts the turn clock, so only a pending swap counts.
+            if (s.turnState !== 'CHOOSING_PLAYER_TO_SWAP') return invalid
             const ev: EngineEvent[] = []
             const target = s.players.find(p => p.id === action.targetUserId)
             if (!target || target.id === userId) return invalid
             const swapped = engine.swapHands(s, action.targetUserId, ev)
-            if (!swapped && s.turnState === 'CHOOSING_PLAYER_TO_SWAP') return invalid
             if (swapped) statsFor(game, userId).swapsMade++
             return { ok: true, events: translateEngineEvents(ev) }
         }
