@@ -46,6 +46,28 @@ describe('wild colour validation', () => {
   })
 })
 
+describe('intents that repeat or arrive out of turn state', () => {
+  it('counts one MERCY call per card played', () => {
+    const { game } = twoPlayers()
+    const me = game.engine.players[0]!
+    me.hand = me.hand.slice(0, 2)
+    const call = () => updateStats(game, applyIntent(game, me.id, { kind: 'CALL_UNO' }).events)
+    call(); call(); call()
+    expect(game.stats![me.id]!.unoCalls).toBe(1)
+    game.stats![me.id]!.cardsPlayedTotal++
+    call(); call()
+    expect(game.stats![me.id]!.unoCalls).toBe(2)
+  })
+
+  it('refuses a hand swap nobody was asked for, so it cannot restart the turn clock', () => {
+    const { game } = twoPlayers()
+    const me = game.engine.players[game.engine.currentPlayerIndex]!
+    const other = game.engine.players.find(p => p.id !== me.id)!
+    expect(game.engine.turnState).toBe('WAITING_FOR_ACTION')
+    expect(applyIntent(game, me.id, { kind: 'SWAP_HANDS', targetUserId: other.id }).ok).toBe(false)
+  })
+})
+
 describe('persistResults and kicks', () => {
   const env = { SUPABASE_URL: 'https://example.invalid', SUPABASE_SERVICE_KEY: 'test-key' }
   afterEach(() => {
