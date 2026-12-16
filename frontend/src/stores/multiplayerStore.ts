@@ -653,6 +653,14 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                     error.value = 'You were removed from the room'
                     return
                 }
+                if (e?.reason === 'too many connections') {
+                    // Reconnecting would push out another of this player's tabs, in a loop.
+                    closedByUs = true
+                    void useVoiceStore().leaveVoice()
+                    resetState()
+                    error.value = 'This room is open in too many tabs. Carry on in another one.'
+                    return
+                }
                 if (!closedByUs && roomCodeRef.value) scheduleReconnect()
             }
         })
