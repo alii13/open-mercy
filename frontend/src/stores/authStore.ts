@@ -6,6 +6,7 @@ import { isFirstEmailChangeLink, readEmailLink, readOAuthError, rememberReturnPa
 import { router } from '../utils/routes'
 import { randomHandle } from '@handles'
 import { deleteAvatarFolder } from '../composables/useAvatars'
+import { claimFrom, forgetClaimFrom, rememberClaimFrom } from '../composables/useAccountModal'
 import type { OAuthResponse, User } from '@supabase/supabase-js'
 import { siteOrigin } from '../utils/siteOrigin'
 import { canSignInWithApple, isNativeApp, nativeIdToken, revokeAppleSignIn, SignInCancelled, type NativeProvider } from '../utils/nativeSignIn'
@@ -69,7 +70,7 @@ export const useAuthStore = defineStore('auth', () => {
                 const claimMethod = pendingClaimMethod()
                 if (claimMethod && session?.user && session.user.is_anonymous === false) {
                     clearPendingClaim()
-                    track('guest_claim_completed', { method: claimMethod })
+                    track('guest_claim_completed', { method: claimMethod, from: claimFrom() })
                 }
 
                 // The claim's confirmation link opens in another browser (Safari,
@@ -93,6 +94,7 @@ export const useAuthStore = defineStore('auth', () => {
                         }, 0)
                     }
                 } else if (event === 'SIGNED_OUT') {
+                    forgetClaimFrom()
                     profile.value = null
                 }
                 // INITIAL_SESSION is handled by initialize() directly
@@ -452,7 +454,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (!user.value || !isAnonymous.value) {
             return { success: false, error: 'Not a guest session' }
         }
-        track('guest_claim_started', {})
+        track('guest_claim_started', { from: rememberClaimFrom() })
         try {
             const { data, error: updateError } = await supabase.auth.updateUser(
                 { email, password },
@@ -546,7 +548,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (!user.value || !isAnonymous.value) {
             return { success: false, error: 'Not a guest session' }
         }
-        track('guest_claim_google_started', {})
+        track('guest_claim_google_started', { from: rememberClaimFrom() })
         if (isNativeApp) return linkNativeIdentity('google')
         markClaimPending('google')
         return startGoogleRedirect(() => supabase.auth.linkIdentity({
@@ -580,6 +582,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (!user.value || !isAnonymous.value) {
             return { success: false, error: 'Not a guest session' }
         }
+        rememberClaimFrom()
         return linkNativeIdentity('apple')
     }
 

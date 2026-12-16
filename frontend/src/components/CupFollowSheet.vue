@@ -25,7 +25,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { followCup } from '../composables/useCup'
-import { openAccountModal } from '../composables/useAccountModal'
+import { openClaim } from '../composables/useAccountModal'
 import { useInertApp } from '../composables/useInertApp'
 import { cupMedal } from '../utils/cup'
 import { track } from '../utils/analytics'
@@ -46,7 +46,7 @@ async function follow() {
         track('cup_follow_register_opened', { cup: props.cupId })
         // Not "seen": once registered, they get the sheet again on their next visit and can follow.
         emit('register')
-        openAccountModal('claim')
+        openClaim('cup')
         return
     }
     busy.value = true
@@ -54,7 +54,7 @@ async function follow() {
     busy.value = false
     track('cup_followed', { cup: props.cupId, answer })
     if (answer === 'following') done.value = true
-    else if (answer === 'register_first') openAccountModal('claim')
+    else if (answer === 'register_first') openClaim('cup')
     else notice.value = "Couldn't follow. Check your connection and try again."
 }
 

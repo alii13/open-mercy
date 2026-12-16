@@ -67,7 +67,7 @@
     </template>
 
     <!-- Playing local game vs bot (works without auth for guest play) -->
-    <GameView v-else-if="localGameStore.gameState !== 'LOBBY'" @claim-account="handleShowAuth('claim')" @play-daily="startDailyGame('game_over')" @replay-daily="(date: string) => replayDailyGame('game_over', date)" />
+    <GameView v-else-if="localGameStore.gameState !== 'LOBBY'" @claim-account="handleClaim('result')" @play-daily="startDailyGame('game_over')" @replay-daily="(date: string) => replayDailyGame('game_over', date)" />
 
     <!-- Shareable leaderboard page (/leaderboard) — works signed in or out.
          An active multiplayer match always wins over the route. -->
@@ -112,7 +112,7 @@
     <!-- Playing multiplayer game -->
     <MultiplayerGameView
       v-else-if="mpStore.currentGame && (mpStore.currentGame.status === 'playing' || mpStore.currentGame.status === 'finished') && !mpStore.loungeShow"
-      @claim-account="handleShowAuth('claim')"
+      @claim-account="handleClaim('result')"
     />
 
     <!-- Friends: its own screen, reachable from the account menu -->
@@ -127,7 +127,7 @@
       @playLocal="startLocalGame"
       @playDaily="startDailyGame('lobby')"
       @replayDaily="(date: string) => replayDailyGame('lobby', date)"
-      @showAuth="handleShowAuth('claim')"
+      @showAuth="handleClaim"
     />
 
     <!-- Always-mounted global settings drawer (Teleport'd to body) -->
@@ -323,7 +323,7 @@ import {
   rememberPhotoAfterClaim,
   takePhotoAfterClaim,
 } from './composables/usePhotoSheet'
-import { accountStep, closeAccountModal, openAccountModal } from './composables/useAccountModal'
+import { accountStep, closeAccountModal, openAccountModal, openClaim, type ClaimFrom } from './composables/useAccountModal'
 
 const authStore = useAuthStore()
 const {
@@ -541,13 +541,14 @@ async function handlePasswordUpdate() {
 }
 
 function handleShowAuth(mode: 'login' | 'signup' | 'claim') {
-  // A signed-in guest claims inside the account modal, over whatever screen asked.
-  if (mode === 'claim' && authStore.isAuthenticated) {
-    openAccountModal('claim')
-    return
-  }
   authMode.value = mode
   showAuthView.value = true
+}
+
+// A signed-in guest claims inside the account modal, over whatever screen asked.
+function handleClaim(from: ClaimFrom) {
+  if (authStore.isAuthenticated) openClaim(from)
+  else handleShowAuth('claim')
 }
 
 // A guest tapped "add a photo": claim first, then the sheet comes back by
@@ -556,7 +557,7 @@ function handleShowAuth(mode: 'login' | 'signup' | 'claim') {
 function claimForPhoto() {
   rememberPhotoAfterClaim()
   closePhotoSheet()
-  handleShowAuth('claim')
+  handleClaim('photo')
 }
 
 watch(

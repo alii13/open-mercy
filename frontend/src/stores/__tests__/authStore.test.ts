@@ -176,12 +176,14 @@ vi.stubGlobal('localStorage', {
 
 import { useAuthStore } from '../authStore'
 import { takeReturnPath } from '../../utils/oauthRedirect'
+import { forgetClaimFrom, openClaim } from '../../composables/useAccountModal'
 
 beforeEach(() => {
     setActivePinia(createPinia())
     h.state.reset()
     session.clear()
     local.clear()
+    forgetClaimFrom()
     track.mockClear()
 })
 
@@ -577,6 +579,62 @@ describe('attributing a completed claim to how it happened', () => {
         })
 
         expect(track).not.toHaveBeenCalledWith('guest_claim_completed', expect.anything())
+    })
+})
+
+describe('attributing a claim to the button that opened it', () => {
+    const guest = { id: 'anon-1', is_anonymous: true } as unknown as User
+    const claimed = { user: { id: 'anon-1', is_anonymous: false }, access_token: 't' }
+
+    it('keeps the button across the Google round trip', async () => {
+        const first = useAuthStore()
+        first.user = guest
+        openClaim('lobby')
+        await first.linkGoogleIdentity()
+        expect(track).toHaveBeenCalledWith('guest_claim_google_started', { from: 'lobby' })
+
+        setActivePinia(createPinia())
+        track.mockClear()
+        const returned = useAuthStore()
+        h.state.getSession = async () => ({ data: { session: claimed } })
+        await returned.initialize()
+        h.state.authCallback!('SIGNED_IN', claimed)
+
+        expect(track).toHaveBeenCalledWith('guest_claim_completed', { method: 'google', from: 'lobby' })
+    })
+
+    it('credits the button that started an email claim, not one tapped while it waits', async () => {
+        const auth = useAuthStore()
+        await auth.initialize()
+        auth.user = guest
+        h.state.updateUserResult = {
+            data: { user: { id: 'anon-1', is_anonymous: true, new_email: 'a@b.com' } },
+            error: null,
+        }
+        openClaim('result')
+        await auth.claimAccount('a@b.com', 'secret123')
+        expect(track).toHaveBeenCalledWith('guest_claim_started', { from: 'result' })
+
+        // The lobby button reads CONFIRM EMAIL now and opens the same step.
+        openClaim('lobby')
+        h.state.authCallback!('SIGNED_IN', claimed)
+
+        expect(track).toHaveBeenCalledWith('guest_claim_completed', { method: 'email', from: 'result' })
+    })
+
+    it('forgets the button on sign-out, so the next guest here is not credited with it', async () => {
+        const auth = useAuthStore()
+        await auth.initialize()
+        auth.user = guest
+        openClaim('cup')
+        await auth.linkGoogleIdentity()
+        h.state.authCallback!('SIGNED_OUT', null)
+        track.mockClear()
+
+        auth.user = { id: 'anon-2', is_anonymous: true } as unknown as User
+        await auth.linkGoogleIdentity()
+
+        expect(track).toHaveBeenCalledWith('guest_claim_google_started', { from: undefined })
     })
 })
 
