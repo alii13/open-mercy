@@ -140,6 +140,9 @@
       @showAuth="handleClaim"
     />
 
+    <!-- Opens over any face or name a screen marks with v-profile-card -->
+    <ProfileCard />
+
     <!-- Always-mounted global settings drawer (Teleport'd to body) -->
     <SettingsDrawer />
 
@@ -268,6 +271,7 @@ import { useRoomUrl } from './composables/useRoomUrl'
 import { useLocalGameUrl } from './composables/useLocalGameUrl'
 import { syncCountryToProfile } from './utils/country'
 import LandingPage from './components/LandingPage.vue'
+import ProfileCard from './components/ProfileCard.vue'
 import SettingsDrawer from './components/SettingsDrawer.vue'
 import Button from './components/ui/Button.vue'
 import GameLoadState from './components/game/GameLoadState.vue'

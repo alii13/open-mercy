@@ -119,9 +119,13 @@ onUnmounted(() => {
   background: var(--bg-concrete);
   padding-top: env(safe-area-inset-top, 0px);
   font-family: var(--font-body);
+  outline: none;
 }
 
-.cp > * {
+/* The chat and the list by name, not every child: a browser extension such as
+   Grammarly puts its own element in here, and it took half the height. */
+.cp > .ct,
+.cp > .cl {
   flex: 1;
   min-height: 0;
 }

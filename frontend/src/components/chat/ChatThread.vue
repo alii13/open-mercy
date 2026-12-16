@@ -155,7 +155,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { ArrowUp, Check, CheckCheck, ChevronLeft, CircleAlert, Clock, Lock } from 'lucide-vue-next'
 import Avatar from '../Avatar.vue'
 import Button from '../ui/Button.vue'
@@ -367,8 +367,10 @@ async function ping(): Promise<void> {
   setTimeout(() => { pingError.value = null }, 2500)
 }
 
-onMounted(() => {
-  if (window.matchMedia('(hover: hover)').matches) box.value?.focus()
+// Ready to type as soon as there is a box: for someone new it appears once the
+// chat knows where they stand. Not on a phone, where it would raise the keyboard.
+watch(box, (el) => {
+  if (el && window.matchMedia('(hover: hover)').matches) el.focus({ preventScroll: true })
 })
 onUnmounted(() => clearInterval(clock))
 </script>

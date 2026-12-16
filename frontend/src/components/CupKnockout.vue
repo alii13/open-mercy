@@ -45,6 +45,7 @@
           >
             <span class="ck-rank">{{ i + 1 }}</span>
             <BadgedName
+              :code="p.share_code"
               :uid="p.user_id"
               :name="p.username"
               :badge="badges[p.user_id]?.badge"

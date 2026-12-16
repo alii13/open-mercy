@@ -14,9 +14,9 @@
         </div>
         <ul class="fs-list">
           <li v-for="f in online" :key="f.user_id" class="fs-row">
-            <Avatar :uid="f.user_id" :name="f.username" :size="48" v-bind="badgeProps(f)" :presence="f.last_seen_at" class="fs-shield" />
+            <Avatar v-profile-card="{ code: f.share_code, id: f.user_id, name: f.username }" @click="openProfile(f)" :uid="f.user_id" :name="f.username" :size="48" v-bind="badgeProps(f)" :presence="f.last_seen_at" class="fs-shield" />
             <div class="fs-who">
-              <button type="button" class="fs-name" @click="openProfile(f)"><span>{{ f.username }}</span></button>
+              <button type="button" class="fs-name" @click="openProfile(f)"><span v-profile-card="{ code: f.share_code, id: f.user_id, name: f.username }">{{ f.username }}</span></button>
               <span class="fs-status">{{ f.follows_me ? 'Follows you' : (badges[f.user_id]?.badge.title ?? 'Online') }}</span>
             </div>
             <Button
@@ -26,9 +26,6 @@
               :disabled="busy === f.user_id || !!asked[f.user_id]"
               @click="play(f)"
             >{{ asked[f.user_id] ?? (busy === f.user_id ? '…' : 'INVITE') }}</Button>
-            <button v-if="chat.available" type="button" class="fs-icon-btn" :aria-label="`Message ${f.username}`" @click="message(f)">
-              <MessageCircle :size="20" :stroke-width="2" aria-hidden="true" />
-            </button>
           </li>
         </ul>
       </div>
@@ -37,15 +34,12 @@
         <div class="fs-label"><span>Offline</span></div>
         <ul class="fs-list">
           <li v-for="f in offline" :key="f.user_id" class="fs-row">
-            <Avatar :uid="f.user_id" :name="f.username" :size="48" v-bind="badgeProps(f)" class="fs-shield" />
+            <Avatar v-profile-card="{ code: f.share_code, id: f.user_id, name: f.username }" @click="openProfile(f)" :uid="f.user_id" :name="f.username" :size="48" v-bind="badgeProps(f)" class="fs-shield" />
             <div class="fs-who">
-              <button type="button" class="fs-name" @click="openProfile(f)"><span>{{ f.username }}</span></button>
+              <button type="button" class="fs-name" @click="openProfile(f)"><span v-profile-card="{ code: f.share_code, id: f.user_id, name: f.username }">{{ f.username }}</span></button>
               <span class="fs-status">{{ seenLabel(f) }}</span>
             </div>
             <FollowButton :user-id="f.user_id" :name="f.username" from="list" />
-            <button v-if="chat.available" type="button" class="fs-icon-btn" :aria-label="`Message ${f.username}`" @click="message(f)">
-              <MessageCircle :size="20" :stroke-width="2" aria-hidden="true" />
-            </button>
           </li>
         </ul>
       </div>
@@ -63,9 +57,9 @@
         <div class="fs-label"><span>Played recently</span></div>
         <ul class="fs-list">
           <li v-for="o in social.recent" :key="o.user_id" class="fs-row">
-            <Avatar :uid="o.user_id" :name="o.username" :size="48" v-bind="badgeProps(o)" :presence="o.last_seen_at" />
+            <Avatar v-profile-card="{ code: o.share_code, id: o.user_id, name: o.username }" @click="openProfile(o)" :uid="o.user_id" :name="o.username" :size="48" v-bind="badgeProps(o)" :presence="o.last_seen_at" class="fs-shield" />
             <div class="fs-who">
-              <button type="button" class="fs-name" @click="openProfile(o)"><span>{{ o.username }}</span></button>
+              <button type="button" class="fs-name" @click="openProfile(o)"><span v-profile-card="{ code: o.share_code, id: o.user_id, name: o.username }">{{ o.username }}</span></button>
               <span class="fs-status">{{ headToHead(o) }}</span>
             </div>
             <FollowButton :user-id="o.user_id" :name="o.username" from="recent" />
@@ -117,21 +111,20 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronRight, Link2, MessageCircle, Search } from 'lucide-vue-next'
 import { useSocialStore, type FollowRow, type RecentOpponent } from '../stores/socialStore'
-import { useChatStore } from '../stores/chatStore'
 import { useAuthStore } from '../stores/authStore'
 import { isOnline, relativeTime, byPresence } from '../utils/relativeTime'
 import { useNow, usePoll } from '../composables/useClock'
-import { useFollow } from '../composables/useFollow'
 import { useBadges } from '../composables/useBadges'
 import { usePlayWithFriend } from '../composables/usePlayWithFriend'
 import Avatar from './Avatar.vue'
+import { vProfileCard } from '../composables/useProfileCard'
 import Button from './ui/Button.vue'
 import FollowButton from './FollowButton.vue'
 import { navigate } from '../utils/routes'
 import { siteOrigin } from '../utils/siteOrigin'
 
 const social = useSocialStore()
-const emit = defineEmits<{ (e: 'opened-room'): void; (e: 'opened-chat'): void }>()
+const emit = defineEmits<{ (e: 'opened-room'): void }>()
 const { busy, asked, playWith } = usePlayWithFriend()
 const { badges, fetchBadges } = useBadges()
 
@@ -160,13 +153,6 @@ const query = ref('')
 const matches = (f: FollowRow) => f.username.toLowerCase().includes(query.value.trim().toLowerCase())
 const online = computed(() => sorted.value.filter(f => matches(f) && isOnline(f.last_seen_at, now.value)))
 const offline = computed(() => sorted.value.filter(f => matches(f) && !isOnline(f.last_seen_at, now.value)))
-
-const chat = useChatStore()
-const { message: openMessage } = useFollow()
-async function message(f: FollowRow): Promise<void> {
-  await openMessage(f)
-  if (chat.isOpen) emit('opened-chat')
-}
 
 const shownIds = computed(() => [...social.rows, ...social.recent].map(r => r.user_id))
 watch(() => shownIds.value.join(','), () => {
@@ -325,17 +311,33 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-/* 44px to the finger, over the line under it too. */
-button.fs-name { position: relative; overflow: visible; }
+/* The name reaches over its whole row, so a press anywhere but the button at the
+   end opens the profile. */
+button.fs-name { overflow: visible; }
 button.fs-name > span {
+  position: relative;
+  z-index: 1;
   display: block;
+  width: fit-content;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-button.fs-name::before {
+button.fs-name::after {
   content: '';
   position: absolute;
-  inset: -2px 0 -22px;
+  inset: 0 calc(-1 * var(--spacing-2));
+  border-radius: var(--radius-md);
+  transition: background var(--duration-snap) var(--ease-snap);
+}
+button.fs-name:focus-visible { outline: none; }
+button.fs-name:focus-visible::after { outline: 2px solid var(--color-neon-blue); }
+button.fs-name:active::after { background: rgba(255, 255, 255, 0.07); }
+/* Over the name's reach, so the shield still shows its own popover. */
+.fs-shield { z-index: 1; cursor: pointer; }
+.fs-row :deep(.fb) { z-index: 1; }
+@media (hover: hover) {
+  .fs-row:hover button.fs-name::after { background: rgba(255, 255, 255, 0.045); }
 }
 
 .fs-name:hover {
@@ -390,24 +392,13 @@ button.fs-name::before {
   font-size: var(--text-xs);
   letter-spacing: 0.12em;
   position: relative;
+  z-index: 1;
   overflow: visible;
 }
 .fs-play::before {
   content: '';
   position: absolute;
   inset: -6px 0;
-}
-
-.fs-icon-btn {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  background: none;
-  border: none;
-  color: var(--text-primary);
-  cursor: pointer;
 }
 
 .fs-empty {

@@ -211,7 +211,7 @@ function openFollowing(): void {
   align-items: center;
   gap: var(--spacing-2);
   height: 44px;
-  margin: var(--spacing-3) var(--spacing-4) var(--spacing-1);
+  margin: var(--spacing-4) var(--spacing-4) var(--spacing-1);
   padding: 0 var(--spacing-3);
   border-radius: var(--radius-md);
   background: var(--surface-metal-dark);

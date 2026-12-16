@@ -189,6 +189,7 @@
             >
               <span class="board-rank">{{ row.rank }}</span>
               <Avatar
+                v-profile-card="{ code: row.share_code, id: row.user_id, name: row.username }"
                 :uid="row.user_id"
                 :name="row.username"
                 :size="24"
@@ -203,6 +204,7 @@
                    name falls back to plain text rather than a dead button. -->
               <component
                 :is="row.share_code ? 'button' : 'span'"
+                v-profile-card="{ code: row.share_code, id: row.user_id, name: row.username }"
                 class="board-name"
                 :class="{ clickable: !!row.share_code }"
                 @click="openProfile(row)"
@@ -708,6 +710,7 @@ import { SUPPORT_URL, showSupport } from '../utils/support'
 import { normalizeRoomCode, roomCodeProblem } from '@roomCode'
 import { useBadges } from '../composables/useBadges'
 import Avatar from './Avatar.vue'
+import { vProfileCard } from '../composables/useProfileCard'
 import AutoStartRing from './AutoStartRing.vue'
 import QuickChat from './QuickChat.vue'
 import { preloadCardImages } from '../utils/preloadCardImages'

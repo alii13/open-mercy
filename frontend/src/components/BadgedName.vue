@@ -3,6 +3,7 @@
         <!-- The player's photo (or initial) with presence and the tier shield
              riding on it, so every row shows the same mark the seats do. -->
         <Avatar
+            v-profile-card="{ code, id: uid, name }"
             :uid="uid"
             :name="name"
             :size="24"
@@ -13,12 +14,13 @@
             :presence="presence"
             class="bn-badge"
         />
-        <span class="bn-name"><slot>{{ name }}</slot></span>
+        <span v-profile-card="{ code, id: uid, name }" class="bn-name"><slot>{{ name }}</slot></span>
     </span>
 </template>
 
 <script setup lang="ts">
 import Avatar from './Avatar.vue'
+import { vProfileCard } from '../composables/useProfileCard'
 import type { Badge as BadgeType, Progress } from '../utils/badges'
 
 withDefaults(
@@ -27,6 +29,8 @@ withDefaults(
         uid?: string | null
         /** Plain-text name; or use the default slot for custom markup. */
         name?: string
+        /** Their share code: resting the pointer on them opens their card. */
+        code?: string | null
         badge?: BadgeType
         points?: number
         progress?: Progress
@@ -40,7 +44,7 @@ withDefaults(
          */
         presence?: string | null
     }>(),
-    { uid: undefined, name: '', badge: undefined, points: undefined, progress: undefined, link: true, presence: undefined },
+    { uid: undefined, name: '', code: undefined, badge: undefined, points: undefined, progress: undefined, link: true, presence: undefined },
 )
 </script>
 

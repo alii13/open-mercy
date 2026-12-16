@@ -10,6 +10,7 @@
       >
         <Avatar
           v-if="m.user_id"
+          v-profile-card="{ code: m.share_code, id: m.user_id, name: m.username ?? '' }"
           :uid="m.user_id"
           :name="m.username ?? '?'"
           :badge="badgeFor?.(m.user_id)?.badge"
@@ -20,7 +21,7 @@
         />
         <span v-else class="ctl-bar" aria-hidden="true"><ArrowUp :size="14" :stroke-width="2" /></span>
         <span class="ctl-text" :class="{ wrap }">
-          <b v-if="line(m).name" class="ctl-name">{{ line(m).name }}</b>
+          <b v-if="line(m).name" v-profile-card="{ code: m.share_code, id: m.user_id, name: m.username ?? '' }" class="ctl-name">{{ line(m).name }}</b>
           {{ line(m).text }}
         </span>
         <span class="ctl-tag" :class="`ctl-tag--${m.kind}`">{{ line(m).tag }}</span>
@@ -35,6 +36,7 @@
 import { computed } from 'vue'
 import { ArrowUp, ChevronRight } from 'lucide-vue-next'
 import Avatar from './Avatar.vue'
+import { vProfileCard } from '../composables/useProfileCard'
 import { cupMomentText, momentAgo, type CupMoment } from '../utils/cup'
 import { navigate } from '../utils/routes'
 import type { Badge, Progress } from '../utils/badges'

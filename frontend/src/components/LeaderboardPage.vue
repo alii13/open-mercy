@@ -103,6 +103,7 @@
             >
               <Crown v-if="row.rank === 1" class="lb-pod-crown" :size="16" aria-hidden="true" />
               <Avatar
+                v-profile-card="{ code: row.share_code, id: row.user_id, name: row.username }"
                 :uid="row.user_id"
                 :name="row.username"
                 :badge="badgeInfoFor(row)?.badge"
@@ -114,7 +115,7 @@
               />
               <span class="lb-pod-badge" :class="medalClass(row.rank)">{{ row.rank }}</span>
               <span class="lb-pod-who">
-                <span class="lb-pod-name">
+                <span v-profile-card="{ code: row.share_code, id: row.user_id, name: row.username }" class="lb-pod-name">
                   {{ row.is_me ? 'YOU' : row.username }}
                   <template v-if="flagEmoji(row.country)"> {{ flagEmoji(row.country) }}</template>
                 </span>
@@ -149,6 +150,7 @@
             >
               <span class="lb-rank">{{ row.rank }}</span>
               <BadgedName
+                :code="row.share_code"
                 :uid="row.user_id"
                 :name="row.username"
                 :badge="badgeInfoFor(row)?.badge"
@@ -189,7 +191,7 @@
                 {{ SPOT_META[s.kind].label }}
               </span>
               <span class="lb-record-value">{{ SPOT_META[s.kind].fmt(s.value) }}</span>
-              <span class="lb-record-name">{{ s.username }} {{ flagEmoji(s.country) }}</span>
+              <span v-profile-card="{ code: s.share_code, name: s.username }" class="lb-record-name">{{ s.username }} {{ flagEmoji(s.country) }}</span>
             </button>
           </div>
         </section>
@@ -267,6 +269,7 @@ import AllTimeBoard from './AllTimeBoard.vue'
 import { useAuthStore } from '../stores/authStore'
 import { track } from '../utils/analytics'
 import Avatar from './Avatar.vue'
+import { vProfileCard } from '../composables/useProfileCard'
 import BadgedName from './BadgedName.vue'
 import CupSheet from './CupSheet.vue'
 import { useScreenSize } from '../composables/useScreenSize'

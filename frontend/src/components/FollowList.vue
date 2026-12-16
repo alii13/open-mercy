@@ -7,9 +7,9 @@
   <p v-else-if="state === 'ready' && !people.length" class="fl-note">{{ empty }}</p>
   <ul v-else-if="state === 'ready'" class="fl">
     <li v-for="p in people" :key="p.user_id" class="fl-row">
-      <Avatar :uid="p.user_id" :name="p.username" :size="48" :badge="badges[p.user_id]?.badge" :points="badges[p.user_id]?.points" :progress="badges[p.user_id]?.progress" :presence="p.last_seen_at" />
+      <Avatar v-profile-card="{ code: p.share_code, id: p.user_id, name: p.username }" class="fl-face" @click="open(p)" :uid="p.user_id" :name="p.username" :size="48" :badge="badges[p.user_id]?.badge" :points="badges[p.user_id]?.points" :progress="badges[p.user_id]?.progress" :presence="p.last_seen_at" />
       <div class="fl-who">
-        <button type="button" class="fl-name" @click="open(p)"><span>{{ p.username }}</span></button>
+        <button type="button" class="fl-name" @click="open(p)"><span v-profile-card="{ code: p.share_code, id: p.user_id, name: p.username }">{{ p.username }}</span></button>
         <span class="fl-sub">{{ sub(p) }}</span>
       </div>
       <FollowButton v-if="!social.unavailable" :user-id="p.user_id" :name="p.username" from="list" />
@@ -26,6 +26,7 @@ import { useSocialStore } from '../stores/socialStore'
 import { useBadges } from '../composables/useBadges'
 import { navigate, type FollowTab } from '../utils/routes'
 import Avatar from './Avatar.vue'
+import { vProfileCard } from '../composables/useProfileCard'
 import FollowButton from './FollowButton.vue'
 
 interface Person { user_id: string, username: string, share_code: string | null, last_seen_at: string | null }
@@ -76,6 +77,7 @@ function open(p: Person): void {
   padding: 0;
 }
 .fl-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--spacing-3);
@@ -97,21 +99,33 @@ function open(p: Person): void {
   font-size: var(--text-base);
   font-weight: 700;
   color: var(--text-primary);
-  position: relative;
   white-space: nowrap;
   cursor: pointer;
 }
 .fl-name > span {
+  position: relative;
+  z-index: 1;
+  width: fit-content;
+  max-width: 100%;
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 44px to the finger, over the line under it too. */
-.fl-name::before {
+/* The name reaches over its whole row, so a press anywhere but the button at the
+   end opens the profile. */
+.fl-name::after {
   content: '';
   position: absolute;
-  inset: 0 0 -20px;
+  inset: 0 calc(-1 * var(--spacing-2));
+  border-radius: var(--radius-md);
+  transition: background var(--duration-snap) var(--ease-snap);
 }
+.fl-name:focus-visible { outline: none; }
+.fl-name:focus-visible::after { outline: 2px solid var(--color-neon-blue); }
+.fl-name:active::after { background: rgba(255, 255, 255, 0.07); }
+/* Over the name's reach, so the shield still shows its own popover. */
+.fl-face { z-index: 1; cursor: pointer; }
+.fl-row :deep(.fb) { z-index: 1; }
 .fl-sub {
   font-family: var(--font-body);
   font-size: var(--text-sm);
@@ -138,5 +152,6 @@ function open(p: Person): void {
 }
 @media (hover: hover) {
   .fl-name:hover { color: var(--color-neon-blue); }
+  .fl-row:hover .fl-name::after { background: rgba(255, 255, 255, 0.045); }
 }
 </style>

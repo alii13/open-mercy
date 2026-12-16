@@ -14,7 +14,7 @@ import { useSocialStore, type FollowResult } from '../stores/socialStore'
 import { openClaim } from './useAccountModal'
 import { track } from '../utils/analytics'
 
-export type FollowFrom = 'profile' | 'list' | 'recent' | 'result' | 'table' | 'alert' | 'chat'
+export type FollowFrom = 'profile' | 'list' | 'recent' | 'result' | 'table' | 'alert' | 'chat' | 'card'
 
 export interface FollowWish {
     id: string
