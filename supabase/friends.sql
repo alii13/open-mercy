@@ -164,6 +164,13 @@ begin
     if me is null then return 'unauthorized'; end if;
     if p_user is null or p_user = me then return 'self'; end if;
 
+    if exists (
+        select 1 from friendships
+        where status = 'blocked' and blocked_by <> me
+          and least(requester_id, addressee_id) = least(me, p_user)
+          and greatest(requester_id, addressee_id) = greatest(me, p_user)
+    ) then return 'blocked'; end if;
+
     delete from friendships
     where least(requester_id, addressee_id) = least(me, p_user)
       and greatest(requester_id, addressee_id) = greatest(me, p_user);

@@ -62,7 +62,7 @@ stable
 as $$
     select id, last_seen_at
     from profiles
-    where id = any(ids)
+    where id = any(ids[1:300])
 $$;
 
 grant execute on function public.players_presence to anon, authenticated;

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import alltimeTotals from '../../../../supabase/alltime-score-totals.sql?raw'
 import badges from '../../../../supabase/badges.sql?raw'
-import badgeHolders from '../../../../supabase/badge-holders.sql?raw'
 import badgeDates from '../../../../supabase/badge-dates.sql?raw'
 import dossier from '../../../../supabase/profile-dossier.sql?raw'
 import prestige from '../../../../supabase/badges-prestige.sql?raw'
@@ -13,7 +12,6 @@ import announcements from '../../../../supabase/announcements.sql?raw'
 const files = {
     'alltime-score-totals.sql': alltimeTotals,
     'badges.sql': badges,
-    'badge-holders.sql': badgeHolders,
     'badge-dates.sql': badgeDates,
     'profile-dossier.sql': dossier,
     'badges-prestige.sql': prestige,

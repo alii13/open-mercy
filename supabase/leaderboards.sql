@@ -35,7 +35,7 @@ as $$
     left join profiles p on p.id = gr.user_id
     where gr.game_id = 'daily-' || to_char(challenge_date, 'YYYY-MM-DD')
     order by 1
-    limit max_rows;
+    limit greatest(1, least(coalesce(max_rows, 50), 200));
 $$;
 
 grant execute on function public.daily_leaderboard to anon, authenticated;
@@ -68,7 +68,7 @@ as $$
     group by gr.user_id, p.username
     having count(*) filter (where gr.result = 'won') > 0
     order by 1
-    limit max_rows;
+    limit greatest(1, least(coalesce(max_rows, 50), 200));
 $$;
 
 grant execute on function public.weekly_wins_leaderboard to anon, authenticated;

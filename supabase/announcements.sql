@@ -288,7 +288,7 @@ as $$
             ) + 25 * max(gr.points_multiplier) as points,
             max(gr.played_at) as last_played
         from game_results gr
-        where gr.user_id = any(ids)
+        where gr.user_id = any(ids[1:300])
         group by gr.user_id, (gr.played_at at time zone 'UTC')::date
     ) d
     group by d.user_id;
@@ -297,38 +297,20 @@ $$;
 -- source: supabase/badge-holders.sql
 create or replace function public.badge_holders(thresholds bigint[])
 returns table (threshold bigint, players bigint, total bigint)
-language sql
-security definer
-set search_path = public
-stable
+language sql security definer set search_path = public stable
 as $$
-    with p as (
-        select sum(d.points)::bigint as points
-        from (
-            select
-                gr.user_id,
-                sum(
-                    (
-                        case when (gr.is_bot_game or gr.cards_played_total >= 5) then
-                            case gr.result when 'won' then 100 when 'lost' then 12 when 'eliminated' then 12 else 0 end
-                        else 0 end
-                        + gr.draw_cards_played * 2
-                        + gr.biggest_stack_survived * 3
-                        + gr.uno_calls * 4
-                    ) * gr.points_multiplier
-                ) + 25 * max(gr.points_multiplier) as points
-            from game_results gr
-            where gr.user_id is not null
-            group by gr.user_id, (gr.played_at at time zone 'UTC')::date
-        ) d
-        group by d.user_id
+    with ts as (
+        select distinct t from unnest(thresholds[1:20]) as u(t) where t is not null
+    ),
+    buckets as (
+        select width_bucket(p.points, (select array_agg(t order by t) from ts)) as bucket, count(*) as n
+        from player_alltime_totals p
+        group by 1
     )
-    select t.threshold,
-           count(*) filter (where p.points >= t.threshold) as players,
-           count(*) as total
-    from unnest(thresholds[1:20]) as t(threshold)
-    cross join p
-    group by t.threshold;
+    select ts.t,
+           coalesce((select sum(n) from buckets where bucket >= ts.place), 0)::bigint,
+           coalesce((select sum(n) from buckets), 0)::bigint
+    from (select t, row_number() over (order by t) as place from ts) ts;
 $$;
 
 -- source: supabase/badge-dates.sql

@@ -16,7 +16,7 @@ language sql
 stable
 set search_path = public
 as $$
-    select p.id, p.avatar_version from profiles p where p.id = any(ids);
+    select p.id, p.avatar_version from profiles p where p.id = any(ids[1:300]);
 $$;
 
 grant execute on function public.avatar_versions(uuid[]) to anon, authenticated;

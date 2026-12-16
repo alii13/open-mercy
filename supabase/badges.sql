@@ -37,7 +37,7 @@ as $$
             ) + 25 * max(gr.points_multiplier) as points,
             max(gr.played_at) as last_played
         from game_results gr
-        where gr.user_id = any(ids)
+        where gr.user_id = any(ids[1:300])
         group by gr.user_id, (gr.played_at at time zone 'UTC')::date
     ) d
     group by d.user_id;

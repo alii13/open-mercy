@@ -13,7 +13,7 @@ stable
 as $$
     select gr.user_id, count(*) filter (where gr.result = 'won') as wins
     from game_results gr
-    where gr.user_id = any(ids)
+    where gr.user_id = any(ids[1:300])
     group by gr.user_id;
 $$;
 
