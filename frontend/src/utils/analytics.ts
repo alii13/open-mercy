@@ -131,13 +131,15 @@
  *   announcement_discord { announcement_id, phase }  — the Discord invite under "You're in"
  *
  * Guest claim funnel. `method` on the completion is what makes the email and
- * Google paths comparable — the whole point of instrumenting them:
- *   guest_claim_started        {}                  — email form opened
+ * Google paths comparable — the whole point of instrumenting them. `from` is
+ * the button the claim started from (ClaimFrom in composables/useAccountModal.ts):
+ *   lobby|menu|streak|result|cup|photo|account
+ *   guest_claim_started        { from }            — email form sent
  *   guest_claim_email_sent     {}                  — confirmation dispatched
  *   guest_claim_email_exists   {}                  — email belongs to someone else
- *   guest_claim_google_started {}                  — handed off to Google
+ *   guest_claim_google_started { from }            — handed off to Google
  *   guest_claim_google_taken   {}                  — that Google account is taken
- *   guest_claim_completed      { method: email|google|apple }  — apple: iOS app only
+ *   guest_claim_completed      { method: email|google|apple, from }  — apple: iOS app only
  *
  * Moving an email account to a new address (settings drawer):
  *   email_change_sent          {}                  — links mailed to the old and new address

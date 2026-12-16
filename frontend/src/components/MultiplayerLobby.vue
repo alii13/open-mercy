@@ -269,7 +269,7 @@
                 type="button"
                 class="claim-btn"
                 aria-describedby="claim-tip"
-                @click="upgradeAccount"
+                @click="upgradeAccount('lobby')"
               >
                 <ShieldCheck :size="16" :stroke-width="2" class="claim-shield" aria-hidden="true" />
                 <span>{{ authStore.claimPending ? 'CONFIRM EMAIL' : 'CLAIM ACCOUNT' }}</span>
@@ -343,7 +343,7 @@
         <button
           v-if="authStore.isAnonymous && (retention.effectiveStreak > 1 || dailyRecord)"
           class="streak-keep-link"
-          @click="upgradeAccount"
+          @click="upgradeAccount('streak')"
         >
           Your streak and scores live on this guest session - create an account to keep them
         </button>
@@ -697,7 +697,7 @@ const TableLounge = defineAsyncComponent({
   onError: (_err, _retry, fail) => { loungeFailed.value = true; fail() },
 })
 import { publicTableView, PUBLIC_TABLE_RULES } from '../utils/publicTable'
-import { openAccountModal } from '../composables/useAccountModal'
+import { openAccountModal, type ClaimFrom } from '../composables/useAccountModal'
 import { useWhatsNew } from '../composables/useWhatsNew'
 import { nextBot, ladderProgress, isLadderComplete } from '../utils/botLadder'
 import { currentRoute, navigate, routePath } from '../utils/routes'
@@ -725,7 +725,7 @@ const emit = defineEmits<{
   (e: 'playLocal', mode: StackingMode): void
   (e: 'playDaily'): void
   (e: 'replayDaily', date: string): void
-  (e: 'showAuth'): void
+  (e: 'showAuth', from: ClaimFrom): void
 }>()
 
 const authStore = useAuthStore()
@@ -1142,7 +1142,7 @@ function openWhatsNewFromMenu() {
 
 function claimFromMenu() {
     closeAccount()
-    upgradeAccount()
+    upgradeAccount('menu')
 }
 
 function onDocPointer(e: PointerEvent) {
@@ -1190,10 +1190,10 @@ function signOutFromMenu() {
     requestSignOut()
 }
 
-function upgradeAccount() {
+function upgradeAccount(from: ClaimFrom) {
   // In-place claim: the guest keeps their user id, so stats, badges and the
   // profile link survive. Nothing destructive — no confirm needed.
-  emit('showAuth')
+  emit('showAuth', from)
 }
 
 function requestSignOut() {

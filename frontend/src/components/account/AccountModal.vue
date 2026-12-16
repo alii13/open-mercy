@@ -9,7 +9,7 @@
         aria-label="Account"
       >
         <aside v-if="wide" class="acct-side">
-          <AccountIdentity wide :hide-claim="step !== 'home'" @claim="go('claim')" @photo="go('photo')" @view-profile="viewProfile" />
+          <AccountIdentity wide :hide-claim="step !== 'home'" @claim="claim('account')" @photo="go('photo')" @view-profile="viewProfile" />
         </aside>
 
         <section class="acct-main">
@@ -77,7 +77,7 @@
 
             <!-- Phone home: rows, each opening its own screen -->
             <template v-else-if="step === 'home'">
-              <AccountIdentity class="acct-identity" @claim="go('claim')" @photo="go('photo')" />
+              <AccountIdentity class="acct-identity" @claim="claim('account')" @photo="go('photo')" />
 
               <button v-if="!social.unavailable" type="button" class="acct-row" @click="go('friends')">
                 <Users class="acct-row-icon acct-row-icon--friends" :size="20" :stroke-width="2" aria-hidden="true" />
@@ -137,7 +137,7 @@ import PhotoSheet from '../PhotoSheet.vue'
 import EmailSheet from '../EmailSheet.vue'
 import { useAuthStore } from '../../stores/authStore'
 import { useSocialStore } from '../../stores/socialStore'
-import { accountStep, closeAccountModal, openAccountModal, type AccountStep } from '../../composables/useAccountModal'
+import { accountStep, closeAccountModal, openAccountModal, openClaim, type AccountStep, type ClaimFrom } from '../../composables/useAccountModal'
 import { rememberPhotoAfterClaim } from '../../composables/usePhotoSheet'
 import { navigate, router } from '../../utils/routes'
 import { useInertApp } from '../../composables/useInertApp'
@@ -156,6 +156,9 @@ const stepBusy = ref(false)
 function go(next: AccountStep) {
   if (stepBusy.value) return
   openAccountModal(next)
+}
+function claim(from: ClaimFrom) {
+  if (!stepBusy.value) openClaim(from)
 }
 function close() {
   if (!stepBusy.value) closeAccountModal()
@@ -239,7 +242,7 @@ const maskedEmail = computed(() => {
 // back by itself once they are (App.vue reads the remembered wish).
 function claimForPhoto() {
   rememberPhotoAfterClaim()
-  go('claim')
+  claim('photo')
 }
 
 function viewProfile() {

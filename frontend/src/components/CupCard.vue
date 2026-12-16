@@ -105,7 +105,7 @@ import { ChevronRight, Trophy } from 'lucide-vue-next'
 import { checkInCup, loadCup, pollCupLive, useCup, watchCupLive } from '../composables/useCup'
 import { cupAnnouncedKey, cupCard, cupClock, cupCountdown, cupMedal, cupMomentText, cupTime, knockoutCard, momentAgo, TIER_BY_PLACE } from '../utils/cup'
 import { loadMyPrizes, myPrizes, startCupBoost } from '../composables/useCupPrizes'
-import { openAccountModal } from '../composables/useAccountModal'
+import { openClaim } from '../composables/useAccountModal'
 import { useAuthStore } from '../stores/authStore'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
@@ -210,7 +210,7 @@ async function act() {
     }
     if (action === 'register') {
         track('cup_register_opened', { cup: k.cup_id })
-        openAccountModal('claim')
+        openClaim('cup')
         return
     }
     busy.value = true
@@ -218,7 +218,7 @@ async function act() {
     const answer = await checkInCup(k.round, authStore.user?.id ?? '')
     busy.value = false
     track('cup_checked_in', { cup: k.cup_id, round: k.round, answer })
-    if (answer === 'register_first') openAccountModal('claim')
+    if (answer === 'register_first') openClaim('cup')
     else if (answer !== 'checked_in') notice.value = NOTICES[answer] ?? NOTICES.error!
 }
 
