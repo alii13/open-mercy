@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newBucket, socketVerdict, SOCKET_BURST, SOCKET_CLOSE_AFTER_MS, SOCKET_RATE } from './socketLimit'
+import { frameTooBig, newBucket, overCap, socketVerdict, MAX_FRAME, SOCKET_BURST, SOCKET_CLOSE_AFTER_MS, SOCKET_RATE } from './socketLimit'
 
 const NOW = 1_700_000_000_000
 
@@ -36,5 +36,20 @@ describe('socketVerdict', () => {
             for (let i = 0; i < SOCKET_BURST + 5; i++) expect(socketVerdict(b, t)).not.toBe('close')
             t += 2_000
         }
+    })
+})
+
+describe('overCap', () => {
+    it('names the oldest sockets past the cap, and none at it', () => {
+        expect(overCap(['a', 'b', 'c'], 3)).toEqual([])
+        expect(overCap(['a', 'b', 'c', 'd', 'e'], 3)).toEqual(['a', 'b'])
+    })
+})
+
+describe('frameTooBig', () => {
+    it('refuses text and binary frames past the limit', () => {
+        expect(frameTooBig('x'.repeat(MAX_FRAME))).toBe(false)
+        expect(frameTooBig('x'.repeat(MAX_FRAME + 1))).toBe(true)
+        expect(frameTooBig(new ArrayBuffer(MAX_FRAME + 1))).toBe(true)
     })
 })

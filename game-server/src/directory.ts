@@ -176,13 +176,18 @@ export function cleanSnapshot(raw: unknown): Partial<DirEntry> {
 }
 
 /**
- * Register or refresh one room in place. A code not already listed is refused
- * once the directory holds DIR_MAX_ENTRIES; listed rooms always refresh.
+ * Register or refresh one room in place. Once the directory holds
+ * DIR_MAX_ENTRIES, a new room takes the place of the one quiet longest, so a
+ * pile of abandoned rooms cannot hide a real one. A dropped room that is
+ * still in use lists itself again on its next change.
  */
 export function dirRegister(dir: Record<string, DirEntry>, code: string, snapshot: unknown, now: number): boolean {
     if (typeof code !== 'string' || !isRoomCode(code)) return false
     const prev = dir[code]
-    if (!prev && Object.keys(dir).length >= DIR_MAX_ENTRIES) return false
+    if (!prev && Object.keys(dir).length >= DIR_MAX_ENTRIES) {
+        const seen = (c: string) => dir[c]!.updatedAt ?? dir[c]!.at
+        delete dir[Object.keys(dir).reduce((a, b) => (seen(b) < seen(a) ? b : a))]
+    }
     dir[code] = {
         // Keep the original registration time: it is the ordering key for
         // quick match, and a re-register on every roster change would

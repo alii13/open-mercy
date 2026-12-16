@@ -17,12 +17,18 @@ new_sqlite_classes = ["GameRoomDO"]
 [[ratelimits]]
 name = "CREATE_LIMITER"
 namespace_id = "1001"
-simple = { limit = 20, period = 60 }
+simple = { limit = 30, period = 60 }
 
 [[ratelimits]]
 name = "JOIN_LIMITER"
 namespace_id = "1002"
-simple = { limit = 60, period = 60 }
+simple = { limit = 200, period = 60 }
+
+# The lists and cup reads that need no sign-in. An open lobby asks 4 times a minute.
+[[ratelimits]]
+name = "READ_LIMITER"
+namespace_id = "1003"
+simple = { limit = 1500, period = 60 }
 
 # Supabase project used for token introspection. This is the publishable key:
 # public by design (it ships in every frontend bundle), and not a secret.

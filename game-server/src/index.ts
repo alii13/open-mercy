@@ -6,7 +6,7 @@ import { applyIntent, applyUnoCatch, clearTimeouts, cupLinesFor, forceEliminate,
 import { dueTimeout, nextTurnClock } from './turnClock'
 import { dirCodes, dirRegister, liveTables, normalizeDir } from './directory'
 import { cleanName, cleanSkin, isStackingMode } from './validate'
-import { newBucket, socketVerdict, type Bucket } from './socketLimit'
+import { frameTooBig, newBucket, overCap, socketVerdict, MAX_SOCKETS_PER_USER, MAX_UNSIGNED_SOCKETS, type Bucket } from './socketLimit'
 import { createAllowed } from './createLimit'
 import { addParticipant, createMeeting, deactivateMeeting, voiceConfigured, type VoiceEnv } from './voice'
 import { gcWindowMs } from './roomGc'
@@ -37,6 +37,7 @@ interface Env extends AuthEnv, VoiceEnv, PushEnv, AppleEnv, CupEmailEnv {
     /** Per-IP ceilings, checked before any Supabase or Durable Object work. */
     CREATE_LIMITER: RateLimit
     JOIN_LIMITER: RateLimit
+    READ_LIMITER: RateLimit
 }
 
 const DIR_CACHE_MS = 1_000
@@ -233,6 +234,7 @@ export default {
         // Account deletion in the iOS app: revoke the player's Sign in with
         // Apple tokens first, as Apple requires (appleRevoke.ts).
         if (req.method === 'POST' && url.pathname === '/account/apple-revoke') {
+            if (!(await env.CREATE_LIMITER.limit({ key: `apple:${ip}` })).success) return withCors(new Response('too many requests', { status: 429 }), req)
             if (!appleRevokeConfigured(env)) return withCors(new Response('not configured', { status: 503 }), req)
             if (Number(req.headers.get('content-length') ?? 0) > 4096) return withCors(new Response('too large', { status: 413 }), req)
             const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
@@ -254,6 +256,12 @@ export default {
                 ? await saveSubscription(env, user.userId, body)
                 : await deleteSubscription(env, user.userId, body?.endpoint)
             return withCors(new Response(null, { status }), req)
+        }
+
+        // These need no sign-in and land on one shared object each.
+        if (['/public-rooms', '/live-tables', '/cup/live', '/cup/tick'].includes(url.pathname)
+            && !(await env.READ_LIMITER.limit({ key: ip })).success) {
+            return withCors(new Response('too many requests', { status: 429 }), req)
         }
 
         // Open public rooms for quick match. Stays a bare array of codes:
@@ -390,7 +398,9 @@ interface RoomTimers {
 }
 
 // viewer: someone watching a cup table they are not seated at.
-type SocketTag = { userId: string; viewer?: boolean } | null
+type SocketTag = { userId: string; viewer?: boolean; at?: number } | null
+/** A socket that has connected but not signed in yet. `at`: when it connected. */
+type UnsignedTag = { at: number }
 
 export class GameRoomDO {
     // In-memory game cache; undefined = not loaded from storage yet (fresh
@@ -978,6 +988,12 @@ export class GameRoomDO {
         }
     }
 
+    /** Codes of recent cup tables: the only rooms /cup/live may wake. */
+    private async rememberCupCode(code: string): Promise<void> {
+        const codes = (await this.ctx.storage.get<string[]>('cupCodes')) ?? []
+        if (!codes.includes(code)) await this.ctx.storage.put('cupCodes', [...codes, code].slice(-100))
+    }
+
     /** One director pass, then sleep until the next thing is due. */
     private async cupDirectorPass(): Promise<void> {
         this.lastCupTick = Date.now()
@@ -993,10 +1009,14 @@ export class GameRoomDO {
                     })
                     // Throw before cup_save_tables records a room nobody can play in; the next pass retries.
                     if (!res.ok) throw new Error(`cup table ${info.round}/${info.table} did not open: ${res.status}`)
+                    await this.rememberCupCode(code)
                     return code
                 },
                 // The director opens every cup table on candidate 0, so no lottery probe is needed.
-                tableStatus: async (code) => (await candidateStub(this.env, code, 0).fetch('https://do/cup-status')).json<TableStatus | null>(),
+                tableStatus: async (code) => {
+                    await this.rememberCupCode(code)
+                    return (await candidateStub(this.env, code, 0).fetch('https://do/cup-status')).json<TableStatus | null>()
+                },
                 sendEmails: (cupId, kind, rows) => sendCupEmails(this.env, WORKER_URL, cupId, kind, rows as CupEmailRow[]),
                 now: () => Date.now(),
             })
@@ -1058,7 +1078,8 @@ export class GameRoomDO {
                 return new Response('ok')
             }
             case '/cup-live': {
-                const codes = (url.searchParams.get('codes') ?? '').split(',').filter(isRoomCode).slice(0, 10)
+                const known = new Set(await this.ctx.storage.get<string[]>('cupCodes'))
+                const codes = (url.searchParams.get('codes') ?? '').split(',').filter(c => known.has(c)).slice(0, 10)
                 const now = Date.now()
                 const out: Record<string, unknown> = {}
                 await Promise.all(codes.map(async (code) => {
@@ -1137,8 +1158,14 @@ export class GameRoomDO {
                     // rejection reaches the client as an anonymous 1006.
                     return roomGoneSocket()
                 }
+                const unsigned = this.ctx.getWebSockets()
+                    .map(ws => ({ ws, tag: ws.deserializeAttachment() as UnsignedTag | SocketTag }))
+                    .filter(s => s.ws.readyState === WebSocket.OPEN && !(s.tag && 'userId' in s.tag))
+                    .sort((a, b) => (a.tag?.at ?? 0) - (b.tag?.at ?? 0))
+                for (const s of overCap(unsigned, MAX_UNSIGNED_SOCKETS - 1)) s.ws.close(1008, 'sign-in took too long')
                 const pair = new WebSocketPair()
                 this.ctx.acceptWebSocket(pair[1])
+                pair[1].serializeAttachment({ at: Date.now() } satisfies UnsignedTag)
                 return new Response(null, { status: 101, webSocket: pair[0] })
             }
 
@@ -1156,8 +1183,13 @@ export class GameRoomDO {
             return
         }
         if (verdict === 'drop') return
+        if (frameTooBig(raw)) {
+            ws.close(1009, 'message too big')
+            return
+        }
 
-        const tag = ws.deserializeAttachment() as SocketTag
+        const attached = ws.deserializeAttachment() as UnsignedTag | SocketTag
+        const tag: SocketTag = attached && 'userId' in attached ? attached : null
 
         let msg: ClientMsg
         try {
@@ -1189,7 +1221,8 @@ export class GameRoomDO {
             // A cup table seats only its own players. Anyone else watches: they
             // get the table and its totals and are never dealt in.
             if (room.cup && !room.cup.roster.includes(verified.userId)) {
-                ws.serializeAttachment({ userId: verified.userId, viewer: true })
+                ws.serializeAttachment({ userId: verified.userId, viewer: true, at: Date.now() })
+                this.closeExtraSockets(verified.userId)
                 await this.loadGame()
                 this.send(ws, { t: 'hello', roomCode: room.code, userId: verified.userId, hostUserId: null, isPublic: false, viewer: true })
                 this.send(ws, await this.snapshotFor(verified.userId))
@@ -1231,7 +1264,8 @@ export class GameRoomDO {
                 roster[verified.userId] = { name, joinedAt: Date.now(), skin }
             }
             await this.ctx.storage.put('roster', roster)
-            ws.serializeAttachment({ userId: verified.userId })
+            ws.serializeAttachment({ userId: verified.userId, at: Date.now() })
+            this.closeExtraSockets(verified.userId)
             // Activity resets the GC clock.
             await this.touchGc()
 
@@ -1260,6 +1294,7 @@ export class GameRoomDO {
                 if (!room?.cup || !tag.viewer || !room.cup.roster.includes(msg.pick)) return
                 if (!votingOpen(await this.cupSeries(room.cup))) return
                 const votes = (await this.ctx.storage.get<Record<string, string>>('cupVotes')) ?? {}
+                if (votes[tag.userId] === msg.pick) return
                 votes[tag.userId] = msg.pick
                 await this.ctx.storage.put('cupVotes', votes)
                 await this.broadcastCup(room)
@@ -1693,6 +1728,14 @@ export class GameRoomDO {
             this.loungeSpots.clear()
             this.spotsLoaded = false
         }
+    }
+
+    private closeExtraSockets(userId: string) {
+        // getWebSockets() lists the newest first, so order by when each signed in.
+        const at = (ws: WebSocket) => (ws.deserializeAttachment() as SocketTag)?.at ?? 0
+        const own = this.roomSockets().filter(s => s.userId === userId && s.ws.readyState === WebSocket.OPEN).map(s => s.ws)
+            .sort((a, b) => at(a) - at(b))
+        for (const ws of overCap(own, MAX_SOCKETS_PER_USER)) ws.close(1008, 'too many connections')
     }
 
     private roomSockets(exclude?: WebSocket): { ws: WebSocket; userId: string; viewer?: boolean }[] {

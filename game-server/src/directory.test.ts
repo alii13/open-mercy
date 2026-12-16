@@ -196,13 +196,16 @@ describe('dirRegister', () => {
         return 'AA' + a[i % a.length] + a[Math.floor(i / a.length) % a.length] + 'AA'
     }
 
-    it('refuses a new room once the directory is full, but still refreshes listed ones', () => {
+    it('makes space for a new room by dropping the one that has been quiet longest', () => {
         const dir: Record<string, DirEntry> = {}
-        for (let i = 0; i < DIR_MAX_ENTRIES; i++) expect(dirRegister(dir, code(i), {}, NOW)).toBe(true)
-        expect(dirRegister(dir, code(DIR_MAX_ENTRIES), {}, NOW)).toBe(false)
+        for (let i = 0; i < DIR_MAX_ENTRIES; i++) expect(dirRegister(dir, code(i), {}, NOW + i)).toBe(true)
+        expect(dirRegister(dir, code(0), { players: 2 }, NOW + DIR_MAX_ENTRIES)).toBe(true)
+        expect(dir[code(0)]).toMatchObject({ at: NOW, players: 2 })
+
+        expect(dirRegister(dir, code(DIR_MAX_ENTRIES), {}, NOW + DIR_MAX_ENTRIES + 1)).toBe(true)
         expect(Object.keys(dir)).toHaveLength(DIR_MAX_ENTRIES)
-        expect(dirRegister(dir, code(0), { players: 2 }, NOW + 1)).toBe(true)
-        expect(dir[code(0)]).toMatchObject({ at: NOW, updatedAt: NOW + 1, players: 2 })
+        expect(dir[code(1)]).toBeUndefined()
+        expect(dir[code(0)]).toBeDefined()
     })
 
     it('keeps the count of people at the table, bounded like the others', () => {
