@@ -22,4 +22,17 @@ describe('useBadges', () => {
         await fetchBadges(['me'], { fresh: true })
         expect(badges.value.me?.points).toBe(500)
     })
+
+    it('keeps every shield when a shorter, earlier request answers last', async () => {
+        const answers: ((v: unknown) => void)[] = []
+        rpc.mockImplementation(() => new Promise(done => answers.push(done)))
+        const { badges, fetchBadges } = useBadges()
+        const short = fetchBadges(['s1'])
+        const full = fetchBadges(['s1', 's2'])
+        answers[1]!({ data: [], error: null })
+        await full
+        answers[0]!({ data: [], error: null })
+        await short
+        expect(Object.keys(badges.value).sort()).toEqual(['s1', 's2'])
+    })
 })
