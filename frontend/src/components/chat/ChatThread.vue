@@ -6,6 +6,8 @@
       </button>
       <Avatar
         v-if="friend"
+        v-profile-card="cardOf(friend)"
+        class="ct-face"
         :uid="friend.friend_id"
         :name="friend.username"
         :size="36"
@@ -13,11 +15,12 @@
         :points="badge?.points"
         :progress="badge?.progress"
         :presence="presenceFor"
+        @click="openProfile"
       />
-      <div class="ct-who">
-        <span class="ct-name">{{ friend?.username }}</span>
+      <button v-if="friend" v-profile-card="cardOf(friend)" type="button" class="ct-who" @click="openProfile">
+        <span class="ct-name">{{ friend.username }}</span>
         <span class="ct-status" :class="{ 'ct-status--live': live }">{{ statusText }}</span>
-      </div>
+      </button>
       <Button
         v-if="friend?.can === 'open' && !friend.is_request"
         variant="primary"
@@ -166,6 +169,7 @@ import { useSocialStore } from '../../stores/socialStore'
 import { useMultiplayerStore } from '../../stores/multiplayerStore'
 import { useBadges } from '../../composables/useBadges'
 import { useFollowCounts } from '../../composables/useFollowCounts'
+import { vProfileCard, type CardPlayer } from '../../composables/useProfileCard'
 import { track } from '../../utils/analytics'
 import ReportPlayerDialog from '../game/ReportPlayerDialog.vue'
 import { navigate, router } from '../../utils/routes'
@@ -186,6 +190,17 @@ const { busy, asked: invited, playWith } = usePlayWithFriend()
 const friend = computed(() => chat.active)
 const badge = computed(() => (friend.value ? badges.value[friend.value.friend_id] : undefined))
 watch(() => friend.value?.friend_id, id => { if (id) void fetchBadges([id]) }, { immediate: true })
+
+const cardOf = (f: { share_code: string | null, friend_id: string, username: string }): CardPlayer =>
+  ({ code: f.share_code, id: f.friend_id, name: f.username })
+
+async function openProfile(): Promise<void> {
+  const code = friend.value?.share_code
+  if (!code) return
+  await navigate({ name: 'profile', code })
+  // Moving to another page closes the chat. Their profile may be the page already underneath.
+  chat.close()
+}
 
 /** Someone new, on either side: the chat opens with who they are. */
 const stranger = computed(() => !!friend.value && (friend.value.is_request || friend.value.can === 'request' || friend.value.can === 'waiting'))
@@ -405,21 +420,38 @@ onUnmounted(() => clearInterval(clock))
   cursor: pointer;
 }
 
+.ct-face {
+  cursor: pointer;
+}
+
 .ct-who {
-  flex: 1;
   min-width: 0;
+  min-height: 44px;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   gap: 1px;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .ct-name {
+  max-width: 100%;
   font-size: var(--text-base);
   font-weight: 700;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .ct-who:hover .ct-name { color: var(--color-neon-blue); }
 }
 
 .ct-status {
@@ -435,6 +467,7 @@ onUnmounted(() => clearInterval(clock))
 /* The lobby's red button, at a lean height. */
 .ct-play {
   flex: none;
+  margin-left: auto;
   min-height: 32px;
   height: 32px;
   padding: 0 var(--spacing-4);

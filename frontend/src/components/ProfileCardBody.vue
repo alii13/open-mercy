@@ -56,12 +56,13 @@ import { useNow } from '../composables/useClock'
 import { usePresence } from '../composables/usePresence'
 import { closeProfileCard, loadCardFacts, type CardFacts, type CardPlayer } from '../composables/useProfileCard'
 import { useAuthStore } from '../stores/authStore'
+import { useChatStore } from '../stores/chatStore'
 import { useSocialStore } from '../stores/socialStore'
 import { BADGES, rankInk } from '../utils/badges'
 import { countryName } from '../utils/countryName'
 import { flagEmoji } from '../utils/country'
 import { isOnline, presenceLabel } from '../utils/relativeTime'
-import { navigate, type FollowTab } from '../utils/routes'
+import { navigate, type FollowTab, type Route } from '../utils/routes'
 
 const props = defineProps<{ who: CardPlayer & { code: string } }>()
 
@@ -110,14 +111,19 @@ onMounted(async () => {
   }
 })
 
-function openProfile(): void {
+async function leaveFor(page: Route): Promise<void> {
   closeProfileCard()
-  void navigate({ name: 'profile', code: props.who.code })
+  await navigate(page)
+  // The card can open over a chat, with that page already underneath.
+  useChatStore().close()
+}
+
+function openProfile(): void {
+  void leaveFor({ name: 'profile', code: props.who.code })
 }
 
 function openFollows(tab: FollowTab): void {
-  closeProfileCard()
-  void navigate({ name: 'follows', code: props.who.code, tab })
+  void leaveFor({ name: 'follows', code: props.who.code, tab })
 }
 
 defineExpose({ asking: computed(() => !!followBtn.value?.asking) })
