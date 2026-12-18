@@ -122,6 +122,26 @@ async function serviceRpc<T>(env: Env, fn: string, args: Record<string, unknown>
     return (text ? JSON.parse(text) : null) as T
 }
 
+/** Adds each player's profile country to the cup email rows, so the email shows their local time. On any failure the email shows UTC only. */
+async function withCountries(env: Env, rows: CupEmailRow[]): Promise<CupEmailRow[]> {
+    if (!rows.length || !env.SUPABASE_SERVICE_KEY) return rows
+    const byId = new Map<string, string | null>()
+    try {
+        for (let i = 0; i < rows.length; i += 100) {
+            const ids = rows.slice(i, i + 100).map(r => r.user_id).join(',')
+            const res = await fetch(`${env.SUPABASE_URL}/rest/v1/profiles?select=id,country&id=in.(${ids})`, {
+                headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}` },
+                signal: AbortSignal.timeout(8_000),
+            })
+            if (!res.ok) return rows
+            for (const p of await res.json<{ id: string; country: string | null }[]>()) byId.set(p.id, p.country)
+        }
+    } catch {
+        return rows
+    }
+    return rows.map(r => ({ ...r, country: byId.get(r.user_id) ?? null }))
+}
+
 /** Find which lottery candidate holds the active room, if any. */
 async function locateRoom(env: Env, code: string): Promise<DurableObjectStub | null> {
     const probes = Array.from({ length: CANDIDATES }, async (_, i) => {
@@ -1032,7 +1052,7 @@ export class GameRoomDO {
                     await this.rememberCupCode(code)
                     return (await candidateStub(this.env, code, 0).fetch('https://do/cup-status')).json<TableStatus | null>()
                 },
-                sendEmails: (cupId, kind, rows) => sendCupEmails(this.env, WORKER_URL, cupId, kind, rows as CupEmailRow[]),
+                sendEmails: async (cupId, kind, rows, at) => sendCupEmails(this.env, WORKER_URL, cupId, kind, await withCountries(this.env, rows as CupEmailRow[]), at),
                 now: () => Date.now(),
             })
             await this.ctx.storage.setAlarm(wake ?? Date.now() + 30 * 60_000)

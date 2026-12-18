@@ -84,7 +84,7 @@ export interface DirectorDeps {
     openTable(info: CupTableInfo): Promise<string>
     tableStatus(roomCode: string): Promise<TableStatus | null>
     /** Sends one kind of cup email to these players; resolves to how many went out. */
-    sendEmails(cupId: number, kind: EmailKind, rows: unknown[]): Promise<number>
+    sendEmails(cupId: number, kind: EmailKind, rows: unknown[], at: { round: Round; startsAt?: string }): Promise<number>
     now(): number
 }
 
@@ -153,7 +153,8 @@ export async function directorTick(deps: DirectorDeps): Promise<number | null> {
         for (const e of dueEmails(c, now)) {
             if (!e.stale) {
                 const rows = await deps.rpc<unknown[]>('cup_email_batch', { p_cup: c.id, p_kind: e.kind, p_round: e.round ?? null })
-                await deps.sendEmails(c.id, e.kind, rows ?? [])
+                const round = e.round ?? 1
+                await deps.sendEmails(c.id, e.kind, rows ?? [], { round, startsAt: c.rounds.find(r => r.round === round)?.starts_at })
             }
             await deps.rpc('cup_mark_emails', { p_cup: c.id, p_kind: e.kind, p_round: e.round ?? null })
         }

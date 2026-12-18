@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cupEmail, signUser, verifyUser } from './cupEmail'
+import { cupEmail, cupWhen, signUser, verifyUser } from './cupEmail'
 
 const unsub = 'https://example.workers.dev/cup/unsubscribe?u=abc&t=xyz'
 
@@ -18,6 +18,18 @@ describe('cup emails', () => {
     it('tells a reserve their place in line', () => {
         const e = cupEmail('invite', { cupId: 1, username: 'QuietStorm', role: 'reserve', seed: 51, unsubscribeUrl: unsub })
         expect(e.subject).toBe("You're reserve #1 for the Mercy Cup knockout")
+    })
+
+    it('gives the start in the player\'s own time, with UTC beside it', () => {
+        const saturday = '2026-12-19T15:00:00Z'
+        expect(cupWhen(saturday, 'US')).toBe('Saturday 10:00 AM Eastern, 7:00 AM Pacific (Saturday 15:00 UTC)')
+        expect(cupWhen(saturday, 'IN')).toBe('Saturday 8:30 PM India time (Saturday 15:00 UTC)')
+        expect(cupWhen(saturday, 'JP')).toBe('Sunday 12:00 AM in Japan (Saturday 15:00 UTC)')
+        expect(cupWhen(saturday, null)).toBe('Saturday 15:00 UTC')
+
+        const e = cupEmail('invite', { cupId: 1, username: 'QuietStorm', role: 'qualifier', seed: 7, unsubscribeUrl: unsub, round: 1, startsAt: saturday, country: 'br' })
+        expect(e.text).toContain('Round 1 starts Saturday 12:00 PM Brasília time (Saturday 15:00 UTC).')
+        expect(e.text).toContain('GO TO MY TABLE')
     })
 
     it('signs an unsubscribe link that only works for its own player', async () => {

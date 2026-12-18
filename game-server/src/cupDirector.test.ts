@@ -44,9 +44,11 @@ describe('the cup director', () => {
         const invited = cup({ invite_emails_sent: false, live_emails_sent: false })
         invited.rounds = invited.rounds.map(r => ({ ...r, checkin_opens_at: new Date(Date.parse(r.starts_at) - 1_800_000).toISOString(), checkin_emails_sent: false }))
         const sent: string[] = []
-        const { deps, calls } = fakeDeps([invited], { now: () => round1 - 60_000, sendEmails: async (_c, kind) => { sent.push(kind); return 1 } })
+        const starts: (string | undefined)[] = []
+        const { deps, calls } = fakeDeps([invited], { now: () => round1 - 60_000, sendEmails: async (_c, kind, _rows, at) => { sent.push(kind); starts.push(at.startsAt); return 1 } })
         await directorTick(deps)
         expect(sent).toEqual(['invite', 'checkin'])
+        expect(starts).toEqual([new Date(round1).toISOString(), new Date(round1).toISOString()])
         expect(calls.filter(c => c.fn === 'cup_mark_emails').map(c => c.args?.p_kind)).toEqual(['invite', 'checkin'])
 
         const lateLive = cup({ invite_emails_sent: true, live_emails_sent: false })
