@@ -78,13 +78,18 @@ export function cupWhen(startsAt: string, country?: string | null): string {
     const utc = `${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)} UTC`
     const zones = country ? ZONES[country.toUpperCase()] : undefined
     if (!zones) return utc
-    const firstDay = clock(date, zones[0]!.zone, true).split(' ')[0]
-    const local = zones.map((z, i) => {
-        const day = clock(date, z.zone, true).split(' ')[0]
-        const time = clock(date, z.zone, i === 0 || day !== firstDay)
-        return `${time} ${z.label ?? `in ${countryName(country!.toUpperCase())}`}`
-    })
-    return `${local.join(', ')} (${utc})`
+    try {
+        const firstDay = clock(date, zones[0]!.zone, true).split(' ')[0]
+        const local = zones.map((z, i) => {
+            const day = clock(date, z.zone, true).split(' ')[0]
+            const time = clock(date, z.zone, i === 0 || day !== firstDay)
+            return `${time} ${z.label ?? `in ${countryName(country!.toUpperCase())}`}`
+        })
+        return `${local.join(', ')} (${utc})`
+    } catch {
+        // An unknown zone must not stop the email: UTC alone is still right.
+        return utc
+    }
 }
 
 function ordinal(n: number): string {
