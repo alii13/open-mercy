@@ -17,7 +17,7 @@ export function cupEmailConfigured(env: CupEmailEnv): boolean {
     return !!env.RESEND_API_KEY && !!env.CUP_EMAIL_SECRET
 }
 
-export type CupEmailKind = 'invite' | 'checkin' | 'live'
+export type CupEmailKind = 'invite' | 'checkin' | 'live' | 'soon'
 
 export interface CupEmailInput {
     cupId: number
@@ -31,6 +31,8 @@ export interface CupEmailInput {
     startsAt?: string
     /** Two-letter country from the player's profile: picks the local time shown. */
     country?: string | null
+    /** Whether they have checked in for the round; unknown when the lookup failed. */
+    checkedIn?: boolean
 }
 
 const SITE = 'https://open-mercy.com/'
@@ -153,6 +155,24 @@ export function cupEmail(kind: CupEmailKind, e: CupEmailInput): { subject: strin
             ]
         cta = { label: 'Check in', url: SITE }
         why = `You got this because you're in the Mercy Cup #${e.cupId} knockout.`
+    } else if (kind === 'soon') {
+        const go = "When the round starts, the card shows GO TO MY TABLE. Tap it. Your table waits 3 minutes for everyone, then deals."
+        if (e.checkedIn === true) {
+            subject = `${roundName[0]!.toUpperCase()}${roundName.slice(1)} of the Mercy Cup starts in 5 minutes`
+            lines = reserve
+                ? [`You're checked in as a reserve. ${starts}`, `Keep ${CARD} open. If a qualifier doesn't show, the card shows GO TO MY TABLE when the round starts. Tap it. Your table waits 3 minutes, then deals.`]
+                : [`You're checked in. ${starts}`, `Open ${CARD}. ${go}`]
+        } else if (e.checkedIn === false) {
+            subject = '5 minutes left to check in for the Mercy Cup'
+            lines = reserve
+                ? [`Check-in closes when ${roundName} starts. ${starts}`, `Open ${CARD} and tap CHECK IN AS RESERVE now to stay in line for an empty seat.`]
+                : [`Check-in closes when ${roundName} starts. ${starts}`, `Open ${CARD} and tap CHECK IN now, or your seat goes to a reserve.`, go]
+        } else {
+            subject = `${roundName[0]!.toUpperCase()}${roundName.slice(1)} of the Mercy Cup starts in 5 minutes`
+            lines = [starts, `If you haven't checked in, open ${CARD} and tap CHECK IN now.`, go]
+        }
+        cta = { label: 'Open Open Mercy', url: SITE }
+        why = `You got this because you're in the Mercy Cup #${e.cupId} knockout.`
     } else {
         subject = 'Round 1 of the Mercy Cup starts now'
         lines = ['50 players, 10 tables, 3 games each. The top 2 at every table go through.', 'Pick a table and vote for who wins it. Voting closes after everyone’s first turn.']
@@ -211,6 +231,7 @@ export interface CupEmailRow {
     role: 'qualifier' | 'reserve' | null
     seed: number | null
     country?: string | null
+    checkedIn?: boolean
 }
 
 /** The round an email is about, and when it starts. */
@@ -231,7 +252,7 @@ export async function sendCupEmails(env: CupEmailEnv, workerUrl: string, cupId: 
     for (let i = 0; i < rows.length; i += 100) {
         const batch = await Promise.all(rows.slice(i, i + 100).map(async (r) => {
             const unsubscribeUrl = `${workerUrl}/cup/unsubscribe?u=${encodeURIComponent(r.user_id)}&t=${await signUser(r.user_id, env.CUP_EMAIL_SECRET!)}`
-            const mail = cupEmail(kind, { cupId, username: r.username, role: r.role, seed: r.seed, unsubscribeUrl, country: r.country, ...at })
+            const mail = cupEmail(kind, { cupId, username: r.username, role: r.role, seed: r.seed, unsubscribeUrl, country: r.country, checkedIn: r.checkedIn, ...at })
             return {
                 from,
                 to: [r.email],

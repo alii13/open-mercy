@@ -32,6 +32,12 @@ describe('cup emails', () => {
         expect(e.text).toContain('GO TO MY TABLE')
     })
 
+    it('tells a player who has not checked in that 5 minutes are left', () => {
+        const base = { cupId: 1, username: 'QuietStorm', role: 'qualifier' as const, seed: 7, unsubscribeUrl: unsub, round: 1 as const, startsAt: '2026-12-19T15:00:00Z' }
+        expect(cupEmail('soon', { ...base, checkedIn: false }).subject).toBe('5 minutes left to check in for the Mercy Cup')
+        expect(cupEmail('soon', { ...base, checkedIn: true }).subject).toBe('Round 1 of the Mercy Cup starts in 5 minutes')
+    })
+
     it('signs an unsubscribe link that only works for its own player', async () => {
         const token = await signUser('user-1', 'secret')
         expect(await verifyUser('user-1', token, 'secret')).toBe(true)
