@@ -76,21 +76,24 @@
               'ct-gap': gapBefore(i), 'ct-msg--sending': item.m.state === 'sending', 'ct-msg--failed': item.m.state === 'failed',
             }]"
           >{{ item.m.body }}</div>
-          <button
-            v-if="item.type === 'msg' && item.status"
-            :key="item.key + ':status'"
-            type="button"
-            class="ct-state"
-            :class="{ 'ct-state--seen': item.status.seen, 'ct-state--failed': item.status.failed }"
-            :disabled="!item.status.failed"
-            @click="chat.retry(item.m.client_id)"
-          >
-            <Clock v-if="item.m.state === 'sending'" :size="14" :stroke-width="2" aria-hidden="true" />
-            <CheckCheck v-else-if="item.status.seen" :size="14" :stroke-width="2" aria-hidden="true" />
-            <Check v-else-if="!item.status.failed" :size="14" :stroke-width="2" aria-hidden="true" />
-            <CircleAlert v-else :size="14" :stroke-width="2" aria-hidden="true" />
-            {{ item.status.text }}
-          </button>
+          <!-- The row spans the width with the label on the right: when "Sent"
+               becomes the wider "Seen 7:10 pm" the row's edges stay put, so the
+               list's slide has no sideways move to make. -->
+          <div v-if="item.type === 'msg' && item.status" :key="item.key + ':status'" class="ct-state-row">
+            <button
+              type="button"
+              class="ct-state"
+              :class="{ 'ct-state--seen': item.status.seen, 'ct-state--failed': item.status.failed }"
+              :disabled="!item.status.failed"
+              @click="chat.retry(item.m.client_id)"
+            >
+              <Clock v-if="item.m.state === 'sending'" :size="14" :stroke-width="2" aria-hidden="true" />
+              <CheckCheck v-else-if="item.status.seen" :size="14" :stroke-width="2" aria-hidden="true" />
+              <Check v-else-if="!item.status.failed" :size="14" :stroke-width="2" aria-hidden="true" />
+              <CircleAlert v-else :size="14" :stroke-width="2" aria-hidden="true" />
+              {{ item.status.text }}
+            </button>
+          </div>
         </template>
         <div v-if="chat.theyAreTyping" key="typing" class="ct-typing" :aria-label="`${friend?.username} is typing`">
           <i /><i /><i />
@@ -479,6 +482,8 @@ onUnmounted(() => clearInterval(clock))
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* A row sliding into place must never open a sideways scrollbar. */
+  overflow-x: hidden;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
@@ -617,8 +622,13 @@ onUnmounted(() => clearInterval(clock))
   opacity: 0.6;
 }
 
+.ct-state-row {
+  align-self: stretch;
+  display: flex;
+  justify-content: flex-end;
+}
+
 .ct-state {
-  align-self: flex-end;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -694,7 +704,7 @@ onUnmounted(() => clearInterval(clock))
   opacity: 0;
 }
 
-.msg-enter-from.ct-state,
+.msg-enter-from.ct-state-row,
 .msg-enter-from.ct-day {
   opacity: 0;
 }
