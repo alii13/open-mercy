@@ -74,6 +74,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2026-12-19',
+        level: 'loud',
+        tag: 'NEW',
+        title: 'See how the Mercy Cup knockout works',
+        body: 'Before each round, the Mercy Cup tab now tells you how many players go through, when to check in and when your table starts. All times are in your time zone, with GMT next to them.',
+        cta: { label: 'SEE THE KNOCKOUT', route: { name: 'leaderboard', tab: 'cup' } },
+    },
+    {
         id: '2026-12-16',
         level: 'loud',
         tag: 'NEW',

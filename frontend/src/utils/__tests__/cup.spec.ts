@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestMedal, cupCard, cupChampion, cupClock, cupCountdown, cupMomentText, cupWeekLabel, knockoutCard, momentAgo, withLiveMoment, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
+import { bestMedal, cupCard, cupChampion, cupClock, cupCountdown, cupMomentText, cupWeekLabel, gmtLabel, gmtTime, knockoutCard, momentAgo, withLiveMoment, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -166,5 +166,18 @@ describe('a live moment', () => {
     it('is ignored when the timeline already has it', () => {
         const prev = [m({})]
         expect(withLiveMoment(prev, { kind: 'in', user_id: 'u1', username: 'A', share_code: null, value: 40, at: '2026-12-24T12:00:00Z' })).toBe(prev)
+    })
+})
+
+describe('GMT beside the local time', () => {
+    it('gives the moment in GMT on a 24-hour clock', () => {
+        expect(gmtTime('2026-12-19T15:00:00Z')).toBe('15:00 GMT')
+        expect(gmtTime('2026-12-19T09:05:00Z')).toBe('09:05 GMT')
+    })
+
+    it('names the viewer offset from getTimezoneOffset', () => {
+        expect(gmtLabel(-330)).toBe('GMT+5:30')
+        expect(gmtLabel(300)).toBe('GMT-5')
+        expect(gmtLabel(0)).toBe('GMT')
     })
 })
