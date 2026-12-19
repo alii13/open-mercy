@@ -12,6 +12,7 @@
       "@roomCode": ["../shared/roomCode.ts"],
       "@cupScoring": ["../shared/cupScoring.ts"],
       "@quickChat": ["../shared/quickChat.ts"],
+      "@tableChat": ["../shared/tableChat.ts"],
       "@lounge": ["../shared/lounge.ts"],
       "@handles": ["../shared/handles.ts"],
       "@streak": ["../shared/streak.ts"]

@@ -43,9 +43,9 @@ export type ClientMsg =
     | { t: 'invite'; userId: string }
     | { t: 'voice-join' }
     | { t: 'badge-up'; tier: number }
-    // Quick chat is id-only (see shared/quickChat.ts) — no free text crosses
-    // the socket, so there is nothing to moderate.
-    | { t: 'chat'; phraseId: string }
+    // A quick phrase by catalog id, or typed text (shared/tableChat.ts);
+    // replyTo quotes an earlier message by its id.
+    | { t: 'chat'; phraseId?: string; text?: string; replyTo?: string }
     | { t: 'intent'; id: string; action: IntentAction }
     // The 3D table: a move, flick or draw, relayed to the rest of the table
     // while the room is in its lobby. See shared/lounge.ts.
@@ -136,7 +136,7 @@ export type ServerMsg =
     | { t: 'event'; seq: number; ev: GameEvent; intentId?: string }
     | { t: 'voice-token'; token: string; meetingId: string }
     | { t: 'badge-up'; userId: string; tier: number }
-    | { t: 'chat'; userId: string; phraseId: string }
+    | { t: 'chat'; id: string; userId: string; phraseId?: string; text?: string; reply?: { id: string; userId: string; phraseId?: string; text?: string } }
     | { t: 'lounge'; userId: string; act: LoungeAct }
     // The outcome of one invite, back to whoever asked. Every value is a
     // normal answer, including the refusals.

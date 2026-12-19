@@ -21,7 +21,7 @@ import { rateKey } from './rateKey'
 import { sendRoomInvite } from './invites'
 import { deleteSubscription, pushConfigured, saveSubscription, sendNudges, type PushEnv } from './push'
 import { appleRevokeConfigured, revokeAppleTokens, type AppleEnv } from './appleRevoke'
-import { quickChatPhrase } from '../../shared/quickChat'
+import { chatFrame, type RecentChat } from './tableChat'
 import type { StackingMode } from '../../shared/engine'
 import { CUP_BETWEEN_GAMES_MS, CUP_GAMES, CUP_RULES, CUP_SEAT_WAIT_MS, addGame, newSeries, seriesResults, tallyVotes, votingOpen, type CupSeries } from './cup'
 import { directorTick, type CupTableInfo, type TableStatus } from './cupDirector'
@@ -460,6 +460,9 @@ export class GameRoomDO {
     // Per-user quick-chat timestamps. In-memory: hibernation clears it, which
     // is acceptable for a best-effort spam guard.
     private chatTimes = new Map<string, number[]>()
+    /** The room's recent chat for replies to quote, mirrored to storage; null until read after a wake. */
+    private chatRecent: Promise<RecentChat[]> | null = null
+    private chatSeq = 0
     private loungeTimes = new Map<string, number[]>()
     /** Last spot on the 3D table per player, for late joiners. Where a person
      *  drops their card is also stored ('spot:<id>'), so a room that slept
@@ -655,9 +658,30 @@ export class GameRoomDO {
     }
 
     private houseChat(userId: string, phraseIds: string[]): void {
-        const phrase = quickChatPhrase(phraseIds[Math.floor(Math.random() * phraseIds.length)]!)
-        if (!phrase) return
-        for (const s of this.roomSockets()) this.send(s.ws, { t: 'chat', userId, phraseId: phrase.id })
+        void this.relayChat({ phraseId: phraseIds[Math.floor(Math.random() * phraseIds.length)] }, userId)
+    }
+
+    /** The room's recent chat, read from storage once per wake: a room that slept still has what a reply quotes. */
+    private chatHistory(): Promise<RecentChat[]> {
+        // One read per wake, shared: two messages arriving together must not
+        // each load the list and have the second overwrite the first's append.
+        this.chatRecent ??= this.ctx.storage.get<RecentChat[]>('chatRecent').then(r => r ?? [])
+        return this.chatRecent
+    }
+
+    /** Build, save and send one chat message to everyone at the table, the sender included. False when it is refused. */
+    private async relayChat(msg: { phraseId?: unknown; text?: unknown; replyTo?: unknown }, userId: string): Promise<boolean> {
+        const recent = await this.chatHistory()
+        const frame = chatFrame(msg, userId, recent, () => this.nextChatId())
+        if (!frame) return false
+        await this.ctx.storage.put('chatRecent', recent)
+        for (const s of this.roomSockets()) this.send(s.ws, frame)
+        return true
+    }
+
+    /** Unique within the room: the clock part keeps it unique after the counter restarts on a wake. */
+    private nextChatId(): string {
+        return `${Date.now().toString(36)}-${++this.chatSeq}`
     }
 
     /**
@@ -1452,25 +1476,17 @@ export class GameRoomDO {
             }
 
             case 'chat': {
-                // Id-only quick chat: relay nothing outside the shared
-                // catalog, and echo to everyone including the sender so one
-                // frame drives every client's bubbles.
-                const phrase = quickChatPhrase(String(msg.phraseId))
-                if (!phrase) {
-                    this.send(ws, { t: 'error', code: 'bad-message' })
-                    return
-                }
+                // A quick phrase or typed text, rebuilt by chatFrame so only a
+                // canonical phrase id or cleaned text reaches the table, and
+                // echoed to everyone including the sender so one frame drives
+                // every client's bubbles.
                 const times = this.chatTimes.get(tag.userId) ?? []
                 // Over the limit: drop silently — an error per spam tap is
-                // itself spam.
+                // itself spam. Checked before building, so a refused message
+                // never lands in the history a reply can quote.
                 if (!chatAllowed(times, Date.now())) return
                 this.chatTimes.set(tag.userId, times)
-                for (const s of this.roomSockets()) {
-                    // Relay the canonical id, never the raw payload — a value
-                    // that merely stringifies to a valid id must not ride to
-                    // every socket in the room.
-                    this.send(s.ws, { t: 'chat', userId: tag.userId, phraseId: phrase.id })
-                }
+                if (!(await this.relayChat(msg, tag.userId))) this.send(ws, { t: 'error', code: 'bad-message' })
                 return
             }
 
@@ -1786,6 +1802,8 @@ export class GameRoomDO {
             }
             if (roomRec?.voiceMeetingId) await deactivateMeeting(this.env, roomRec.voiceMeetingId)
             await this.ctx.storage.deleteAll()
+            this.chatRecent = null
+            this.chatTimes.clear()
             this.game = undefined
             this.roomIsPublic = undefined
             this.loungeSpots.clear()

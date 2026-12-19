@@ -11,6 +11,7 @@ import { useVoiceStore } from './voiceStore'
 import type { ClientMsg, IntentAction, PersonalView, PresencePlayer, ServerMsg } from '@protocol'
 import { MAX_TURN_TIMEOUTS } from '@protocol'
 import { quickChatPhrase } from '@quickChat'
+import { cleanChatText } from '@tableChat'
 import type { LoungeAct } from '@lounge'
 
 // The authoritative game server (Cloudflare Worker + one Durable Object per
@@ -34,6 +35,25 @@ const STORED_ROOM_KEY = 'uno_mp_room'
  * a failed restore tells us nothing.
  */
 const STORED_ROOM_TTL_MS = 2 * 60 * 60 * 1000
+
+/** One table chat message as the screen shows it: a quick phrase or typed text, maybe quoting another. */
+export interface ChatEntry {
+    id: string
+    userId: string
+    name: string
+    text: string
+    /** A one-tap quick phrase, not typed text. */
+    phrase: boolean
+    reply: { id: string; userId: string; name: string; text: string } | null
+    /** Arrival order on this device. */
+    n: number
+}
+
+/** The words a chat frame carries: its typed text, or its phrase from the catalog. */
+function chatText(m: { phraseId?: string; text?: string }): string | null {
+    if (m.text !== undefined) return m.text
+    return m.phraseId ? quickChatPhrase(m.phraseId)?.text ?? null : null
+}
 
 interface StoredRoom {
     code: string
@@ -154,7 +174,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     // Quick chat: newest frame (drives bubbles) + a capped per-match log.
     // Mutes are client-side and room-scoped — a muted sender's frames are
     // dropped at receive, instantly and without a server round trip.
-    const lastChat = ref<{ userId: string; name: string; text: string; n: number } | null>(null)
+    const lastChat = ref<ChatEntry | null>(null)
     /** A quick-match room: the waiting room shows the 3D table instead of the list. */
     const isPublicRoom = ref(false)
     /** A Mercy Cup table's state (game-server/src/cup.ts); startsAt anchors the first deal locally. */
@@ -166,7 +186,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     // Moves arrive several times a second, so the table listens rather than
     // watching a reactive value that would re-render the lobby on every one.
     const loungeListeners = new Set<(userId: string, act: LoungeAct) => void>()
-    const chatLog = ref<{ userId: string; name: string; text: string; n: number }[]>([])
+    const chatLog = ref<ChatEntry[]>([])
     const mutedChatIds = ref<Set<string>>(new Set())
     let chatN = 0
     let badgeUpN = 0
@@ -365,9 +385,20 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
 
             case 'chat': {
                 if (mutedChatIds.value.has(msg.userId)) break
-                const phrase = quickChatPhrase(msg.phraseId)
-                if (!phrase) break
-                const entry = { userId: msg.userId, name: playerName(msg.userId), text: phrase.text, n: ++chatN }
+                const text = chatText(msg)
+                if (text === null) break
+                const quoted = msg.reply ? chatText(msg.reply) : null
+                const n = ++chatN
+                const entry: ChatEntry = {
+                    // A server from before typed chat sends no id.
+                    id: msg.id ?? `n${n}`,
+                    userId: msg.userId,
+                    name: playerName(msg.userId),
+                    text,
+                    phrase: msg.text === undefined,
+                    reply: msg.reply && quoted !== null ? { id: msg.reply.id, userId: msg.reply.userId, name: playerName(msg.reply.userId), text: quoted } : null,
+                    n,
+                }
                 chatLog.value = [...chatLog.value.slice(-49), entry]
                 lastChat.value = entry
                 break
@@ -785,8 +816,16 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         sendMsg({ t: 'badge-up', tier })
     }
 
-    function sendChat(phraseId: string) {
-        sendMsg({ t: 'chat', phraseId })
+    function sendChat(phraseId: string, replyTo?: string) {
+        sendMsg({ t: 'chat', phraseId, ...(replyTo ? { replyTo } : {}) })
+    }
+
+    /** Typed text, cleaned the way the server cleans it; nothing is sent when it is empty. */
+    function sendChatText(raw: string, replyTo?: string): boolean {
+        const text = cleanChatText(raw)
+        if (text === null) return false
+        sendMsg({ t: 'chat', text, ...(replyTo ? { replyTo } : {}) })
+        return true
     }
 
     function sendLounge(act: LoungeAct) {
@@ -1212,6 +1251,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         chatLog,
         mutedChatIds,
         sendChat,
+        sendChatText,
         toggleChatMute,
         sendBadgeUp,
         eliminationOrder,
