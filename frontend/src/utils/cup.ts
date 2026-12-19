@@ -175,18 +175,18 @@ export function cupTime(iso: string): string {
     return new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
 }
 
-/** "15:00 GMT": the same moment for everyone, shown beside the viewer's own time. */
-export function gmtTime(iso: string): string {
-    return `${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' }).format(new Date(iso))} GMT`
+/** "15:00 UTC": the same moment for everyone, shown beside the viewer's own time. */
+export function utcTime(iso: string): string {
+    return `${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' }).format(new Date(iso))} UTC`
 }
 
-/** The viewer's offset as "GMT+5:30", "GMT-5" or "GMT", from Date#getTimezoneOffset (minutes behind GMT). */
-export function gmtLabel(offsetMinutes: number): string {
-    if (offsetMinutes === 0) return 'GMT'
+/** The viewer's offset as "UTC+5:30", "UTC-5" or "UTC", from Date#getTimezoneOffset (minutes behind UTC). */
+export function utcLabel(offsetMinutes: number): string {
+    if (offsetMinutes === 0) return 'UTC'
     const ahead = -offsetMinutes
     const abs = Math.abs(ahead)
     const mins = abs % 60
-    return `GMT${ahead > 0 ? '+' : '-'}${Math.floor(abs / 60)}${mins ? `:${String(mins).padStart(2, '0')}` : ''}`
+    return `UTC${ahead > 0 ? '+' : '-'}${Math.floor(abs / 60)}${mins ? `:${String(mins).padStart(2, '0')}` : ''}`
 }
 
 /** One row of my_cup_knockout(): the player's latest round this week. */

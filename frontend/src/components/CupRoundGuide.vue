@@ -21,7 +21,7 @@
         <li v-for="(s, i) in steps" :key="s.title" class="crg-step">
           <span class="crg-when">
             <span class="crg-local" :class="{ first: i === 0 }">{{ s.when }}</span>
-            <span v-if="s.gmt" class="crg-gmt">{{ s.gmt }}</span>
+            <span v-if="s.utc" class="crg-utc">{{ s.utc }}</span>
           </span>
           <span class="crg-what">
             <span class="crg-step-title">{{ s.title }}</span>
@@ -52,7 +52,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Timer } from 'lucide-vue-next'
-import { cupMedal, gmtLabel, gmtTime, type MedalTier } from '../utils/cup'
+import { cupMedal, utcLabel, utcTime, type MedalTier } from '../utils/cup'
 
 const props = defineProps<{ round: 1 | 2 | 3; startsAt: string; cupId: number }>()
 
@@ -73,26 +73,26 @@ const local = (ms: number) => {
     const otherDay = at.toDateString() !== new Date(start.value).toDateString()
     return new Intl.DateTimeFormat(undefined, { weekday: otherDay ? 'short' : undefined, hour: 'numeric', minute: '2-digit' }).format(at)
 }
-const gmt = (ms: number) => gmtTime(new Date(ms).toISOString())
+const utc = (ms: number) => utcTime(new Date(ms).toISOString())
 
 const weekday = computed(() => new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(start.value)))
-const offset = computed(() => gmtLabel(new Date(start.value).getTimezoneOffset()))
+const offset = computed(() => utcLabel(new Date(start.value).getTimezoneOffset()))
 
 const steps = computed(() => {
     const s = start.value
-    const done = { when: `About ${local(s + 40 * MIN)}`, gmt: gmt(s + 40 * MIN), title: '3 games done' }
+    const done = { when: `About ${local(s + 40 * MIN)}`, utc: utc(s + 40 * MIN), title: '3 games done' }
     if (props.round === 3) {
         return [
-            { when: `About ${local(s)}`, gmt: gmt(s), title: 'No check-in', body: 'The final starts as soon as the last semi-final ends. Tap GO TO MY TABLE on the Mercy Cup card.' },
-            { when: 'Right after', gmt: '', title: 'Your table deals', body: 'As soon as all 4 are in, or after 3 minutes without the missing.' },
+            { when: `About ${local(s)}`, utc: utc(s), title: 'No check-in', body: 'The final starts as soon as the last semi-final ends. Tap GO TO MY TABLE on the Mercy Cup card.' },
+            { when: 'Right after', utc: '', title: 'Your table deals', body: 'As soon as all 4 are in, or after 3 minutes without the missing.' },
             { ...done, body: 'Points from all 3 games add up. Most points wins.' },
         ]
     }
     const first = props.round === 1
     return [
-        { when: local(s - 30 * MIN), gmt: gmt(s - 30 * MIN), title: 'Check-in opens', body: first ? 'Tap CHECK IN on the gold Mercy Cup card on the home page.' : 'For the 20 who went through in round 1. Tap CHECK IN on the gold Mercy Cup card.' },
-        { when: local(s), gmt: gmt(s), title: 'Tables are dealt', body: `Check in by ${local(s)} to keep your seat.${first ? ' Empty seats go to reserves.' : ''} Tap GO TO MY TABLE.` },
-        { when: `By ${local(s + 3 * MIN)}`, gmt: gmt(s + 3 * MIN), title: 'Your table deals', body: 'As soon as all 5 are in, or after 3 minutes without the missing.' },
+        { when: local(s - 30 * MIN), utc: utc(s - 30 * MIN), title: 'Check-in opens', body: first ? 'Tap CHECK IN on the gold Mercy Cup card on the home page.' : 'For the 20 who went through in round 1. Tap CHECK IN on the gold Mercy Cup card.' },
+        { when: local(s), utc: utc(s), title: 'Tables are dealt', body: `Check in by ${local(s)} to keep your seat.${first ? ' Empty seats go to reserves.' : ''} Tap GO TO MY TABLE.` },
+        { when: `By ${local(s + 3 * MIN)}`, utc: utc(s + 3 * MIN), title: 'Your table deals', body: 'As soon as all 5 are in, or after 3 minutes without the missing.' },
         { ...done, body: first ? 'Points from all 3 games add up. The top 2 at your table go through.' : 'Points from all 3 games add up. The player with the most points at your table goes through.' },
     ]
 })
@@ -238,7 +238,7 @@ const prizes = computed(() => [
   color: var(--color-cup);
 }
 
-.crg-gmt {
+.crg-utc {
   font-size: var(--text-xs);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;

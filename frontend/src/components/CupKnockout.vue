@@ -81,7 +81,7 @@ import CupRoundGuide from './CupRoundGuide.vue'
 import { loadKnockoutBoard, pollCupLive, useCup } from '../composables/useCup'
 import { useBadges } from '../composables/useBadges'
 import { flagEmoji } from '../utils/country'
-import { gmtTime, liveRound, type KnockoutBoard } from '../utils/cup'
+import { utcTime, liveRound, type KnockoutBoard } from '../utils/cup'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
@@ -99,7 +99,7 @@ const stages = computed(() => ([1, 2, 3] as const).map(round => {
     const r = props.board.rounds.find(x => x.round === round)
     // The final starts when the last semi-final ends, so its time is only a guide.
     const at = r ? new Date(r.starts_at) : null
-    const time = at ? `${new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(at)} ${round === 3 ? 'about ' : ''}${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(at)} · ${gmtTime(r!.starts_at)}` : ''
+    const time = at ? `${new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(at)} ${round === 3 ? 'about ' : ''}${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(at)} · ${utcTime(r!.starts_at)}` : ''
     const state = r?.finished ? `${COUNTS[round]} · done` : r?.seated ? `${COUNTS[round]} · live` : time
     return { round, name: NAMES[round], state }
 }))
