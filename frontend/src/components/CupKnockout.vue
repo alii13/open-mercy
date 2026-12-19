@@ -16,7 +16,8 @@
       </button>
     </div>
 
-    <p v-if="!tables.length" class="ck-empty">{{ emptyLine }}</p>
+    <CupRoundGuide v-if="!tables.length && guideRound" :key="stage" :round="stage" :starts-at="guideRound.starts_at" :cup-id="cup?.id ?? 1" />
+    <p v-else-if="!tables.length" class="ck-empty">{{ emptyLine }}</p>
 
     <article
       v-for="t in tables"
@@ -76,10 +77,11 @@
 import { computed, onUnmounted, ref, watch as watchEffect } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
 import BadgedName from './BadgedName.vue'
+import CupRoundGuide from './CupRoundGuide.vue'
 import { loadKnockoutBoard, pollCupLive, useCup } from '../composables/useCup'
 import { useBadges } from '../composables/useBadges'
 import { flagEmoji } from '../utils/country'
-import { liveRound, type KnockoutBoard } from '../utils/cup'
+import { utcTime, liveRound, type KnockoutBoard } from '../utils/cup'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
@@ -95,15 +97,23 @@ const NAMES = { 1: 'Round 1', 2: 'Semi-final', 3: 'Final' } as const
 const COUNTS = { 1: '50 to 20', 2: '20 to 4', 3: '4 to 1' } as const
 const stages = computed(() => ([1, 2, 3] as const).map(round => {
     const r = props.board.rounds.find(x => x.round === round)
-    const time = r ? new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(r.starts_at)) : ''
+    // The final starts when the last semi-final ends, so its time is only a guide.
+    const at = r ? new Date(r.starts_at) : null
+    const time = at ? `${new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(at)} ${round === 3 ? 'about ' : ''}${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(at)} · ${utcTime(r!.starts_at)}` : ''
     const state = r?.finished ? `${COUNTS[round]} · done` : r?.seated ? `${COUNTS[round]} · live` : time
     return { round, name: NAMES[round], state }
 }))
 
+/** Before a round is dealt, its tab explains the round. */
+const guideRound = computed(() => {
+    const r = props.board.rounds.find(x => x.round === stage.value)
+    return r && !r.seated && !r.finished ? r : null
+})
+
 const emptyLine = computed(() => {
     const r = props.board.rounds.find(x => x.round === stage.value)
     if (!r) return 'The knockout starts after the qualifier closes.'
-    return r.seated ? 'Nobody checked in for this round.' : 'The tables are dealt when check-in closes.'
+    return r.seated || r.finished ? 'Nobody checked in for this round.' : 'The tables are dealt when check-in closes.'
 })
 
 const tables = computed(() => props.board.tables.filter(t => t.round === stage.value).map(t => {
