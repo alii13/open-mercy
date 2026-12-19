@@ -103,6 +103,7 @@ end;
 $$;
 
 -- As in mercy-cup-knockout.sql, plus the prizes when the final ends.
+-- mercy-cup-short-semi.sql replaces this: a semi-final at one table sends its top 2.
 create or replace function public.cup_finish_round(p_cup int, p_round smallint)
 returns void
 language plpgsql

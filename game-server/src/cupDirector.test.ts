@@ -97,6 +97,15 @@ describe('the cup director', () => {
         expect((save?.args?.p_tables as unknown[]).length).toBe(10)
     })
 
+    it('seats a semi-final that only two players reached', async () => {
+        const semi = cup()
+        semi.rounds[0] = { ...semi.rounds[0]!, seated: true, finished: true }
+        const lineup = [{ user_id: 'q1', role: 'qualifier' }, { user_id: 'q2', role: 'qualifier' }]
+        const { deps, opened } = fakeDeps([semi], { lineup, now: () => Date.parse(semi.rounds[1]!.starts_at) })
+        await directorTick(deps)
+        expect(opened).toEqual([{ roster: ['q1', 'q2'], table: 1 }])
+    })
+
     it('records a finished table it hears about on its rounds', async () => {
         const seated = cup({ open_tables: [{ round: 1, table_no: 4, room_code: 'ROOM4' }] })
         seated.rounds[0]!.seated = true
