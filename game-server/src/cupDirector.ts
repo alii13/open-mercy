@@ -9,7 +9,7 @@
  * reserved name '!cup' and supplies the dependencies.
  */
 
-import { CUP_TABLE_MIN, CUP_TABLE_SIZE, CUP_TABLES, cupSchedule, dueSteps, nextWake, seatTables, type CupProgress, type CupSchedule } from './cup'
+import { CUP_SEAT_WAIT_MS, CUP_TABLE_MIN, CUP_TABLE_SIZE, CUP_TABLES, cupSchedule, dueSteps, nextWake, seatTables, type CupProgress, type CupSchedule } from './cup'
 
 type Round = 1 | 2 | 3
 
@@ -28,7 +28,7 @@ export interface DirectorCup {
     live_emails_sent?: boolean
 }
 
-export type EmailKind = 'invite' | 'checkin' | 'live'
+export type EmailKind = 'invite' | 'checkin' | 'live' | 'soon'
 export interface DueEmail {
     kind: EmailKind
     round?: Round
@@ -38,6 +38,8 @@ export interface DueEmail {
 
 /** A "round 1 starts now" email older than this would mislead. */
 const LIVE_EMAIL_WINDOW_MS = 30 * 60_000
+/** The "starts in 5 minutes" email goes this long before a round starts. */
+export const SOON_EMAIL_MS = 5 * 60_000
 
 /** The cup emails due now. Each goes once; one that would arrive too late is skipped. */
 export function dueEmails(c: DirectorCup, now: number): DueEmail[] {
@@ -46,7 +48,7 @@ export function dueEmails(c: DirectorCup, now: number): DueEmail[] {
     if (c.invited && !c.invite_emails_sent) due.push({ kind: 'invite' })
     for (const r of c.rounds) {
         if (r.round === 3 || r.checkin_emails_sent || !r.checkin_opens_at) continue
-        if (now >= Date.parse(r.checkin_opens_at)) due.push({ kind: 'checkin', round: r.round, stale: r.seated })
+        if (now >= Date.parse(r.checkin_opens_at)) due.push({ kind: 'checkin', round: r.round, stale: r.seated || now >= Date.parse(r.starts_at) })
     }
     const round1 = c.rounds.find(r => r.round === 1)
     if (!c.live_emails_sent && round1?.seated) {
@@ -83,8 +85,10 @@ export interface DirectorDeps {
     /** Creates and activates a cup table; resolves to its room code. */
     openTable(info: CupTableInfo): Promise<string>
     tableStatus(roomCode: string): Promise<TableStatus | null>
+    /** Remembers which "starts in 5 minutes" emails went, so each goes once. */
+    sent: { has(key: string): Promise<boolean>; add(key: string): Promise<void> }
     /** Sends one kind of cup email to these players; resolves to how many went out. */
-    sendEmails(cupId: number, kind: EmailKind, rows: unknown[]): Promise<number>
+    sendEmails(cupId: number, kind: EmailKind, rows: unknown[], at: { round: Round; startsAt?: string }): Promise<number>
     now(): number
 }
 
@@ -153,9 +157,33 @@ export async function directorTick(deps: DirectorDeps): Promise<number | null> {
         for (const e of dueEmails(c, now)) {
             if (!e.stale) {
                 const rows = await deps.rpc<unknown[]>('cup_email_batch', { p_cup: c.id, p_kind: e.kind, p_round: e.round ?? null })
-                await deps.sendEmails(c.id, e.kind, rows ?? [])
+                const round = e.round ?? 1
+                await deps.sendEmails(c.id, e.kind, rows ?? [], { round, startsAt: c.rounds.find(r => r.round === round)?.starts_at })
             }
             await deps.rpc('cup_mark_emails', { p_cup: c.id, p_kind: e.kind, p_round: e.round ?? null })
+        }
+
+        // Wake for the emails that fall between the steps: check-in opening, and 5 minutes before each start.
+        for (const r of c.rounds) {
+            if (r.checkin_opens_at && !r.checkin_emails_sent && Date.parse(r.checkin_opens_at) > now) soon(Date.parse(r.checkin_opens_at))
+        }
+        if (c.invite_emails_sent !== undefined) {
+            for (const r of c.rounds) {
+                if (r.round === 3) continue
+                const start = Date.parse(r.starts_at)
+                const key = `soon:${c.id}:${r.round}`
+                if (now < start - SOON_EMAIL_MS) {
+                    soon(start - SOON_EMAIL_MS)
+                    continue
+                }
+                if (await deps.sent.has(key)) continue
+                // Once the table has dealt the email can only mislead; the batch is also empty once the round is seated.
+                if (!r.seated && now < start + CUP_SEAT_WAIT_MS) {
+                    const rows = await deps.rpc<unknown[]>('cup_email_batch', { p_cup: c.id, p_kind: 'checkin', p_round: r.round })
+                    await deps.sendEmails(c.id, 'soon', rows ?? [], { round: r.round, startsAt: r.starts_at })
+                }
+                await deps.sent.add(key)
+            }
         }
 
         // The fast path is the table reporting itself; this catches a report that never arrived.
