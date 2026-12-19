@@ -120,8 +120,10 @@ export async function seatRound(deps: DirectorDeps, cupId: number, round: Round,
     const lineup = await deps.rpc<{ user_id: string; role: string }[]>('cup_lineup', { p_cup: cupId, p_round: round })
     const qualifiers = lineup.filter(l => l.role === 'qualifier').map(l => l.user_id)
     const reserves = lineup.filter(l => l.role === 'reserve').map(l => l.user_id)
-    // The final plays even with two: they each won a semi-final.
-    const tables = seatTables(qualifiers, reserves, CUP_TABLES[round], CUP_TABLE_SIZE, round === 3 ? 2 : CUP_TABLE_MIN)
+    // The final plays even with two: they each won a semi-final. So does a
+    // semi-final only two reached, or the cup would end without a champion.
+    const min = round === 3 || (round === 2 && lineup.length < CUP_TABLE_MIN) ? 2 : CUP_TABLE_MIN
+    const tables = seatTables(qualifiers, reserves, CUP_TABLES[round], CUP_TABLE_SIZE, min)
     const saved: { table_no: number; room_code: string; seats: string[] }[] = []
     for (const [i, roster] of tables.entries()) {
         const code = await deps.openTable({ cupId, round, table: i + 1, roster, startsAt: Math.max(deps.now(), startsAt) })
