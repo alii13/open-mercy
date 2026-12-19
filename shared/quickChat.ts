@@ -1,8 +1,8 @@
 /**
- * The quick-chat catalog, shared verbatim by client and server. Chat is
- * id-only on the wire: the client sends a phrase id, the server relays only
- * ids it finds here, and every client renders from its own copy. No free
- * text ever crosses the socket, so there is nothing to moderate.
+ * The quick-chat catalog, shared verbatim by client and server. A phrase goes
+ * on the wire as its id: the server relays only ids it finds here, and every
+ * client renders from its own copy. Typed messages are separate
+ * (shared/tableChat.ts).
  */
 
 export type QuickChatGroup = 'greet' | 'react' | 'nudge' | 'sorry' | 'emoji'

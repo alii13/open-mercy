@@ -1023,7 +1023,7 @@ describe('quick chat', () => {
         const ws = await joinRoom(mp)
         ws.receive({ t: 'snapshot', seq: 2, game: playingView() })
 
-        ws.receive({ t: 'chat', userId: 'opp', phraseId: 'mercy' })
+        ws.receive({ t: 'chat', id: 'c1', userId: 'opp', phraseId: 'mercy' })
 
         expect(mp.lastChat).toMatchObject({ userId: 'opp', name: 'RIVAL', text: 'Mercy!' })
         expect(mp.chatLog).toHaveLength(1)
@@ -1035,20 +1035,20 @@ describe('quick chat', () => {
         ws.receive({ t: 'snapshot', seq: 2, game: playingView() })
 
         mp.toggleChatMute('opp')
-        ws.receive({ t: 'chat', userId: 'opp', phraseId: 'hurry' })
+        ws.receive({ t: 'chat', id: 'c2', userId: 'opp', phraseId: 'hurry' })
         expect(mp.lastChat).toBeNull()
         expect(mp.chatLog).toHaveLength(0)
 
         // Unmute lets them speak again.
         mp.toggleChatMute('opp')
-        ws.receive({ t: 'chat', userId: 'opp', phraseId: 'hurry' })
+        ws.receive({ t: 'chat', id: 'c3', userId: 'opp', phraseId: 'hurry' })
         expect(mp.lastChat?.text).toBe('Hurry up!')
     })
 
     it('ignores ids outside the catalog', async () => {
         const mp = useMultiplayerStore()
         const ws = await joinRoom(mp)
-        ws.receive({ t: 'chat', userId: 'opp', phraseId: 'not-a-phrase' })
+        ws.receive({ t: 'chat', id: 'c4', userId: 'opp', phraseId: 'not-a-phrase' })
         expect(mp.lastChat).toBeNull()
     })
 
@@ -1059,10 +1059,29 @@ describe('quick chat', () => {
         expect(ws.lastSent()).toEqual({ t: 'chat', phraseId: 'gg' })
     })
 
+    it('logs typed text and the message it replies to', async () => {
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+        ws.receive({ t: 'snapshot', seq: 2, game: playingView() })
+
+        ws.receive({ t: 'chat', id: 'm1', userId: 'opp', text: 'that +4 was personal' })
+        ws.receive({ t: 'chat', id: 'm2', userId: 'me', text: 'you wish', reply: { id: 'm1', userId: 'opp', text: 'that +4 was personal' } })
+
+        expect(mp.chatLog[0]).toMatchObject({ id: 'm1', name: 'RIVAL', text: 'that +4 was personal', phrase: false, reply: null })
+        expect(mp.lastChat).toMatchObject({ id: 'm2', text: 'you wish', reply: { id: 'm1', name: 'RIVAL', text: 'that +4 was personal' } })
+    })
+
+    it('sends typed text with the id of the message it answers', async () => {
+        const mp = useMultiplayerStore()
+        const ws = await joinRoom(mp)
+        mp.sendChatText('  you wish ', 'm1')
+        expect(ws.lastSent()).toEqual({ t: 'chat', text: 'you wish', replyTo: 'm1' })
+    })
+
     it('leaving clears the log and mutes', async () => {
         const mp = useMultiplayerStore()
         const ws = await joinRoom(mp)
-        ws.receive({ t: 'chat', userId: 'me', phraseId: 'hi' })
+        ws.receive({ t: 'chat', id: 'c5', userId: 'me', phraseId: 'hi' })
         mp.toggleChatMute('opp')
         await mp.leaveGame()
         expect(mp.chatLog).toHaveLength(0)

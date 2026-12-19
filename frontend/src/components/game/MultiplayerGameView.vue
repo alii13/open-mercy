@@ -75,6 +75,7 @@
         @table="toggleTable"
       />
       <template #controls>
+        <TableChatButton v-if="!chatWide" />
         <button
           class="hud-exit"
           @click="leaveGame"
@@ -193,7 +194,7 @@
 
     <!-- Quick chat: preset phrases relayed by the room, bubbles over seats -->
     <!-- Viewers at a cup table can't talk to the players, so no quick chat. -->
-    <QuickChat v-if="!mpStore.isViewer" />
+    <QuickChat in-game :read-only="mpStore.isViewer" />
 
     <!-- Watching a cup table: back a player while voting is open. -->
     <CupVoteSheet
@@ -411,6 +412,8 @@ import FxLayer from './FxLayer.vue'
 import StackCam from './StackCam.vue'
 import BadgeUpBanner from './BadgeUpBanner.vue'
 import QuickChat from '../QuickChat.vue'
+import TableChatButton from './TableChatButton.vue'
+import { useTableChat } from '../../composables/useTableChat'
 import Avatar from '../Avatar.vue'
 import PhoneSeats, { type Seat } from './PhoneSeats.vue'
 import TurnPill from './TurnPill.vue'
@@ -551,6 +554,7 @@ watch(
 const myHand = computed(() => (myPlayer.value?.hand as Card[]) || [])
 const myColorCounts = computed(() => countByColor(myHand.value))
 const isMyTurn = computed(() => mpStore.isMyTurn)
+const { wide: chatWide } = useTableChat()
 const gameStatus = computed(() => mpStore.gameStatus)
 const opponentLeft = computed(() => mpStore.opponentLeft)
 const amEliminated = computed(() =>

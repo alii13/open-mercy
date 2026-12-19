@@ -74,6 +74,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        // Same day as the knockout guide: a full timestamp sorts after the plain date.
+        id: '2026-12-19T15:00Z',
+        level: 'loud',
+        tag: 'NEW',
+        title: 'Chat with everyone at your table',
+        body: 'You can now type to the players in your game: in private rooms, at public tables and in the Mercy Cup. Reply to any message to quote it. Messages are gone when the game ends.',
+        cta: { label: 'TAKE A SEAT', takeSeat: true },
+    },
+    {
         id: '2026-12-19',
         level: 'loud',
         tag: 'NEW',
