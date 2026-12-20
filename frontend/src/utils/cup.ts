@@ -69,11 +69,20 @@ export function cupAnnouncedKey(cupId: number): string {
     return `cupAnnounced:${cupId}`
 }
 
+/** Cups whose rounds moved after the close: hours after the close for each round, as in cup_rounds. */
+const CUP_MOVED_HOURS: Record<number, number[]> = { 1: [23, 50, 51] }
+
+/** A cup's rounds, with the hours of any round that moved. */
+export function cupRounds(cupId: number): typeof CUP_ROUNDS {
+    const moved = CUP_MOVED_HOURS[cupId]
+    return moved ? CUP_ROUNDS.map((r, i) => ({ ...r, hours: moved[i] ?? r.hours })) : CUP_ROUNDS
+}
+
 /** What the cup card counts down to now: the close, then each round; null once the final starts. */
-export function cupCountdown(closesAt: string, now: number): { label: string; at: number } | null {
+export function cupCountdown(closesAt: string, now: number, cupId: number): { label: string; at: number } | null {
     const close = Date.parse(closesAt)
     if (now < close) return { label: 'Closes in', at: close }
-    for (const r of CUP_ROUNDS) {
+    for (const r of cupRounds(cupId)) {
         const at = close + r.hours * 3_600_000
         if (now < at) return { label: r.label, at }
     }

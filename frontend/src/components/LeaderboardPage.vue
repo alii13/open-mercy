@@ -428,7 +428,7 @@ const raceFill = computed(() => {
     const p = raceCard.value?.progress
     return p ? `${Math.min(100, Math.round((p.mine / p.target) * 100))}%` : '0%'
 })
-const railCountdown = computed(() => (cup.value ? cupCountdown(cup.value.closes_at, now.value) : null))
+const railCountdown = computed(() => (cup.value ? cupCountdown(cup.value.closes_at, now.value, cup.value.id) : null))
 const barRise = computed(() => (cup.value ? cup.value.bar - cup.value.start_bar : 0))
 /** The bar hour by hour as a step line, once it has moved at least once. */
 const barChart = computed(() => {

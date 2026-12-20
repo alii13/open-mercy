@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestMedal, goesThrough, cupCard, cupChampion, cupClock, cupCountdown, cupMomentText, cupWeekLabel, utcLabel, utcTime, knockoutCard, momentAgo, withLiveMoment, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
+import { bestMedal, goesThrough, cupCard, cupChampion, cupClock, cupCountdown, cupRounds, cupMomentText, cupWeekLabel, utcLabel, utcTime, knockoutCard, momentAgo, withLiveMoment, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -54,12 +54,19 @@ describe('the cup countdown', () => {
 
     it('counts down to the close, then to each knockout round, then stops', () => {
         const closes = '2026-12-25T16:00:00Z'
-        const at = (iso: string) => cupCountdown(closes, Date.parse(iso))
+        const at = (iso: string) => cupCountdown(closes, Date.parse(iso), 2)
         expect(at('2026-12-24T16:00:00Z')).toEqual({ label: 'Closes in', at: Date.parse('2026-12-25T16:00:00Z') })
         expect(at('2026-12-25T17:00:00Z')).toEqual({ label: 'Round 1 starts in', at: Date.parse('2026-12-26T15:00:00Z') })
         expect(at('2026-12-26T16:00:00Z')).toEqual({ label: 'Semi-final starts in', at: Date.parse('2026-12-27T15:00:00Z') })
         expect(at('2026-12-27T15:30:00Z')).toEqual({ label: 'Final starts in', at: Date.parse('2026-12-27T16:00:00Z') })
         expect(at('2026-12-27T16:30:00Z')).toBeNull()
+    })
+
+    it("counts down to cup #1's semi-final and final at their moved times", () => {
+        const at = (iso: string) => cupCountdown('2026-12-18T16:00:00Z', Date.parse(iso), 1)
+        expect(at('2026-12-20T15:43:00Z')).toEqual({ label: 'Semi-final starts in', at: Date.parse('2026-12-20T18:00:00Z') })
+        expect(at('2026-12-20T18:30:00Z')).toEqual({ label: 'Final starts in', at: Date.parse('2026-12-20T19:00:00Z') })
+        expect(cupRounds(1).map(r => r.hours)).toEqual([23, 50, 51])
     })
 })
 
