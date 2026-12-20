@@ -175,6 +175,19 @@ export function cupTime(iso: string): string {
     return new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
 }
 
+/** How many from each table reach the next round. A semi-final played at one
+ *  table sends its top 2, so the final has two players (cup_finish_round). */
+export function goesThrough(round: 1 | 2 | 3, tablesInRound: number): number {
+    if (round === 1) return 2
+    if (round === 2) return tablesInRound === 1 ? 2 : 1
+    return 0
+}
+
+/** A one-off schedule change, shown on the knockout tab until the semi-final is dealt. */
+export const CUP_MOVED_NOTE: Record<number, string> = {
+    1: 'The semi-final and final moved 3 hours later.',
+}
+
 /** "15:00 UTC": the same moment for everyone, shown beside the viewer's own time. */
 export function utcTime(iso: string): string {
     return `${new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' }).format(new Date(iso))} UTC`
