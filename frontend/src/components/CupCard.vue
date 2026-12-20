@@ -135,7 +135,7 @@ const now = ref(Date.now())
 let ticker: number | undefined
 
 const card = computed(() => (cup.value ? cupCard(cup.value, now.value) : null))
-const countdown = computed(() => (cup.value ? cupCountdown(cup.value.closes_at, now.value) : null))
+const countdown = computed(() => (cup.value ? cupCountdown(cup.value.closes_at, now.value, cup.value.id) : null))
 // The newest moment of the race, as one line under the numbers.
 const latest = computed(() => (timelineReady.value && cup.value ? timeline.value[0] ?? null : null))
 const latestLine = computed(() => (latest.value ? cupMomentText(latest.value) : null))

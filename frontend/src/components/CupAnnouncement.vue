@@ -109,7 +109,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
-import { CUP_ROUNDS, cupClock, cupCountdown, cupMedal, cupWeekLabel, type MedalTier, type UpcomingCup } from '../utils/cup'
+import { cupClock, cupCountdown, cupRounds, cupMedal, cupWeekLabel, type MedalTier, type UpcomingCup } from '../utils/cup'
 import { useInertApp } from '../composables/useInertApp'
 import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { PUBLIC_TABLE_RULES } from '../utils/publicTable'
@@ -140,7 +140,7 @@ const now = ref(Date.now())
 let tick: ReturnType<typeof setInterval> | null = null
 const countdown = computed(() => {
   const before = now.value < Date.parse(props.cup.starts_at)
-  const next = before ? { label: 'STARTS IN', at: Date.parse(props.cup.starts_at) } : cupCountdown(props.cup.closes_at, now.value)
+  const next = before ? { label: 'STARTS IN', at: Date.parse(props.cup.starts_at) } : cupCountdown(props.cup.closes_at, now.value, props.cup.id)
   return next
     ? { label: before ? 'STARTS IN' : next.label.toUpperCase(), clock: cupClock(next.at - now.value).toUpperCase() }
     : { label: 'EVERY WEEK', clock: '' }
@@ -151,7 +151,7 @@ const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
 const timeFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
 const at = (hours: number) => new Date(Date.parse(props.cup.closes_at) + hours * 3_600_000)
 const closeLabel = `${dayFmt.format(at(0)).toUpperCase()} ${timeFmt.format(at(0))}`
-const rounds = CUP_ROUNDS.map(r => ({ n: r.players, name: r.name, day: dayFmt.format(at(r.hours)).toUpperCase(), time: timeFmt.format(at(r.hours)) }))
+const rounds = cupRounds(props.cup.id).map(r => ({ n: r.players, name: r.name, day: dayFmt.format(at(r.hours)).toUpperCase(), time: timeFmt.format(at(r.hours)) }))
 // A cup whose medal is not rendered yet borrows cup #1's.
 const medal = (tier: MedalTier, big = false) => cupMedal(props.cup.id, tier, big) ?? cupMedal(1, tier, big)
 const gold = medal('gold', true)
