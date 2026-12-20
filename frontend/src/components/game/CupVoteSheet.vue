@@ -8,8 +8,8 @@
     <ChevronUp :size="16" :stroke-width="2" aria-hidden="true" />
   </button>
 
-  <section v-else class="cv" aria-labelledby="cv-title">
-    <button type="button" class="cv-grabber-btn" aria-label="Fold the vote" @click="unfolded = false"><span class="cv-grabber" aria-hidden="true"></span></button>
+  <section v-else ref="sheetEl" class="cv" aria-labelledby="cv-title">
+    <button type="button" class="cv-grabber-btn" aria-label="Fold the vote" @click="fold"><span class="cv-grabber" aria-hidden="true"></span></button>
     <header class="cv-head">
       <h2 id="cv-title" class="cv-title">Who wins table {{ table }}?</h2>
       <span class="cv-count">{{ total.toLocaleString('en-US') }} {{ total === 1 ? 'vote' : 'votes' }} · {{ open ? 'open' : 'closed' }}</span>
@@ -40,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { ChevronUp } from 'lucide-vue-next'
 
 const props = defineProps<{
@@ -53,7 +53,25 @@ const props = defineProps<{
 defineEmits<{ vote: [userId: string] }>()
 
 const unfolded = ref(false)
-const expanded = computed(() => unfolded.value || (props.open && !props.pick))
+/** The player folded it: voting being open no longer holds it up. */
+const folded = ref(false)
+const expanded = computed(() => unfolded.value || (props.open && !props.pick && !folded.value))
+const sheetEl = ref<HTMLElement | null>(null)
+
+function fold() {
+  unfolded.value = false
+  folded.value = true
+}
+
+// A tap anywhere off the sheet folds it, so the table is back in view.
+function onPointerDown(e: PointerEvent) {
+  if (sheetEl.value && !sheetEl.value.contains(e.target as Node)) fold()
+}
+watch(expanded, (on) => {
+  if (on) document.addEventListener('pointerdown', onPointerDown, true)
+  else document.removeEventListener('pointerdown', onPointerDown, true)
+}, { immediate: true })
+onUnmounted(() => document.removeEventListener('pointerdown', onPointerDown, true))
 const pickName = computed(() => (props.pick ? props.names[props.pick] ?? null : null))
 
 const total = computed(() => Object.values(props.votes).reduce((a, b) => a + b, 0))

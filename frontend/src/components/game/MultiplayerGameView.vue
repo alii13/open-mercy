@@ -1,5 +1,5 @@
 <template>
-  <div class="game-view" :class="{ 'shake-screen': isShakeActive, 'wide-header': wideHeader }">
+  <div class="game-view" :class="{ 'shake-screen': isShakeActive, 'wide-header': wideHeader, 'is-viewer': mpStore.isViewer, 'has-cup-pill': !!cup }">
     <!-- Shared Background Elements -->
     <GameBackground :direction="direction" />
 
@@ -444,7 +444,11 @@ const CUP_ROUND = ['', 'ROUND 1', 'SEMI-FINAL', 'FINAL']
 const cupPillText = computed(() => cup.value
   ? `${CUP_ROUND[cup.value.round]} · TABLE ${cup.value.table} · GAME ${cup.value.game} OF ${cup.value.games}`
   : '')
-const presenceNames = computed(() => Object.fromEntries(mpStore.presence.map(p => [p.userId, p.name])))
+// A watcher gets the game's players but never the room's presence list, so the seats name them too.
+const presenceNames = computed(() => Object.fromEntries([
+  ...seatPlayers.value.map(p => [p.user_id, p.name]),
+  ...mpStore.presence.map(p => [p.userId, p.name]),
+]))
 /** Between a cup table's games: where you stand and that the next one is coming. */
 const cupNotice = computed(() => {
   const c = cup.value

@@ -1202,6 +1202,18 @@ body.fx-ko-desat .game-view {
    never get clipped by the bottom strip. Pulses with a soft border glow
    when it's the player's turn — a passive cue beyond the console text.
    ========================================================================== */
+/* A Mercy Cup table's pill is one more row above the ticker. Without it the
+   ticker would take the pit's row and squeeze the pit into the hand band. */
+.game-view.has-cup-pill {
+  grid-template-rows: auto auto var(--ticker-h) minmax(0, 1fr) var(--hand-band-h) auto;
+}
+
+/* A Mercy Cup watcher has no hand: the band only keeps the folded vote bar
+   off the table, and the pit takes the rest. */
+.game-view.is-viewer {
+  --hand-band-h: calc(56px + env(safe-area-inset-bottom));
+}
+
 .floating-hand-wrapper {
   position: relative;
   z-index: var(--z-hand);
