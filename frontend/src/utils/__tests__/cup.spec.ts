@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestMedal, cupCard, cupChampion, cupClock, cupCountdown, cupMomentText, cupWeekLabel, utcLabel, utcTime, knockoutCard, momentAgo, withLiveMoment, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
+import { bestMedal, goesThrough, cupCard, cupChampion, cupClock, cupCountdown, cupMomentText, cupWeekLabel, utcLabel, utcTime, knockoutCard, momentAgo, withLiveMoment, type CupMoment, type CupRow, type KnockoutBoard, type KnockoutRow } from '../cup'
 
 const NOW = Date.parse('2026-12-24T12:20:00Z')
 const cup = (over: Partial<CupRow> = {}): CupRow => ({
@@ -179,5 +179,14 @@ describe('UTC beside the local time', () => {
         expect(utcLabel(-330)).toBe('UTC+5:30')
         expect(utcLabel(300)).toBe('UTC-5')
         expect(utcLabel(0)).toBe('UTC')
+    })
+})
+
+describe('who goes through', () => {
+    it('sends a lone semi-final table\'s top 2 to the final, and each table\'s winner otherwise', () => {
+        expect(goesThrough(1, 10)).toBe(2)
+        expect(goesThrough(2, 1)).toBe(2)
+        expect(goesThrough(2, 4)).toBe(1)
+        expect(goesThrough(3, 1)).toBe(0)
     })
 })

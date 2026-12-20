@@ -16,6 +16,11 @@
       </button>
     </div>
 
+    <p v-if="movedNote" class="ck-moved">
+      <Clock :size="14" :stroke-width="2" aria-hidden="true" />
+      {{ movedNote }}
+    </p>
+
     <CupRoundGuide v-if="!tables.length && guideRound" :key="stage" :round="stage" :starts-at="guideRound.starts_at" :cup-id="cup?.id ?? 1" />
     <p v-else-if="!tables.length" class="ck-empty">{{ emptyLine }}</p>
 
@@ -75,13 +80,13 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch as watchEffect } from 'vue'
-import { ChevronRight } from 'lucide-vue-next'
+import { ChevronRight, Clock } from 'lucide-vue-next'
 import BadgedName from './BadgedName.vue'
 import CupRoundGuide from './CupRoundGuide.vue'
 import { loadKnockoutBoard, pollCupLive, useCup } from '../composables/useCup'
 import { useBadges } from '../composables/useBadges'
 import { flagEmoji } from '../utils/country'
-import { utcTime, liveRound, type KnockoutBoard } from '../utils/cup'
+import { CUP_MOVED_NOTE, goesThrough, utcTime, liveRound, type KnockoutBoard } from '../utils/cup'
 import { navigate } from '../utils/routes'
 import { track } from '../utils/analytics'
 
@@ -90,8 +95,13 @@ const props = defineProps<{ board: KnockoutBoard }>()
 const { live, cup } = useCup()
 const { badges, fetchBadges } = useBadges()
 const stage = ref<1 | 2 | 3>(liveRound(props.board))
-/** Round 1 sends its top 2 through, the semi-final its winner. */
-const advance = computed(() => (stage.value === 1 ? 2 : stage.value === 2 ? 1 : 0))
+const advance = computed(() => goesThrough(stage.value, props.board.tables.filter(t => t.round === stage.value).length))
+
+/** Until the semi-final is dealt, a schedule change stays in view on every tab. */
+const movedNote = computed(() => {
+    const semi = props.board.rounds.find(r => r.round === 2)
+    return semi && !semi.seated && cup.value ? CUP_MOVED_NOTE[cup.value.id] ?? null : null
+})
 
 const NAMES = { 1: 'Round 1', 2: 'Semi-final', 3: 'Final' } as const
 const COUNTS = { 1: '50 to 20', 2: '20 to 4', 3: '4 to 1' } as const
@@ -215,6 +225,20 @@ function watch(code: string) {
   font-size: var(--text-xs);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.ck-moved {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-cup);
+}
+
+.ck-moved svg {
+  flex-shrink: 0;
 }
 
 .ck-empty {
