@@ -49,6 +49,14 @@ describe('afterGame', () => {
         expect(afterGame(s(3, '2026-07-24'), '2026-07-24')).toEqual(s(3, '2026-07-24'))
     })
 
+    it('preserves the streak when the local calendar moves backward', () => {
+        const recorded = s(3, '2026-07-24', '2026-07-22')
+        const afterRollback = afterGame(recorded, '2026-07-23')
+        expect(afterRollback).toEqual(recorded)
+        expect(afterGame(afterRollback, '2026-07-24')).toEqual(recorded)
+        expect(afterGame(afterRollback, '2026-07-25')).toEqual(s(4, '2026-07-25', '2026-07-22'))
+    })
+
     it('grows on the next day', () => {
         expect(afterGame(s(3, '2026-07-23'), '2026-07-24')).toEqual(s(4, '2026-07-24'))
     })
