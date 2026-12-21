@@ -38,7 +38,7 @@ export function liveStreak(s: StreakState, today: string): { streak: number; hol
 export function afterGame(s: StreakState, today: string): StreakState {
     if (!s.lastPlayed) return { streak: 1, lastPlayed: today, shieldUsedOn: s.shieldUsedOn }
     const gap = daysBetween(s.lastPlayed, today)
-    if (gap === 0) return { ...s, lastPlayed: today }
+    if (gap <= 0) return { ...s }
     if (gap === 1) return { ...s, streak: s.streak + 1, lastPlayed: today }
     if (liveStreak(s, today).holding) return { streak: s.streak + 1, lastPlayed: today, shieldUsedOn: today }
     return { streak: 1, lastPlayed: today, shieldUsedOn: s.shieldUsedOn }
