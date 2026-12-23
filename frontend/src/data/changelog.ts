@@ -74,6 +74,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2026-12-23',
+        level: 'quiet',
+        tag: 'FIXED',
+        title: 'Color Roulette on a bot stops at the first match',
+        body: 'When you hit a bot with Color Roulette, it sometimes drew an extra card after finding the color and then played again before your turn. It now stops at the first match, and play moves on to the next player.',
+    },
+    {
         // Same day as the knockout guide: a full timestamp sorts after the plain date.
         id: '2026-12-19T15:00Z',
         level: 'loud',

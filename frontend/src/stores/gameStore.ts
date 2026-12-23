@@ -34,7 +34,6 @@ export const useGameStore = defineStore('game', () => {
     const TIMINGS = {
         // --- BOT_DELAYS (pure dead time) ---
         botThink: 1100,                 // turn-start -> bot acts (was 2000)
-        botRoulette: 250,               // bot reacts to roulette (was 500)
         botRouletteColorPick: 600,      // bot picks roulette target color (was 1500)
 
         // --- COMPREHENSION_STALLS (human reads the moment) ---
@@ -708,12 +707,6 @@ export const useGameStore = defineStore('game', () => {
         const bot = currentPlayer.value
         if (!bot || !bot.isBot || gameState.value !== 'PLAYING') return
 
-        // Handle special states for Bot
-        if (turnState.value === 'ROULETTE_DRAWING') {
-            executeRouletteDraw()
-            return
-        }
-
         if (turnState.value !== 'WAITING_FOR_ACTION') return
 
         if (!topCard.value) return
@@ -759,14 +752,15 @@ export const useGameStore = defineStore('game', () => {
         if (gameState.value !== 'PLAYING') return
 
         const player = currentPlayer.value
-        // If it's a bot's turn OR bot is forced to act (Roulette)
+        // If it's a bot's turn OR bot is forced to act (Roulette). The roulette
+        // draws are not started here: setRouletteColor starts them, and a
+        // second loop would draw past the match and pass the turn twice.
         if (player?.isBot) {
             // Debounce slightly to prevent rapid-fire on same turn
             setTimeout(() => {
                 // Re-check conditions after delay (game might have ended or state changed)
                 if (gameState.value !== 'PLAYING') return
                 if (currentPlayerIndex.value !== players.value.indexOf(player) &&
-                    turnState.value !== 'ROULETTE_DRAWING' &&
                     turnState.value !== 'CHOOSING_ROULETTE_COLOR' &&
                     turnState.value !== 'CHOOSING_DISCARD_ALL_TOP') return
 
@@ -777,14 +771,12 @@ export const useGameStore = defineStore('game', () => {
                     }
                 } else if (turnState.value === 'CHOOSING_PLAYER_TO_SWAP') {
                     executeBotSwap()
-                } else if (turnState.value === 'ROULETTE_DRAWING') {
-                    executeRouletteDraw()
                 } else if (turnState.value === 'CHOOSING_ROULETTE_COLOR') {
                     executeBotRouletteChoice()
                 } else {
                     executeBotTurn()
                 }
-            }, turnState.value === 'ROULETTE_DRAWING' ? TIMINGS.botRoulette : TIMINGS.botThink)
+            }, TIMINGS.botThink)
         } else {
             // Human player logic:
             // The drawing loop is started by setRouletteColor once they choose.

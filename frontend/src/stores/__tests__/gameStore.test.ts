@@ -314,6 +314,36 @@ describe('single-player rule fixes', () => {
         // Both red cards were dumped; only the non-matching blue card remains.
         expect(store.players[0]!.hand.map(c => c.id)).toEqual(['c-b3'])
     })
+
+    // Player report 2026-12-22: a bot hit by Color Roulette drew a second card
+    // after its first one matched, then played again before the player's turn.
+    it('stops a bot victim at the first match and passes the turn once', async () => {
+        vi.useFakeTimers()
+        const store = useGameStore()
+        const green7: Card = { id: 'c-g7', color: 'green', type: 'number', value: 7 }
+        const bot = makePlayer('p-1', 'Bot', [green7])
+        bot.isBot = true
+        store.players = [makePlayer('p-0', 'You', [{ id: 'c-b3', color: 'blue', type: 'number', value: 3 }]), bot]
+        store.gameState = 'PLAYING'
+        store.discardPile = [{ id: 'c-roul', color: 'wild', type: 'wildColorRoulette' }]
+        store.currentColor = 'red'
+        store.deck = [
+            { id: 'c-g1', color: 'green', type: 'number', value: 1 },
+            { id: 'c-g2', color: 'green', type: 'number', value: 2 },
+        ]
+        store.currentPlayerIndex = 1
+        store.turnState = 'CHOOSING_ROULETTE_COLOR'
+        await nextTick()
+
+        // The bot's colour pick, as executeBotRouletteChoice makes it.
+        store.setRouletteColor('green')
+        await nextTick()
+        vi.advanceTimersByTime(5000)
+
+        expect(store.players[1]!.hand.map(c => c.id)).toEqual(['c-g7', 'c-g2'])
+        expect(store.currentPlayerIndex).toBe(0)
+        expect(store.turnState).toBe('WAITING_FOR_ACTION')
+    })
 })
 
 describe('dealInitialCards generation guard', () => {
