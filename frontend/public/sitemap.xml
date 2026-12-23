@@ -49,6 +49,21 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://open-mercy.com/es/rules/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://open-mercy.com/es/rules/how-to-play/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://open-mercy.com/es/rules/cards/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://open-mercy.com/rules/regular-deck/</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>

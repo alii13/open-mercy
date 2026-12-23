@@ -36,6 +36,7 @@ Open Mercy is an independent, open-source web game. Its ruleset was popularized 
 - [One-page cheat sheet](https://open-mercy.com/rules/cheat-sheet/): printable, with a [PDF](https://open-mercy.com/rules/cheat-sheet.pdf)
 - [Every card explained](https://open-mercy.com/rules/cards/): all 168 cards with deck counts
 - [Stacking rules](https://open-mercy.com/rules/stacking/): which draw cards stack on which
+- [Reglas en español](https://open-mercy.com/es/rules/): the rules guide in Spanish, with [how to play](https://open-mercy.com/es/rules/how-to-play/) and [every card](https://open-mercy.com/es/rules/cards/)
 - [How to play](https://open-mercy.com/how-to-play/): a first game, step by step
 - [Strategy](https://open-mercy.com/strategy/): tips for the No Mercy ruleset
 - [FAQ](https://open-mercy.com/faq/): accounts, multiplayer, devices and fixes
