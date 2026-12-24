@@ -134,7 +134,7 @@
           </button>
         </div>
 
-        <div v-if="daily && !dare && !claimSpotlight && !reminderAsk && !appAsk" class="daily-nudge">
+        <div v-if="daily && !dare && !claimSpotlight && !reminderAsk && !appAsk && !rateAsk" class="daily-nudge">
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
               <Flame :size="14" :stroke-width="2" aria-hidden="true" />
@@ -159,6 +159,19 @@
             <span class="claim-nudge-sub">Same game, full screen, no browser bar. {{ isAnonymous ? 'Save your stats first to keep them.' : 'Sign in there to keep your stats.' }}</span>
           </div>
           <a class="claim-nudge-btn" :href="APP_STORE_URL" target="_blank" rel="noopener" @click="onAppAskTap">GET THE APP</a>
+        </div>
+
+        <!-- In the app, on a win Apple's rating sheet skipped: a plain link to
+             the App Store review page. Takes the same slot as the app card. -->
+        <div v-if="rateAsk" class="claim-nudge">
+          <div class="claim-nudge-text">
+            <span class="claim-nudge-title">
+              <Star :size="14" :stroke-width="2" aria-hidden="true" />
+              RATE OPEN MERCY
+            </span>
+            <span class="claim-nudge-sub">A rating helps new players find the game on the App Store.</span>
+          </div>
+          <button class="claim-nudge-btn" type="button" @click="onRateAskTap">RATE IT</button>
         </div>
 
         <div v-if="reminderAsk && !dare && !claimSpotlight" class="daily-nudge">
@@ -218,7 +231,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import gsap from 'gsap'
-import { ArrowRight, Bell, Check, Flame, ImageDown, Send, Smartphone, UserPlus } from 'lucide-vue-next'
+import { ArrowRight, Bell, Check, Flame, ImageDown, Send, Smartphone, Star, UserPlus } from 'lucide-vue-next'
 import { Capacitor } from '@capacitor/core'
 import { siX, siWhatsapp } from 'simple-icons'
 import { useSocialStore } from '../../stores/socialStore'
@@ -230,7 +243,7 @@ import { shouldSpotlightClaim, markClaimSpotlightShown } from '../../utils/claim
 import { track } from '../../utils/analytics'
 import { markReminderAnswered, markReminderAsked, reminderAskKind } from '../../utils/reminderAsk'
 import { APP_STORE_URL } from '../../utils/appUpdate'
-import { isIPhoneBrowser, markAppAskShown, markAppAskTapped, noteAppWin, shouldAskForApp } from '../../utils/appStoreAsks'
+import { APP_REVIEW_URL, isIPhoneBrowser, markAppAskShown, markAppAskTapped, markRateAskShown, markRateAskTapped, noteAppWin, shouldAskForApp, shouldAskToRate } from '../../utils/appStoreAsks'
 import { enableReminders, reminderKey, reminderNeedsHomeScreen, reminderPermission } from '../../composables/useReminders'
 import { SUPPORT_URL, markSupportShown, shouldShowSupportAfterWin } from '../../utils/support'
 
@@ -349,14 +362,30 @@ function onAppAskTap() {
     track('app_ask_tapped', { mode: props.mode })
 }
 
-// Apple's rating sheet, a moment after a win in the app, once the stamp has landed.
+// Apple's rating sheet, a moment after a win in the app, once the stamp has
+// landed. On the wins the sheet skips, including every public-table win, the
+// rate card links to the App Store's review page instead.
 let reviewTimer: ReturnType<typeof setTimeout> | undefined
+const rateAsk = ref(false)
 onMounted(() => {
-    if (!props.isWinner || props.practice || props.atTable) return
-    const askForReview = noteAppWin(__APP_VERSION__)
-    if (askForReview) reviewTimer = setTimeout(askForReview, 2000)
+    if (!props.isWinner || props.practice) return
+    const askForReview = props.atTable ? null : noteAppWin(__APP_VERSION__)
+    if (askForReview) {
+        reviewTimer = setTimeout(askForReview, 2000)
+        return
+    }
+    rateAsk.value = !claimSpotlight.value && !props.dare && shouldAskToRate(Capacitor.getPlatform() === 'ios', today)
+    if (!rateAsk.value) return
+    markRateAskShown(today)
+    track('rate_ask_shown', { mode: props.mode })
 })
 onUnmounted(() => clearTimeout(reviewTimer))
+
+function onRateAskTap() {
+    markRateAskTapped()
+    track('rate_ask_tapped', { mode: props.mode })
+    window.open(APP_REVIEW_URL, '_blank')
+}
 
 // The reminder ask waits behind the claim spotlight, and only shows on a
 // deploy whose game server has reminders on.
@@ -366,7 +395,7 @@ const reminderAsk = ref<'ask' | 'ios' | 'busy' | 'on' | null>(null)
 onMounted(async () => {
     const kind = reminderAskKind(reminderPermission.value, reminderNeedsHomeScreen)
     // An iPhone tab is pointed at the App Store app, never at Add to Home Screen.
-    if (claimSpotlight.value || appAsk.value || props.dare || !kind || (kind === 'ios' && iPhoneBrowser)) return
+    if (claimSpotlight.value || appAsk.value || rateAsk.value || props.dare || !kind || (kind === 'ios' && iPhoneBrowser)) return
     if (!(await reminderKey())) return
     reminderAsk.value = kind
     markReminderAsked()
