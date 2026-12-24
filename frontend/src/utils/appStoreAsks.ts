@@ -54,8 +54,40 @@ export function markAppAskTapped(): void {
  * first one on this device, once per app version. Never at a public table,
  * where the next hand deals under the sheet.
  */
-export function shouldAskForReview(v: { wins: number; version: string; askedVersion: string | null }): boolean {
-    return v.wins >= 2 && v.askedVersion !== v.version
+export function shouldAskForReview(v: { wins: number; version: string; askedVersion: string | null; rated?: boolean }): boolean {
+    return !v.rated && v.wins >= 2 && v.askedVersion !== v.version
+}
+
+/** The App Store's write-a-review page. Apple allows a plain link to it at any time. */
+export const APP_REVIEW_URL = 'https://apps.apple.com/app/id6834576193?action=write-review'
+
+const RATE_ASKS_KEY = 'om_rate_asks'
+const RATE_ASK_DAY_KEY = 'om_rate_ask_day'
+const RATE_ASK_DONE_KEY = 'om_rate_ask_done'
+const MAX_RATE_ASKS = 5
+
+/**
+ * The rate card on a won game in the app, for the wins Apple's sheet skips
+ * (it shows at most three times a year, and never at a public table). Once a
+ * day, five times at most; tapping through retires it.
+ */
+export function shouldAskToRate(inApp: boolean, today: string): boolean {
+    if (!inApp) return false
+    try {
+        if (localStorage.getItem(RATE_ASK_DONE_KEY)) return false
+        return Number(localStorage.getItem(RATE_ASKS_KEY) ?? 0) < MAX_RATE_ASKS && localStorage.getItem(RATE_ASK_DAY_KEY) !== today
+    } catch {
+        return false // blocked storage could never mark it shown
+    }
+}
+
+export function markRateAskShown(today: string): void {
+    write(RATE_ASKS_KEY, String(Number(read(RATE_ASKS_KEY) ?? 0) + 1))
+    write(RATE_ASK_DAY_KEY, today)
+}
+
+export function markRateAskTapped(): void {
+    write(RATE_ASK_DONE_KEY, '1')
 }
 
 const appReview = Capacitor.getPlatform() === 'ios'
@@ -67,7 +99,7 @@ export function noteAppWin(version: string): (() => void) | null {
     if (!appReview) return null
     const wins = Number(read(WINS_KEY) ?? 0) + 1
     write(WINS_KEY, String(wins))
-    if (!shouldAskForReview({ wins, version, askedVersion: read(REVIEW_VERSION_KEY) })) return null
+    if (!shouldAskForReview({ wins, version, askedVersion: read(REVIEW_VERSION_KEY), rated: read(RATE_ASK_DONE_KEY) !== null })) return null
     const plugin = appReview
     return () => {
         write(REVIEW_VERSION_KEY, version)

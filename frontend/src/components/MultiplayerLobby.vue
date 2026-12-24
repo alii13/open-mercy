@@ -68,6 +68,7 @@
             </button>
             <button v-if="authStore.profile?.share_code" class="account-item" role="menuitem" @click="viewProfile">View profile</button>
             <!-- Name, photo, email and deleting live in the account modal. -->
+            <button v-if="inIOSApp" class="account-item" role="menuitem" @click="rateFromMenu">Rate Open Mercy</button>
             <button class="account-item" role="menuitem" @click="accountFromMenu">Account</button>
             <button class="account-item account-item--out" role="menuitem" @click="signOutFromMenu">Sign out</button>
           </div>
@@ -706,6 +707,8 @@ import { nextBot, ladderProgress, isLadderComplete } from '../utils/botLadder'
 import { currentRoute, navigate, routePath } from '../utils/routes'
 import { enterRoomUrl } from '../composables/useRoomUrl'
 import { track } from '../utils/analytics'
+import { APP_REVIEW_URL, markRateAskTapped } from '../utils/appStoreAsks'
+import { Capacitor } from '@capacitor/core'
 import { SUPPORT_URL, showSupport } from '../utils/support'
 import { normalizeRoomCode, roomCodeProblem } from '@roomCode'
 import { useBadges } from '../composables/useBadges'
@@ -1178,6 +1181,16 @@ function viewProfile() {
     closeAccount()
     const code = authStore.profile?.share_code
     if (code) navigate({ name: 'profile', code })
+}
+
+// The App Store review page, always one tap away in the app (Apple allows a
+// standing link). Tapping it also retires the rate card on the result screen.
+const inIOSApp = Capacitor.getPlatform() === 'ios'
+function rateFromMenu() {
+    closeAccount()
+    markRateAskTapped()
+    track('rate_menu_tapped', {})
+    window.open(APP_REVIEW_URL, '_blank')
 }
 
 function accountFromMenu() {

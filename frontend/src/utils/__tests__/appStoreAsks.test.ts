@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
-import { isIPhoneBrowser, markAppAskShown, markAppAskTapped, shouldAskForApp, shouldAskForReview } from '../appStoreAsks'
+import { isIPhoneBrowser, markAppAskShown, markAppAskTapped, markRateAskShown, markRateAskTapped, shouldAskForApp, shouldAskForReview, shouldAskToRate } from '../appStoreAsks'
 
 const store = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -39,5 +39,26 @@ describe('rating sheet', () => {
         expect(shouldAskForReview({ wins: 2, version: '0.3.1', askedVersion: null })).toBe(true)
         expect(shouldAskForReview({ wins: 9, version: '0.3.1', askedVersion: '0.3.1' })).toBe(false)
         expect(shouldAskForReview({ wins: 9, version: '0.3.2', askedVersion: '0.3.1' })).toBe(true)
+    })
+
+    it('does not ask once the player has opened the review page from the rate card', () => {
+        expect(shouldAskForReview({ wins: 9, version: '0.3.4', askedVersion: null, rated: true })).toBe(false)
+    })
+})
+
+describe('rate card', () => {
+    beforeEach(() => store.clear())
+
+    it('shows only in the app, once a day, five times at most, and stops after a tap', () => {
+        expect(shouldAskToRate(false, '2026-12-24')).toBe(false)
+        expect(shouldAskToRate(true, '2026-12-24')).toBe(true)
+        markRateAskShown('2026-12-24')
+        expect(shouldAskToRate(true, '2026-12-24')).toBe(false)
+        for (const day of ['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28']) markRateAskShown(day)
+        expect(shouldAskToRate(true, '2026-12-29')).toBe(false)
+
+        store.clear()
+        markRateAskTapped()
+        expect(shouldAskToRate(true, '2026-12-24')).toBe(false)
     })
 })
