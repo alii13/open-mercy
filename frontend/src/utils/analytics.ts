@@ -41,6 +41,9 @@
  *   app_update_opened  { kind: available|required } — they tapped UPDATE
  *   app_ask_shown      { mode: sp|mp } — iPhone Safari: the game-over card offered the app
  *   app_ask_tapped     { mode: sp|mp } — they tapped GET THE APP
+ *   rate_ask_shown     { mode: sp|mp } — iPhone app: a won game showed the Rate Open Mercy card
+ *   rate_ask_tapped    { mode: sp|mp } — they tapped RATE IT (opens the App Store review page)
+ *   rate_menu_tapped   {} — they tapped Rate Open Mercy in the lobby menu
  *   bot_defeated       { bot_id, rung: 1..8 }
  *   play_clicked       { method: guest }
  *   rename_suggestions_shown { count }  — a rename was refused and free names

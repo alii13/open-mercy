@@ -40,6 +40,10 @@ describe('rating sheet', () => {
         expect(shouldAskForReview({ wins: 9, version: '0.3.1', askedVersion: '0.3.1' })).toBe(false)
         expect(shouldAskForReview({ wins: 9, version: '0.3.2', askedVersion: '0.3.1' })).toBe(true)
     })
+
+    it('does not ask once the player has opened the review page from the rate card', () => {
+        expect(shouldAskForReview({ wins: 9, version: '0.3.4', askedVersion: null, rated: true })).toBe(false)
+    })
 })
 
 describe('rate card', () => {

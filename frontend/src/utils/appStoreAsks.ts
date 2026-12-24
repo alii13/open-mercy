@@ -54,8 +54,8 @@ export function markAppAskTapped(): void {
  * first one on this device, once per app version. Never at a public table,
  * where the next hand deals under the sheet.
  */
-export function shouldAskForReview(v: { wins: number; version: string; askedVersion: string | null }): boolean {
-    return v.wins >= 2 && v.askedVersion !== v.version
+export function shouldAskForReview(v: { wins: number; version: string; askedVersion: string | null; rated?: boolean }): boolean {
+    return !v.rated && v.wins >= 2 && v.askedVersion !== v.version
 }
 
 /** The App Store's write-a-review page. Apple allows a plain link to it at any time. */
@@ -99,7 +99,7 @@ export function noteAppWin(version: string): (() => void) | null {
     if (!appReview) return null
     const wins = Number(read(WINS_KEY) ?? 0) + 1
     write(WINS_KEY, String(wins))
-    if (!shouldAskForReview({ wins, version, askedVersion: read(REVIEW_VERSION_KEY) })) return null
+    if (!shouldAskForReview({ wins, version, askedVersion: read(REVIEW_VERSION_KEY), rated: read(RATE_ASK_DONE_KEY) !== null })) return null
     const plugin = appReview
     return () => {
         write(REVIEW_VERSION_KEY, version)
