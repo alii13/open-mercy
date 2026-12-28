@@ -54,7 +54,7 @@ const keyring = vi.hoisted(() => ({} as Record<string, { id: string; keys: Crypt
 vi.mock('../../utils/deviceKeys', () => ({ loadDevice: async () => ({ id: keyring.me!.id, keys: keyring.me!.keys }) }))
 
 import { useChatStore } from '../chatStore'
-import { encryptMessage, exportPublicKey, newDeviceKeys } from '../../utils/chatCrypto'
+import { encryptMessage, exportPublicKey, newDeviceKeys, resealMessage } from '../../utils/chatCrypto'
 
 async function makeDevice(id: string) {
     const keys = await newDeviceKeys()
@@ -279,6 +279,54 @@ describe('the chat store', () => {
             : base(name, args)))
         channels.get(`chat:${ME}`)!.rejoin!()
         await vi.waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(['you there?']))
+    })
+
+    describe('after a browser loses its key', () => {
+        it('seals the messages this device can open again for my new device, once an hour', async () => {
+            const newLaptop = await makeDevice('dev-me-laptop-2')
+            const mine = await encryptMessage('see you at 9', keyring.riya!.id, keyring.riya!.keys.privateKey, [{ device_id: keyring.me!.id, public_key: keyring.me!.pub }])
+            const notMine = await encryptMessage('old phone only', keyring.riya!.id, keyring.riya!.keys.privateKey, [{ device_id: 'dev-old-phone', public_key: keyring.riya!.pub }])
+            const row = (id: string, m: typeof mine) => ({ id, sender_id: RIYA, body: m.body, iv: m.iv, keys: m.keys, from_device: keyring.riya!.id })
+            disk.set(`om:chat-used:${ME}`, '1')
+            rpc.mockImplementation(async (name: string, args?: { p_user?: string }) => {
+                if (name === 'publish_chat_device') return { data: { status: 'ok', has_chats: true }, error: null }
+                if (name === 'chat_messages_to_reseal') return { data: [row('m-open', mine), row('m-locked', notMine)], error: null }
+                if (name === 'chat_device_keys') {
+                    const list = args?.p_user === ME ? [keyring.me!, newLaptop] : [keyring.riya!]
+                    return { data: list.map(d => ({ device_id: d.id, public_key: d.pub })), error: null }
+                }
+                return { data: 0, error: null }
+            })
+            useChatStore()
+            await vi.waitFor(() => expect(rpc.mock.calls.some(c => c[0] === 'add_chat_message_keys')).toBe(true))
+            const items = rpc.mock.calls.find(c => c[0] === 'add_chat_message_keys')![1].p_items as { id: string; keys: Record<string, string> }[]
+            expect(items.map(i => i.id)).toEqual(['m-open'])
+            expect(Object.keys(items[0]!.keys)).toEqual([newLaptop.id])
+            expect(items[0]!.keys[newLaptop.id]!.split('.')[2]).toBe(keyring.me!.id)
+
+            useChatStore().$dispose()
+            setActivePinia(createPinia())
+            rpc.mockClear()
+            useChatStore()
+            await flush()
+            expect(rpc.mock.calls.some(c => c[0] === 'chat_messages_to_reseal')).toBe(false)
+        })
+
+        it('opens a message that my other device sealed again for this one', async () => {
+            const phone = await makeDevice('dev-me-phone')
+            const sealed = await encryptMessage('rematch at 9', keyring.riya!.id, keyring.riya!.keys.privateKey, [{ device_id: phone.id, public_key: phone.pub }])
+            const extra = await resealMessage(sealed, phone.id, phone.keys.privateKey, { device_id: keyring.riya!.id, public_key: keyring.riya!.pub }, { senderId: RIYA, fromDevice: keyring.riya!.id }, [{ device_id: keyring.me!.id, public_key: keyring.me!.pub }])
+            const chat = await ready()
+            const base = rpc.getMockImplementation()!
+            rpc.mockImplementation((name: string, args?: { p_user?: string }) => {
+                if (name === 'chat_device_keys' && args?.p_user === ME) return Promise.resolve({ data: [keyring.me!, phone].map(d => ({ device_id: d.id, public_key: d.pub })), error: null })
+                if (name === 'chat_history') return Promise.resolve({ data: [{ id: 'm1', client_id: 'c1', from_me: false, kind: 'text', body: sealed.body, iv: sealed.iv, keys: { ...sealed.keys, ...extra }, from_device: keyring.riya!.id, room_code: null, created_at: new Date().toISOString(), read_at: null }], error: null })
+                return base(name, args)
+            })
+            chat.isOpen = true
+            await chat.openChat(RIYA)
+            await vi.waitFor(() => expect(chat.messages.map(m => [m.body, m.locked])).toEqual([['rematch at 9', false]]))
+        })
     })
 
     it('stops offering a retry once they have blocked you', async () => {
