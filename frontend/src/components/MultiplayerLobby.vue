@@ -69,6 +69,7 @@
             <button v-if="authStore.profile?.share_code" class="account-item" role="menuitem" @click="viewProfile">View profile</button>
             <!-- Name, photo, email and deleting live in the account modal. -->
             <button v-if="inIOSApp" class="account-item" role="menuitem" @click="rateFromMenu">Rate Open Mercy</button>
+            <button class="account-item" role="menuitem" @click="settingsFromMenu">Settings</button>
             <button class="account-item" role="menuitem" @click="accountFromMenu">Account</button>
             <button class="account-item account-item--out" role="menuitem" @click="signOutFromMenu">Sign out</button>
           </div>
@@ -718,6 +719,7 @@ import AutoStartRing from './AutoStartRing.vue'
 import QuickChat from './QuickChat.vue'
 import { preloadCardImages } from '../utils/preloadCardImages'
 import { useAuthStore } from '../stores/authStore'
+import { useSettingsStore } from '../stores/settingsStore'
 import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { useVoiceStore } from '../stores/voiceStore'
 import { useGameStore } from '../stores/gameStore'
@@ -1191,6 +1193,11 @@ function rateFromMenu() {
     markRateAskTapped()
     track('rate_menu_tapped', {})
     window.open(APP_REVIEW_URL, '_blank')
+}
+
+function settingsFromMenu() {
+    closeAccount()
+    useSettingsStore().open()
 }
 
 function accountFromMenu() {

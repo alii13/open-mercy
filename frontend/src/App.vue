@@ -258,6 +258,7 @@ import { track, trackScreen } from './utils/analytics'
 import { Capacitor } from '@capacitor/core'
 import { APP_STORE_URL, checkForUpdate, dismissUpdate, type UpdateNeed } from './utils/appUpdate'
 import { syncReminders } from './composables/useReminders'
+import { inIPhoneApp, startAppReminders } from './composables/useAppReminders'
 import { localDateString } from './utils/seededRng'
 import { cupAnnouncedKey } from './utils/cup'
 import { fetchDareSender, fetchServerDailyRecord, getDailyRecord } from './utils/dailyChallenge'
@@ -517,7 +518,8 @@ onMounted(async () => {
     })
     navigator.serviceWorker.startMessages()
   }
-  void syncReminders({ checkKey: true })
+  if (inIPhoneApp) startAppReminders(openFromReminder)
+  else void syncReminders({ checkKey: true })
 })
 
 // App remounts (HMR) would otherwise stack PASSWORD_RECOVERY listeners.

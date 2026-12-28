@@ -15,7 +15,9 @@
       "@tableChat": ["../shared/tableChat.ts"],
       "@lounge": ["../shared/lounge.ts"],
       "@handles": ["../shared/handles.ts"],
-      "@streak": ["../shared/streak.ts"]
+      "@streak": ["../shared/streak.ts"],
+      "@reminderHours": ["../shared/reminderHours.ts"],
+      "@nudge": ["../shared/nudge.ts"]
     },
 
     /* Linting */

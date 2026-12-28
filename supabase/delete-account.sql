@@ -6,8 +6,8 @@
 --
 -- Deleting the auth.users row cascades to profiles, game_results,
 -- friendships, follow_log, notifications, chat_messages,
--- chat_requests, chat_devices, room_invites, poll_votes, pings and push_subscriptions. The
--- function clears what the cascade does not reach first:
+-- chat_requests, chat_devices, room_invites, poll_votes, pings, push_subscriptions and
+-- app_reminders. The function clears what the cascade does not reach first:
 --   - feedback and kill_cards set user_id to null on delete; the owner chose
 --     "delete everything", so their rows go too.
 --   - the retired broadcast-era tables games and game_players reference
