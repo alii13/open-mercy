@@ -9,7 +9,7 @@ describe('reminders in the iOS app', () => {
             'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
         )
         vi.resetModules()
-        vi.doMock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true } }))
+        vi.doMock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' }, registerPlugin: () => ({}) }))
         vi.doMock('../../utils/analytics', () => ({ track: () => {} }))
 
         const { reminderNeedsHomeScreen } = await import('../useReminders')

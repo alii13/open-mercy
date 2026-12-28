@@ -119,7 +119,7 @@
              and never after the daily itself); this just renders. -->
         <!-- Today's deal, finished: dare a friend with the same cards, or, after
              taking a friend's dare, the head-to-head. -->
-        <div v-if="dare" class="daily-nudge" :class="{ 'daily-nudge--stack': dare.rival }">
+        <div v-if="dare && !reminderLeads" class="daily-nudge" :class="{ 'daily-nudge--stack': dare.rival }">
           <Avatar v-if="dare.rival" :uid="dare.rival.uid" :name="dare.rival.name" :size="40" />
           <div class="daily-nudge-text">
             <span v-if="dare.rival" class="daily-nudge-title">{{ dare.rival.title }}</span>
@@ -174,13 +174,13 @@
           <button class="claim-nudge-btn" type="button" @click="onRateAskTap">RATE IT</button>
         </div>
 
-        <div v-if="reminderAsk && !dare && !claimSpotlight" class="daily-nudge">
+        <div v-if="reminderAsk && !claimSpotlight && (!dare || reminderLeads)" class="daily-nudge">
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
               <Bell :size="14" :stroke-width="2" aria-hidden="true" />
-              DON'T BREAK THE STREAK
+              {{ reminderCopy.title }}
             </span>
-            <span v-if="reminderAsk === 'on'" class="daily-nudge-sub">You're set. One reminder a day, only if you haven't played yet.</span>
+            <span v-if="reminderAsk === 'on'" class="daily-nudge-sub" role="status">{{ reminderCopy.on }}</span>
             <!-- iPhone tab: push exists only in the home-screen app, which starts
                  with empty storage (no session, no day streak), so the player
                  signs in there; a guest has to save their stats first to have
@@ -189,7 +189,7 @@
               On iPhone, reminders work from the home-screen app: tap Share, then Add to Home Screen. It starts fresh, so <template v-if="isAnonymous">save your stats first and </template>sign in there to keep your account.
             </span>
             <template v-else>
-              <span class="daily-nudge-sub">One ping a day when the new deal is ready, at the hour you usually play. Off anytime in settings.</span>
+              <span class="daily-nudge-sub">{{ reminderCopy.ask }}</span>
               <button v-if="reminderAsk === 'ask'" class="link-btn reminder-skip" type="button" @click="skipReminder">No thanks</button>
             </template>
           </div>
@@ -241,9 +241,11 @@ import { sendText } from '../../utils/dailyDare'
 import { generateShareImage, shareOrDownload } from '../../utils/shareImage'
 import { shouldSpotlightClaim, markClaimSpotlightShown } from '../../utils/claimSpotlight'
 import { track } from '../../utils/analytics'
-import { markReminderAnswered, markReminderAsked, reminderAskKind } from '../../utils/reminderAsk'
+import { askedToday, markReminderAnswered, markReminderAsked, reminderAskKind } from '../../utils/reminderAsk'
 import { APP_STORE_URL } from '../../utils/appUpdate'
 import { APP_REVIEW_URL, isIPhoneBrowser, markAppAskShown, markAppAskTapped, markRateAskShown, markRateAskTapped, noteAppWin, shouldAskForApp, shouldAskToRate } from '../../utils/appStoreAsks'
+import { hourLabel, inIPhoneApp, usualReminderHour } from '../../composables/useAppReminders'
+import { useRetentionStore } from '../../stores/retentionStore'
 import { enableReminders, reminderKey, reminderNeedsHomeScreen, reminderPermission } from '../../composables/useReminders'
 import { SUPPORT_URL, markSupportShown, shouldShowSupportAfterWin } from '../../utils/support'
 
@@ -328,15 +330,24 @@ const claimSpotlight = ref(false)
 onMounted(() => {
     // The dare card is this screen's one ask, and a practice win is not a win
     // to save: either way the spotlight waits for the next win, unmarked.
-    claimSpotlight.value = !props.dare && !props.practice && shouldSpotlightClaim(props.isAnonymous, props.isWinner)
+    claimSpotlight.value = !appReminderFirst && !props.dare && !props.practice && shouldSpotlightClaim(props.isAnonymous, props.isWinner)
     if (claimSpotlight.value) {
         markClaimSpotlightShown()
         track('claim_spotlight_shown', {})
     }
 })
 
-// The app card waits behind the claim spotlight and the dare.
 const today = new Date().toISOString().slice(0, 10)
+
+// In the iPhone app the reminder goes ahead of every other ask, starting with
+// the first finished game: most new players never open the app a second day, so
+// a later moment misses them. The claim and rating asks wait for another game,
+// and the daily's dare card comes back on "No thanks". Only a friend's dare
+// result stays in front.
+const appReminderFirst = inIPhoneApp && !props.practice && !props.dare?.rival
+    && reminderAskKind(reminderPermission.value, false) === 'ask' && !askedToday(today)
+
+// The app card waits behind the claim spotlight and the dare.
 const appAsk = ref(false)
 const iPhoneBrowser = isIPhoneBrowser(navigator as Navigator & { standalone?: boolean }, Capacitor.isNativePlatform())
 onMounted(() => {
@@ -370,6 +381,7 @@ const rateAsk = ref(false)
 onMounted(() => {
     if (!props.isWinner || props.practice) return
     const askForReview = props.atTable ? null : noteAppWin(__APP_VERSION__)
+    if (appReminderFirst) return // the win is counted, the asking waits
     if (askForReview) {
         reviewTimer = setTimeout(askForReview, 2000)
         return
@@ -392,7 +404,15 @@ function onRateAskTap() {
 // 'busy': subscribing can take several seconds on a slow link. 'ios': an
 // iPhone tab, where the only route to reminders is the home-screen app.
 const reminderAsk = ref<'ask' | 'ios' | 'busy' | 'on' | null>(null)
+const reminderLeads = computed(() => appReminderFirst && !!reminderAsk.value && !props.dare?.rival)
 onMounted(async () => {
+    if (inIPhoneApp) {
+        if (!appReminderFirst) return
+        reminderAsk.value = 'ask'
+        markReminderAsked(today)
+        track('reminder_ask_shown', { mode: props.mode })
+        return
+    }
     const kind = reminderAskKind(reminderPermission.value, reminderNeedsHomeScreen)
     // An iPhone tab is pointed at the App Store app, never at Add to Home Screen.
     if (claimSpotlight.value || appAsk.value || rateAsk.value || props.dare || !kind || (kind === 'ios' && iPhoneBrowser)) return
@@ -401,6 +421,30 @@ onMounted(async () => {
     markReminderAsked()
     // Separate events, so the opt-in rate's denominator holds only real asks.
     track(kind === 'ios' ? 'reminder_ios_shown' : 'reminder_ask_shown', { mode: props.mode })
+})
+
+const retention = useRetentionStore()
+const reminderCopy = computed(() => {
+    if (!inIPhoneApp) {
+        return {
+            title: "DON'T BREAK THE STREAK",
+            ask: 'One ping a day when the new deal is ready, at the hour you usually play. Off anytime in settings.',
+            on: "You're set. One reminder a day, only if you haven't played yet.",
+        }
+    }
+    const hour = hourLabel(usualReminderHour.value)
+    const streak = retention.effectiveStreak
+    return streak >= 2
+        ? {
+            title: `${streak}-DAY STREAK`,
+            ask: `Want a nudge around ${hour} so it doesn't slip? Only on days you haven't played.`,
+            on: `You're set. We'll nudge you around ${hour} on days you haven't played.`,
+        }
+        : {
+            title: 'DAILY DEAL',
+            ask: `A new one lands tomorrow. Want a nudge around ${hour}? Only on days you haven't played.`,
+            on: `You're set. See you tomorrow around ${hour}.`,
+        }
 })
 
 const dareSent = ref<'shared' | 'copied' | null>(null)

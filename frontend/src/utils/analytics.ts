@@ -63,8 +63,9 @@
  *   profile_social_opened { network: x|instagram, own }  - tapped a handle on a profile
  *   profile_play_together {}  - invited a player from their profile
  *
- * Daily reminders (web push, game-server/src/push.ts). Shown over asked is the
- * opt-in rate; opened per `variant` over push_sends.sent per variant is the
+ * Daily reminders. The iPhone app plans its own on the phone; its sends and what
+ * came of them are in the app_reminders table (supabase/app-reminders.sql). On the web (web push,
+ * game-server/src/push.ts), shown over asked is the opt-in rate; opened per `variant` over push_sends.sent per variant is the
  * click rate of each wording, and push_sends 'unsubscribed' is the turn-off
  * count. `variant` must be a registered custom dimension to split by wording.
  *   reminder_ask_shown { mode: sp|mp }  - the game-over card asked
@@ -72,9 +73,10 @@
  *                        Screen instead (kept apart: it can never become reminder_on)
  *   reminder_ios_noted {}               - "Got it" on the iPhone note
  *   reminder_on        {}               - subscribed (card or settings)
- *   reminder_denied    {}               - the browser prompt was refused
+ *   reminder_denied    {}               - the browser or iPhone prompt was refused
  *   reminder_skipped   {}               - "No thanks" on the card
- *   reminder_off       {}               - switched off in settings
+ *   reminder_off       { variant }      - switched off in settings; in the app, variant is the last wording sent
+ *   reminder_blocked   { variant }      - iPhone app: notifications were turned off in the iPhone's settings; variant is the last wording sent
  *   reminder_opened    { variant }      - a reminder was tapped
  *
  * What's New. The card trio is the whole evidence base for the loud-or-quiet

@@ -24,16 +24,20 @@ export interface DailyRecord {
     log?: string
 }
 
-/** Today's record, or null if the player hasn't played today's deal here. */
-export function getDailyRecord(): DailyRecord | null {
+/** The last deal played on this device, whichever day it was. */
+export function lastDailyRecord(): DailyRecord | null {
     try {
         const raw = localStorage.getItem(KEY)
-        if (!raw) return null
-        const rec = JSON.parse(raw) as DailyRecord
-        return rec.date === localDateString() ? rec : null
+        return raw ? JSON.parse(raw) as DailyRecord : null
     } catch {
         return null
     }
+}
+
+/** Today's record, or null if the player hasn't played today's deal here. */
+export function getDailyRecord(): DailyRecord | null {
+    const rec = lastDailyRecord()
+    return rec?.date === localDateString() ? rec : null
 }
 
 export function markDailyDone(rec: DailyRecord): void {

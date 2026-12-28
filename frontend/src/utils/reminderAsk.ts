@@ -51,7 +51,15 @@ export function reminderAskKind(permission: NotificationPermission | null, iosTa
     return null
 }
 
-export function markReminderAsked(): void {
+const ASK_DAY_KEY = 'om_reminder_ask_day'
+
+/** In the app the ask leads the first finished game, so it comes at most once a day. */
+export function askedToday(today: string): boolean {
+    return read(ASK_DAY_KEY) === today
+}
+
+export function markReminderAsked(today?: string): void {
+    if (today) write(ASK_DAY_KEY, today)
     write(ASKS_KEY, String(Number(read(ASKS_KEY) ?? 0) + 1))
 }
 

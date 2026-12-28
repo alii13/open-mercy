@@ -5,12 +5,16 @@
  * The browser keeps the streak, so every finished game sends the server a
  * fresh copy along with the subscription; that is how tonight's message can
  * say "your 4-day streak" truthfully.
+ *
+ * The iPhone app plans its reminders on the phone instead (useAppReminders.ts);
+ * the exports here cover both, so the screens do not care which one it is.
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Capacitor } from '@capacitor/core'
 import { useRetentionStore } from '../stores/retentionStore'
 import { track } from '../utils/analytics'
 import { needsHomeScreen } from '../utils/reminderAsk'
+import { appPermission, appRemindersOn, disableAppReminders, enableAppReminders, inIPhoneApp, planAppReminders } from './useAppReminders'
 
 const GAME_SERVER = (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || 'https://uno-game-server.shekhaliul44.workers.dev'
 
@@ -27,10 +31,13 @@ export const reminderNeedsHomeScreen = !Capacitor.isNativePlatform() && typeof n
     standalone: (navigator as Navigator & { standalone?: boolean }).standalone,
 })
 
-/** null where push is unsupported. */
-export const reminderPermission = ref<NotificationPermission | null>(remindersSupported() ? Notification.permission : null)
+const webPermission = ref<NotificationPermission | null>(remindersSupported() ? Notification.permission : null)
 /** This browser holds a subscription the server has. */
-export const remindersOn = ref(false)
+const webOn = ref(false)
+
+/** null where reminders are unsupported. */
+export const reminderPermission = computed(() => (inIPhoneApp ? appPermission.value : webPermission.value))
+export const remindersOn = computed(() => (inIPhoneApp ? appRemindersOn.value : webOn.value))
 
 let keyRequest: Promise<string | null> | null = null
 
@@ -85,9 +92,10 @@ async function currentSubscription(): Promise<PushSubscription | null> {
  * browser prompt needs the click's user activation, so it goes first.
  */
 export async function enableReminders(): Promise<'on' | 'denied' | 'failed'> {
+    if (inIPhoneApp) return enableAppReminders()
     try {
         const permission = await Notification.requestPermission()
-        reminderPermission.value = permission
+        webPermission.value = permission
         if (permission !== 'granted') {
             track('reminder_denied', {})
             return 'denied'
@@ -98,7 +106,7 @@ export async function enableReminders(): Promise<'on' | 'denied' | 'failed'> {
         await navigator.serviceWorker.ready
         const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) })
         if (!(await post('/push/subscribe', report(sub)))) return 'failed'
-        remindersOn.value = true
+        webOn.value = true
         track('reminder_on', {})
         return 'on'
     } catch (err) {
@@ -108,6 +116,7 @@ export async function enableReminders(): Promise<'on' | 'denied' | 'failed'> {
 }
 
 export async function disableReminders(): Promise<void> {
+    if (inIPhoneApp) return disableAppReminders()
     try {
         const sub = await currentSubscription()
         if (sub) {
@@ -117,7 +126,7 @@ export async function disableReminders(): Promise<void> {
     } catch (err) {
         console.warn('reminders: disable failed', err)
     }
-    remindersOn.value = false
+    webOn.value = false
     track('reminder_off', {})
 }
 
@@ -126,6 +135,7 @@ export async function disableReminders(): Promise<void> {
  * load (`checkKey`), also re-subscribe if the server's key was rotated.
  */
 export async function syncReminders(opts: { checkKey?: boolean } = {}): Promise<void> {
+    if (inIPhoneApp) return planAppReminders()
     if (!remindersSupported() || Notification.permission !== 'granted') return
     try {
         let sub = await currentSubscription()
@@ -141,7 +151,7 @@ export async function syncReminders(opts: { checkKey?: boolean } = {}): Promise<
                 sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want })
             }
         }
-        remindersOn.value = await post('/push/subscribe', report(sub))
+        webOn.value = await post('/push/subscribe', report(sub))
     } catch (err) {
         console.warn('reminders: sync failed', err)
     }

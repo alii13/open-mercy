@@ -81,6 +81,8 @@ export default defineConfig({
       '@lounge': path.resolve(__dirname, '../shared/lounge.ts'),
       '@handles': path.resolve(__dirname, '../shared/handles.ts'),
       '@streak': path.resolve(__dirname, '../shared/streak.ts'),
+      '@reminderHours': path.resolve(__dirname, '../shared/reminderHours.ts'),
+      '@nudge': path.resolve(__dirname, '../shared/nudge.ts'),
     },
   },
   assetsInclude: ['**/*.png', '**/*.jpg', '**/*.jpeg'],
