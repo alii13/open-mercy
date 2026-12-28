@@ -41,9 +41,11 @@ grant execute on function public.chat_messages_to_reseal() to authenticated;
 
 -- Stores copies made by chat_messages_to_reseal's caller. p_items is
 -- [{ "id": message id, "keys": { device id: copy } }]. Takes only copies for
--- the caller's own devices, made by another of the caller's devices, on a
--- message the caller sent or received. Never replaces a copy already there.
--- Returns how many messages gained a copy.
+-- the caller's own devices, made by another of the caller's devices that the
+-- message already names, on a message the caller sent or received. A device id
+-- another player has registered is refused, so nobody can plant a copy for
+-- someone else's device. Never replaces a copy already there. Returns how many
+-- messages gained a copy.
 create or replace function public.add_chat_message_keys(p_items jsonb)
 returns integer
 language plpgsql
@@ -54,8 +56,8 @@ declare
     me uuid := auth.uid();
     mine text[];
     item jsonb;
+    cur jsonb;
     extra jsonb;
-    changed integer;
     added integer := 0;
 begin
     if me is null or p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 300 then
@@ -69,26 +71,31 @@ begin
             continue;
         end if;
 
-        select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into extra
-        from jsonb_each(item->'keys') e
-        where e.key = any(mine)
-          and jsonb_typeof(e.value) = 'string'
-          and e.value #>> '{}' ~ '^[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/]{64}\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-          and split_part(e.value #>> '{}', '.', 3) = any(mine)
-          and split_part(e.value #>> '{}', '.', 3) <> e.key;
-        if extra = '{}'::jsonb then continue; end if;
-
-        -- The copy already on the message wins, and a message names 20 devices at most.
-        update chat_messages m
-        set keys = extra || m.keys
+        select m.keys into cur
+        from chat_messages m
         where m.id = (item->>'id')::uuid
           and (m.sender_id = me or m.recipient_id = me)
           and m.kind = 'text' and m.keys is not null
           and m.created_at > now() - interval '7 days'
-          and not (m.keys ?& array(select jsonb_object_keys(extra)))
-          and (select count(*) from jsonb_object_keys(extra || m.keys)) <= 20;
-        get diagnostics changed = row_count;
-        added := added + changed;
+        for update;
+        if cur is null then continue; end if;
+
+        select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into extra
+        from jsonb_each(item->'keys') e
+        where e.key = any(mine)
+          and not cur ? e.key
+          and not exists (select 1 from chat_devices d where d.device_id::text = e.key and d.user_id <> me)
+          and jsonb_typeof(e.value) = 'string'
+          and e.value #>> '{}' ~ '^[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/]{64}\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          and split_part(e.value #>> '{}', '.', 3) = any(mine)
+          and split_part(e.value #>> '{}', '.', 3) <> e.key
+          and cur ? split_part(e.value #>> '{}', '.', 3);
+        -- A message names 64 devices at most, so a partner who keeps making
+        -- new device ids cannot grow a row without end.
+        if extra = '{}'::jsonb or (select count(*) from jsonb_object_keys(extra || cur)) > 64 then continue; end if;
+
+        update chat_messages m set keys = cur || extra where m.id = (item->>'id')::uuid;
+        added := added + 1;
     end loop;
     return added;
 end;

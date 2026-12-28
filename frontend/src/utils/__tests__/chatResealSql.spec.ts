@@ -19,8 +19,13 @@ describe('the chat key recovery SQL', () => {
         expect(add).toMatch(/split_part\(e\.value #>> '\{\}', '\.', 3\) = any\(mine\)/)
         expect(add).toMatch(/split_part\(e\.value #>> '\{\}', '\.', 3\) <> e\.key/)
         expect(add).toMatch(/m\.sender_id = me or m\.recipient_id = me/)
-        expect(add).toMatch(/set keys = extra \|\| m\.keys/)
-        expect(add).toMatch(/<= 20/)
+        expect(add).toMatch(/not cur \? e\.key/)
+        expect(add).toMatch(/cur \? split_part\(e\.value #>> '\{\}', '\.', 3\)/)
+        expect(add).toMatch(/> 64/)
+    })
+
+    it('refuses a copy for a device id that another player registered', () => {
+        expect(fn('add_chat_message_keys')).toMatch(/not exists \(select 1 from chat_devices d where d\.device_id::text = e\.key and d\.user_id <> me\)/)
     })
 
     it('opens neither function to signed-out visitors', () => {

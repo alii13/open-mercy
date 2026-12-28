@@ -359,8 +359,10 @@ export const useChatStore = defineStore('chat', () => {
         const { data, error } = await supabase.rpc('chat_messages_to_reseal')
         if (error || s !== session || !Array.isArray(data) || !data.length) return
         const others = (await devicesOf(uid, true)).filter(d => d.device_id !== mine.id)
+        if (s !== session || !others.length) return
         const items: { id: string; keys: Record<string, string> }[] = []
         for (const r of data as (SealedParts & { id: string; sender_id: string })[]) {
+            if (s !== session) return
             if (!r.iv || !r.keys?.[mine.id] || !r.from_device) continue
             const missing = others.filter(d => !r.keys![d.device_id])
             if (!missing.length) continue
