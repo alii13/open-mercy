@@ -25,7 +25,7 @@ export interface ChatMessage {
     /** Only your own messages leave 'sent': 'sending' until the server answers, 'failed' if it refused or never did. */
     state: 'sending' | 'sent' | 'failed'
     error?: string
-    /** Sealed for other devices only: sent before this device was signed in. */
+    /** Sealed for other devices only: sent before this device had its key, and no other device of mine has sealed it again yet. */
     locked?: boolean
 }
 

@@ -103,18 +103,76 @@ export async function encryptMessage(text: string, myDeviceId: string, myPrivate
     return { body: toB64(body), iv: toB64(iv), keys }
 }
 
-/** The words, or null when this device was not addressed or the keys do not match. */
-export async function decryptMessage(sealed: SealedMessage, myDeviceId: string, myPrivate: CryptoKey, sender: DeviceTarget): Promise<string | null> {
+/** Who sent a message: a copy sealed again by the reader's other device is bound to it. */
+export interface MessageOrigin { senderId: string; fromDevice: string }
+
+/**
+ * A browser can delete a device's key (Chrome clears site storage when the
+ * disk fills up), and the device then makes a new one nobody sealed for. The
+ * reader's other device seals the message key again for the new device. Each
+ * such copy names the sender and the sending device too, so a server cannot
+ * pass it off as from someone else.
+ */
+const resealRoute = (origin: MessageOrigin, viaDevice: string, toDevice: string) =>
+    new TextEncoder().encode(`reseal|${origin.senderId}|${origin.fromDevice}|${viaDevice}>${toDevice}`)
+
+/** The reader's own device that sealed this device's copy again, or null when the sender sealed it. */
+export function resealedBy(sealed: Pick<SealedMessage, 'keys'>, myDeviceId: string): string | null {
+    return sealed.keys?.[myDeviceId]?.split('.')[2] || null
+}
+
+/** The message key from this device's copy, checked against the device that wrapped it. */
+async function messageKey(sealed: SealedMessage, myDeviceId: string, myPrivate: CryptoKey, wrapper: DeviceTarget, origin?: MessageOrigin): Promise<ArrayBuffer | null> {
     const entry = sealed.keys?.[myDeviceId]
     if (!entry) return null
+    const [wrapIv, wrapped, via] = entry.split('.')
+    if (!wrapIv || !wrapped) return null
+    if (via && (!origin || via !== wrapper.device_id)) return null
+    const additionalData = via ? resealRoute(origin!, via, myDeviceId) : route(wrapper.device_id, myDeviceId)
     try {
-        const [wrapIv, wrapped] = entry.split('.')
-        if (!wrapIv || !wrapped) return null
-        const raw = await subtle().decrypt({ name: 'AES-GCM', iv: fromB64(wrapIv), additionalData: route(sender.device_id, myDeviceId) }, await pairKey(myPrivate, sender.public_key), fromB64(wrapped))
+        return await subtle().decrypt({ name: 'AES-GCM', iv: fromB64(wrapIv), additionalData }, await pairKey(myPrivate, wrapper.public_key), fromB64(wrapped))
+    } catch {
+        return null
+    }
+}
+
+async function openBody(sealed: SealedMessage, raw: ArrayBuffer): Promise<string | null> {
+    try {
         const content = await subtle().importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt'])
         const plain = await subtle().decrypt({ name: 'AES-GCM', iv: fromB64(sealed.iv) }, content, fromB64(sealed.body))
         return new TextDecoder().decode(plain)
     } catch {
         return null
     }
+}
+
+/**
+ * The words, or null when this device was not addressed or the keys do not
+ * match. `sender` is the device that wrapped this device's copy: the sending
+ * device, or for a copy sealed again (see resealedBy) the reader's other device,
+ * which then needs `origin`.
+ */
+export async function decryptMessage(sealed: SealedMessage, myDeviceId: string, myPrivate: CryptoKey, sender: DeviceTarget, origin?: MessageOrigin): Promise<string | null> {
+    const raw = await messageKey(sealed, myDeviceId, myPrivate, sender, origin)
+    return raw ? openBody(sealed, raw) : null
+}
+
+/**
+ * New copies of the message key for the reader's other devices, made by a
+ * device that can open the message. Empty when this device cannot.
+ */
+export async function resealMessage(sealed: SealedMessage, myDeviceId: string, myPrivate: CryptoKey, wrapper: DeviceTarget, origin: MessageOrigin, targets: DeviceTarget[]): Promise<Record<string, string>> {
+    const raw = await messageKey(sealed, myDeviceId, myPrivate, wrapper, origin)
+    if (!raw || await openBody(sealed, raw) === null) return {}
+    const keys: Record<string, string> = {}
+    for (const t of targets) {
+        try {
+            const wrapIv = nonce()
+            const wrapped = await subtle().encrypt({ name: 'AES-GCM', iv: wrapIv, additionalData: resealRoute(origin, myDeviceId, t.device_id) }, await pairKey(myPrivate, t.public_key), raw)
+            keys[t.device_id] = `${toB64(wrapIv)}.${toB64(wrapped)}.${myDeviceId}`
+        } catch {
+            continue
+        }
+    }
+    return keys
 }

@@ -66,7 +66,7 @@
             :key="item.key"
             class="ct-msg ct-msg--locked"
             :class="[item.m.from_me ? 'ct-msg--mine' : 'ct-msg--theirs', { 'ct-gap': gapBefore(i) }]"
-          ><Lock :size="14" :stroke-width="2" aria-hidden="true" /> Sent before this device was signed in</div>
+          ><Lock :size="14" :stroke-width="2" aria-hidden="true" /> This device can't open this message</div>
           <div
             v-else
             :key="item.key"

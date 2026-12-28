@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decryptMessage, encryptMessage, exportPublicKey, newDeviceKeys } from '../chatCrypto'
+import { decryptMessage, encryptMessage, exportPublicKey, newDeviceKeys, resealMessage, resealedBy } from '../chatCrypto'
 
 async function device(id: string) {
     const keys = await newDeviceKeys()
@@ -61,5 +61,40 @@ describe('end-to-end encrypted chat', () => {
         const sealed = await encryptMessage('hi', me.id, me.keys.privateKey, [broken, { device_id: riya.id, public_key: riya.pub }])
         expect(Object.keys(sealed.keys)).toEqual([riya.id])
         expect(await decryptMessage(sealed, riya.id, riya.keys.privateKey, { device_id: me.id, public_key: me.pub })).toBe('hi')
+    })
+
+    describe('when a browser loses its key', () => {
+        // Riya wrote to my phone and my old laptop. The laptop's browser then
+        // deleted its key and made a new one, which Riya never sealed for.
+        async function lostLaptop() {
+            const riya = await device('d-riya')
+            const phone = await device('d-me-phone')
+            const newLaptop = await device('d-me-laptop-2')
+            const sealed = await encryptMessage('see you at 9', riya.id, riya.keys.privateKey, [{ device_id: phone.id, public_key: phone.pub }])
+            const origin = { senderId: 'u-riya', fromDevice: riya.id }
+            const extra = await resealMessage(sealed, phone.id, phone.keys.privateKey, { device_id: riya.id, public_key: riya.pub }, origin, [{ device_id: newLaptop.id, public_key: newLaptop.pub }])
+            return { riya, phone, newLaptop, sealed, origin, copy: { ...sealed, keys: { ...sealed.keys, ...extra } } }
+        }
+
+        it('lets my other device seal the message again for the new key', async () => {
+            const { phone, newLaptop, copy, origin } = await lostLaptop()
+            expect(resealedBy(copy, newLaptop.id)).toBe(phone.id)
+            expect(await decryptMessage(copy, newLaptop.id, newLaptop.keys.privateKey, { device_id: phone.id, public_key: phone.pub }, origin)).toBe('see you at 9')
+        })
+
+        it('refuses the new copy under another sender, on another message, or from a device that did not make it', async () => {
+            const { riya, phone, newLaptop, copy, origin } = await lostLaptop()
+            const wrapper = { device_id: phone.id, public_key: phone.pub }
+            expect(await decryptMessage(copy, newLaptop.id, newLaptop.keys.privateKey, wrapper, { ...origin, senderId: 'u-kabir' })).toBeNull()
+            const other = await encryptMessage('different words', riya.id, riya.keys.privateKey, [{ device_id: phone.id, public_key: phone.pub }])
+            expect(await decryptMessage({ ...other, keys: { [newLaptop.id]: copy.keys[newLaptop.id]! } }, newLaptop.id, newLaptop.keys.privateKey, wrapper, origin)).toBeNull()
+            expect(await decryptMessage(copy, newLaptop.id, newLaptop.keys.privateKey, { device_id: riya.id, public_key: riya.pub }, origin)).toBeNull()
+        })
+
+        it('seals nothing again from a device that cannot open the message', async () => {
+            const { riya, newLaptop, sealed, origin } = await lostLaptop()
+            const stranger = await device('d-stranger')
+            expect(await resealMessage(sealed, stranger.id, stranger.keys.privateKey, { device_id: riya.id, public_key: riya.pub }, origin, [{ device_id: newLaptop.id, public_key: newLaptop.pub }])).toEqual({})
+        })
     })
 })

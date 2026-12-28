@@ -26,7 +26,7 @@ import { useAuthStore } from './authStore'
 import { useNotificationStore } from './notificationStore'
 import { useSocialStore } from './socialStore'
 import { soundEffects } from '../composables/useSoundEffects'
-import { decryptMessage, encryptMessage, exportPublicKey, type DeviceTarget, type SealedMessage } from '../utils/chatCrypto'
+import { decryptMessage, encryptMessage, exportPublicKey, resealMessage, resealedBy, type DeviceTarget, type SealedMessage } from '../utils/chatCrypto'
 import { loadDevice, type DeviceIdentity } from '../utils/deviceKeys'
 import {
     dmTopic, mergeIncoming, mergeOutgoing, withReadReceipt,
@@ -47,6 +47,9 @@ const DEVICES_REFRESH_MS = 10_000
 /** A device key is published again at most this often. */
 const KEY_FRESH_MS = 24 * 3600_000
 const keyStamp = (uid: string) => `om:chat-key:${uid}`
+/** Messages are sealed again for this player's other devices at most this often. */
+const RESEAL_MS = 3600_000
+const resealStamp = (uid: string) => `om:chat-reseal:${uid}`
 /** Set once this player has any chat: they hold the live channel from load. */
 const usedFlag = (uid: string) => `om:chat-used:${uid}`
 function stored(key: string): string | null {
@@ -203,6 +206,7 @@ export const useChatStore = defineStore('chat', () => {
         devicePublic = pub
         available.value = true
         if (wanted) { const who = wanted; wanted = null; open(who.user_id, who) }
+        if (hasChats.value) void resealForMyDevices(uid)
     }
 
     /** True once this player has a chat, kept on the device across visits. */
@@ -315,17 +319,57 @@ export const useChatStore = defineStore('chat', () => {
         return load
     }
 
+    /** A player's device key, read again once if it is not known yet. */
+    async function deviceKey(userId: string, deviceId: string): Promise<string | undefined> {
+        if (deviceId === device?.id && userId === me.value) return devicePublic
+        return (await devicesOf(userId)).find(d => d.device_id === deviceId)?.public_key
+            ?? (await devicesOf(userId, true)).find(d => d.device_id === deviceId)?.public_key
+    }
+
+    /** The device that wrapped this device's copy: the sender's, or my other device that sealed it again. */
+    async function wrapperOf(m: SealedParts, senderId: string): Promise<DeviceTarget | null> {
+        if (!device || !m.keys || !m.from_device || !me.value) return null
+        const via = resealedBy({ keys: m.keys }, device.id)
+        const owner = via ? me.value : senderId
+        const deviceId = via ?? m.from_device
+        const key = await deviceKey(owner, deviceId)
+        return key ? { device_id: deviceId, public_key: key } : null
+    }
+
     /** The words of a sealed message, or null when this device cannot open it. */
     async function unseal(m: SealedParts, senderId: string): Promise<string | null> {
         if (!device || !m.iv || !m.keys || !m.from_device || !m.keys[device.id]) return null
         const mine = device
-        const from = m.from_device
-        const senderKey = from === mine.id && senderId === me.value
-            ? devicePublic
-            : (await devicesOf(senderId)).find(d => d.device_id === from)?.public_key
-                ?? (await devicesOf(senderId, true)).find(d => d.device_id === from)?.public_key
-        if (!senderKey) return null
-        return decryptMessage({ body: m.body, iv: m.iv, keys: m.keys } as SealedMessage, mine.id, mine.keys.privateKey, { device_id: from, public_key: senderKey })
+        const wrapper = await wrapperOf(m, senderId)
+        if (!wrapper) return null
+        return decryptMessage({ body: m.body, iv: m.iv, keys: m.keys } as SealedMessage, mine.id, mine.keys.privateKey, wrapper, { senderId, fromDevice: m.from_device })
+    }
+
+    /**
+     * A browser can delete this player's key on another device (Chrome clears
+     * site storage when the disk fills up), and that device then makes a new
+     * key nobody sealed for. This device seals every message it can open again
+     * for the player's devices that miss a copy. Skipped when the SQL is not run.
+     */
+    async function resealForMyDevices(uid: string): Promise<void> {
+        const s = session
+        const mine = device
+        if (!mine || Date.now() - Number(stored(resealStamp(uid)) ?? 0) < RESEAL_MS) return
+        store(resealStamp(uid), String(Date.now()))
+        const { data, error } = await supabase.rpc('chat_messages_to_reseal')
+        if (error || s !== session || !Array.isArray(data) || !data.length) return
+        const others = (await devicesOf(uid, true)).filter(d => d.device_id !== mine.id)
+        const items: { id: string; keys: Record<string, string> }[] = []
+        for (const r of data as (SealedParts & { id: string; sender_id: string })[]) {
+            if (!r.iv || !r.keys?.[mine.id] || !r.from_device) continue
+            const missing = others.filter(d => !r.keys![d.device_id])
+            if (!missing.length) continue
+            const wrapper = await wrapperOf(r, r.sender_id)
+            if (!wrapper) continue
+            const keys = await resealMessage({ body: r.body, iv: r.iv, keys: r.keys }, mine.id, mine.keys.privateKey, wrapper, { senderId: r.sender_id, fromDevice: r.from_device }, missing)
+            if (Object.keys(keys).length) items.push({ id: r.id, keys })
+        }
+        if (items.length && s === session) await supabase.rpc('add_chat_message_keys', { p_items: items })
     }
 
     /** Seals for every device of the friend and of you. Null when the friend has none yet. */
