@@ -17,7 +17,7 @@
     <Teleport to="body" :disabled="!sheetMode">
       <div v-if="open" class="ib-scrim" @click="close"></div>
 
-      <div v-if="open" ref="panelEl" class="ib-panel" role="dialog" aria-label="Inbox" :aria-modal="sheetMode ? 'true' : undefined">
+      <div v-if="open" ref="panelEl" class="ib-panel" data-back role="dialog" aria-label="Inbox" :aria-modal="sheetMode ? 'true' : undefined">
         <span class="ib-grabber" aria-hidden="true"></span>
         <header class="ib-head">
           <button v-if="selected" ref="backEl" class="ib-back" type="button" aria-label="Back to inbox" @click="backToList">

@@ -1,5 +1,5 @@
 /**
- * What the iPhone app will say to a player who does not come back, planned on
+ * What the iPhone and Android apps will say to a player who does not come back, planned on
  * the phone after every finished game and every open (useReminders.ts). Pure.
  *
  * Each plan replaces the last one, so a reminder only fires if the player has

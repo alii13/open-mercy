@@ -5,6 +5,7 @@
         v-if="profileCard"
         ref="cardEl"
         class="pc"
+        data-back
         :style="place"
         @pointerenter="keepProfileCard"
         @pointerleave="leave"

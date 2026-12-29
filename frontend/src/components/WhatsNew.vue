@@ -19,7 +19,7 @@
     <Teleport to="body" :disabled="!sheetMode">
       <div v-if="open" class="wn-scrim" @click="close"></div>
 
-      <div v-if="open" ref="panelEl" class="wn-panel" role="dialog" aria-label="What's new">
+      <div v-if="open" ref="panelEl" class="wn-panel" data-back role="dialog" aria-label="What's new">
       <span class="wn-grabber" aria-hidden="true"></span>
       <header class="wn-head">
         <h2 class="wn-title">WHAT'S NEW</h2>

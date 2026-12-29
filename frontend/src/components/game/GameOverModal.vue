@@ -266,7 +266,7 @@ import { track } from '../../utils/analytics'
 import { askedToday, markReminderAnswered, markReminderAsked, reminderAskKind } from '../../utils/reminderAsk'
 import { APP_STORE_URL } from '../../utils/appUpdate'
 import { APP_REVIEW_URL, isIPhoneBrowser, markAppAskShown, markAppAskTapped, markRateAskShown, markRateAskTapped, noteAppWin, shouldAskForApp, shouldAskToRate } from '../../utils/appStoreAsks'
-import { hourLabel, inIPhoneApp, usualReminderHour } from '../../composables/useAppReminders'
+import { hourLabel, inApp, usualReminderHour } from '../../composables/useAppReminders'
 import { useRetentionStore } from '../../stores/retentionStore'
 import { enableReminders, reminderKey, reminderNeedsHomeScreen, reminderPermission } from '../../composables/useReminders'
 import { SUPPORT_URL, markSupportShown, shouldShowSupportAfterWin } from '../../utils/support'
@@ -374,12 +374,12 @@ onMounted(() => {
 
 const today = new Date().toISOString().slice(0, 10)
 
-// In the iPhone app the reminder goes ahead of every other ask, starting with
+// In the apps the reminder goes ahead of every other ask, starting with
 // the first finished game: most new players never open the app a second day, so
 // a later moment misses them. The claim and rating asks wait for another game,
 // and the daily's dare card comes back on "No thanks". Only a friend's dare
 // result stays in front.
-const appReminderFirst = inIPhoneApp && !noAsks && !props.practice && !props.dare?.rival
+const appReminderFirst = inApp && !noAsks && !props.practice && !props.dare?.rival
     && reminderAskKind(reminderPermission.value, false) === 'ask' && !askedToday(today)
 
 // The app card waits behind the claim spotlight and the dare.
@@ -441,7 +441,7 @@ function onRateAskTap() {
 const reminderAsk = ref<'ask' | 'ios' | 'busy' | 'on' | null>(null)
 const reminderLeads = computed(() => appReminderFirst && !!reminderAsk.value && !props.dare?.rival)
 onMounted(async () => {
-    if (inIPhoneApp) {
+    if (inApp) {
         if (!appReminderFirst) return
         reminderAsk.value = 'ask'
         markReminderAsked(today)
@@ -460,7 +460,7 @@ onMounted(async () => {
 
 const retention = useRetentionStore()
 const reminderCopy = computed(() => {
-    if (!inIPhoneApp) {
+    if (!inApp) {
         return {
             title: "DON'T BREAK THE STREAK",
             ask: 'One ping a day when the new deal is ready, at the hour you usually play. Off anytime in settings.',

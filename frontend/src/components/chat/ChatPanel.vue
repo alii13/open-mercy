@@ -4,7 +4,7 @@
       <div v-if="chat.isOpen" class="cp-scrim" aria-hidden="true" @click="chat.close()" />
     </Transition>
     <Transition name="cp">
-      <aside v-if="chat.isOpen" ref="panel" class="cp" role="dialog" aria-label="Chats" aria-modal="true" tabindex="-1">
+      <aside v-if="chat.isOpen" ref="panel" class="cp" data-back="history" role="dialog" aria-label="Chats" aria-modal="true" tabindex="-1">
         <ChatThread v-if="chat.activeId" :key="chat.activeId" @back="chat.leaveChat()" />
         <ChatList v-else @close="chat.close()" />
       </aside>

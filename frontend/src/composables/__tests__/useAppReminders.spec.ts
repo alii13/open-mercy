@@ -3,10 +3,11 @@ import { createPinia, setActivePinia } from 'pinia'
 
 const phone = {
     checkPermissions: vi.fn(), requestPermissions: vi.fn(), schedule: vi.fn(), cancelAll: vi.fn(),
-    removeAllDeliveredNotifications: vi.fn(), addListener: vi.fn(),
+    removeAllDeliveredNotifications: vi.fn(), addListener: vi.fn(), createChannel: vi.fn(),
 }
+let platform = 'ios'
 vi.mock('@capacitor/core', () => ({
-    Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' }, registerPlugin: () => phone,
+    Capacitor: { isNativePlatform: () => true, getPlatform: () => platform }, registerPlugin: () => phone,
 }))
 const rpc = vi.fn()
 vi.mock('../../lib/supabase', () => ({
@@ -30,14 +31,16 @@ async function setup(display: 'prompt' | 'granted' | 'denied') {
     phone.requestPermissions.mockResolvedValue({ display })
     phone.schedule.mockResolvedValue({ notifications: [] })
     phone.cancelAll.mockResolvedValue(undefined)
+    phone.createChannel.mockResolvedValue(undefined)
     phone.removeAllDeliveredNotifications.mockResolvedValue(undefined)
     const { useRetentionStore } = await import('../../stores/retentionStore')
     useRetentionStore().recordGameResult({ won: true, cardsPlayed: 9, biggestStackSurvived: 0, unoCalls: 1, peakHand: 9, mode: 'sp' })
     return import('../useAppReminders')
 }
 
-describe('reminders in the iPhone app', () => {
+describe('reminders in the apps', () => {
     beforeEach(() => {
+        platform = 'ios'
         stored.clear()
         vi.clearAllMocks()
         rpc.mockResolvedValue({ data: {}, error: null })
@@ -62,7 +65,7 @@ describe('reminders in the iPhone app', () => {
         expect(notifications).toHaveLength(7)
         // Wall-clock parts, so a flight does not turn 9:30 in the evening into the middle of the night.
         const hour = app.usualReminderHour.value
-        expect(notifications[0].schedule).toEqual({ on: expect.objectContaining({ hour, minute: 0 }) })
+        expect(notifications[0].schedule).toMatchObject({ on: { hour, minute: 0 } })
     })
 
     it('hands a tapped reminder\'s wording to the app', async () => {
@@ -146,7 +149,7 @@ describe('reminders in the iPhone app', () => {
         vi.useRealTimers()
     })
 
-    it('clears what is queued when notifications were turned off in the iPhone\'s settings', async () => {
+    it('clears what is queued when notifications were turned off in the phone\'s settings', async () => {
         const app = await setup('granted')
         await app.enableAppReminders()
         phone.checkPermissions.mockResolvedValue({ display: 'denied' })
@@ -154,5 +157,35 @@ describe('reminders in the iPhone app', () => {
         await settled()
         expect(phone.cancelAll).toHaveBeenCalledTimes(2)
         expect(rpc).toHaveBeenLastCalledWith('log_app_reminders', { p_plan: [] })
+    })
+
+    it('asks on an Android that allows notifications from the start', async () => {
+        platform = 'android'
+        const app = await setup('granted')
+        await app.planAppReminders()
+        expect(app.appPermission.value).toBe('default')
+        expect(phone.schedule).not.toHaveBeenCalled()
+        await app.enableAppReminders()
+        expect(app.appPermission.value).toBe('granted')
+    })
+
+    // On Android the plugin sets an `on` schedule again for the next year each time it goes out.
+    it('gives Android a moment, so a reminder goes out once', async () => {
+        platform = 'android'
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 6, 6, 18, 10) })
+        const app = await setup('granted')
+        await app.enableAppReminders()
+        vi.useRealTimers()
+        const { schedule } = phone.schedule.mock.calls[0]![0].notifications[0]
+        expect(schedule.on).toBeUndefined()
+        expect(schedule.at).toEqual(new Date(2027, 6, 7, app.usualReminderHour.value))
+    })
+
+    it('never sends an Android player to the alarm settings', async () => {
+        platform = 'android'
+        const app = await setup('granted')
+        await app.enableAppReminders()
+        const { notifications } = phone.schedule.mock.calls[0]![0]
+        expect(notifications.every((n: { isExactNotification?: boolean }) => n.isExactNotification === false)).toBe(true)
     })
 })

@@ -1,6 +1,6 @@
 /**
- * The daily reminder in the iPhone app. Its web view has no web push, so the
- * phone keeps its own schedule: every finished game and every open replaces it
+ * The daily reminder in the iPhone and Android apps. Their web views have no
+ * web push, so the phone keeps its own schedule: every finished game and every open replaces it
  * with a fresh plan (utils/appReminderPlan.ts). The server only keeps a record
  * of the plan and scores the wordings by who played (supabase/app-reminders.sql).
  *
@@ -14,16 +14,18 @@ import { reminderHour } from '@reminderHours'
 import type { PlannedReminder } from '../utils/appReminderPlan'
 import { track } from '../utils/analytics'
 
-export const inIPhoneApp = Capacitor.getPlatform() === 'ios'
+export const inApp = Capacitor.isNativePlatform()
+const android = Capacitor.getPlatform() === 'android'
 
 // By name, as analytics.ts does: the package's web half stays out of the site.
-const phone = inIPhoneApp ? registerPlugin<LocalNotificationsPlugin>('LocalNotifications') : null
+const phone = inApp ? registerPlugin<LocalNotificationsPlugin>('LocalNotifications') : null
 
 const ON_KEY = 'om_app_reminders'
 const SEED_KEY = 'om_app_reminder_seed'
 /** The plan the phone holds, the wordings that already went out, and the scores. */
 const LOG_KEY = 'om_app_reminder_log'
 const RECENT_KEPT = 10
+const CHANNEL = 'daily'
 
 function read(key: string): string | null {
     try { return localStorage.getItem(key) } catch { return null }
@@ -116,12 +118,14 @@ export function hourLabel(hour: number): string {
 async function plan(): Promise<void> {
     if (!phone) return
     const { display } = await phone.checkPermissions()
-    appPermission.value = display === 'granted' || display === 'denied' ? display : 'default'
+    // Up to Android 12 an app may notify from the start, so "granted" only counts once the player has chosen.
+    const chosen = read(ON_KEY) !== null
+    appPermission.value = display === 'denied' || (display === 'granted' && chosen) ? display : 'default'
     appRemindersOn.value = display === 'granted' && read(ON_KEY) === '1'
     // Checked before schedule(), which would otherwise raise iOS's one-time prompt by itself.
     const log = readLog()
     if (!appRemindersOn.value) {
-        // Turned off in the iPhone's own settings. Left queued, these could go out after it is turned on again.
+        // Turned off in the phone's own settings. Left queued, these could go out after it is turned on again.
         if (display === 'denied' && log.planned.length) {
             track('reminder_blocked', { variant: log.recent[log.recent.length - 1] ?? 'none' })
             await clearQueue()
@@ -146,16 +150,26 @@ async function plan(): Promise<void> {
     await phone.cancelAll()
     // One already on the lock screen was written for a player who had not come back.
     await phone.removeAllDeliveredNotifications()
+    // The name players see in Android's notification settings. Android 7 has no channels and needs none.
+    if (android) await phone.createChannel({ id: CHANNEL, name: 'Daily reminder', vibration: true }).catch(() => {})
     if (reminders.length) await phone.schedule({
         notifications: reminders.map(({ id, at, title, body, variant }) => ({
             id, title, body,
-            // Wall-clock parts, not an instant: "ends at midnight" has to hold after a flight too.
-            schedule: { on: { year: at.getFullYear(), month: at.getMonth() + 1, day: at.getDate(), hour: at.getHours(), minute: at.getMinutes() } },
+            schedule: {
+                // Wall-clock parts, not an instant: "ends at midnight" has to hold after a flight too.
+                // Android gets the instant, because the plugin there repeats wall-clock parts every year.
+                ...(android ? { at } : { on: { year: at.getFullYear(), month: at.getMonth() + 1, day: at.getDate(), hour: at.getHours(), minute: at.getMinutes() } }),
+                // Android holds alarms back while the phone lies still, as it does in the evening.
+                allowWhileIdle: true,
+            },
             sound: 'default',
             // No banner over a game in progress.
             foreground: false,
             threadIdentifier: 'daily',
             extra: { variant },
+            // Exact by default, which would send the player to Android's alarm settings to allow it.
+            // largeBody: without it Android cuts the text after one line.
+            ...(android && { channelId: CHANNEL, isExactNotification: false, largeBody: body }),
         })),
     })
     // Read again: the server may have answered the last plan meanwhile.
@@ -175,7 +189,7 @@ export function planAppReminders(): Promise<void> {
     return planning
 }
 
-/** Raises iOS's permission prompt, which it shows once ever, so only ever call this from a tap that asked for it. */
+/** Raises the phone's permission prompt, which iOS shows once ever, so only ever call this from a tap that asked for it. */
 export async function enableAppReminders(): Promise<'on' | 'denied' | 'failed'> {
     if (!phone) return 'failed'
     try {
@@ -219,7 +233,7 @@ export function startAppReminders(onTap: (variant: string | null) => void): void
         onTap(typeof variant === 'string' ? variant : null)
     })
     void planAppReminders()
-    // iOS keeps the app's page alive for days, so coming back is not a launch.
+    // The phone keeps the app's page alive for days, so coming back is not a launch.
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') void planAppReminders()
     })

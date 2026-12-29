@@ -6,6 +6,8 @@ import './style.css'
 import App from './App.vue'
 import { vFocusRing } from './directives/focusRing'
 import { router } from './utils/routes'
+import { startAndroidApp } from './utils/androidApp'
+import { startWebsiteLinks } from './utils/websitePages'
 
 // CSSPlugin must be explicitly registered under Vite tree-shaking — without it
 // every x/y/opacity/scale tween logs "Missing plugin?" warnings and no-ops.
@@ -50,6 +52,9 @@ const pinia = createPinia()
 app.use(pinia)
 app.use(router)
 app.directive('focus-ring', vFocusRing)
+// Before mount: the share buttons look for navigator.share as they are created.
+startAndroidApp()
+startWebsiteLinks()
 // Mount on the resolved first route, so App.vue never reads the placeholder start location.
 void router.isReady().then(() => app.mount('#app'))
 

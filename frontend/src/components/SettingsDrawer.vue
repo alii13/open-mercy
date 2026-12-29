@@ -4,7 +4,9 @@
       <div
         v-if="settings.isOpen"
         class="settings-overlay"
+        data-back
         @click.self="settings.close()"
+        @keydown.esc="settings.close()"
       >
         <aside class="settings-panel" role="dialog" aria-label="Settings">
           <header class="settings-header">
@@ -111,7 +113,7 @@
             </section>
 
             <!-- Reminders: hidden where the browser cannot take push, or the game server has it off -->
-            <section v-if="reminderPermission !== null && (inIPhoneApp || reminderAvailable)" class="settings-section">
+            <section v-if="reminderPermission !== null && (inApp || reminderAvailable)" class="settings-section">
               <h3 class="section-title">REMINDERS</h3>
               <div class="row">
                 <span class="row-label row-label--wide">TODAY'S DEAL</span>
@@ -129,10 +131,10 @@
               </div>
               <p class="hint">
                 {{ reminderPermission === 'denied'
-                  ? inIPhoneApp ? 'Notifications are off for Open Mercy. Turn them on in the iPhone Settings app.' : 'Notifications are blocked for this site in your browser settings.'
+                  ? inApp ? 'Notifications are off for Open Mercy. Turn them on in your phone\'s settings.' : 'Notifications are blocked for this site in your browser settings.'
                   : reminderFailed
                     ? 'Could not turn reminders on. Try again in a moment.'
-                    : inIPhoneApp ? 'Only on days you haven\'t played, around your usual hour. If a streak is about to end, you get one more late in the evening.' : 'One reminder a day, at the hour you usually play.' }}
+                    : inApp ? 'Only on days you haven\'t played, around your usual hour. If a streak is about to end, you get one more late in the evening.' : 'One reminder a day, at the hour you usually play.' }}
               </p>
             </section>
 
@@ -186,7 +188,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useAuthStore } from '../stores/authStore'
 import { soundEffects } from '../composables/useSoundEffects'
 import { music as musicComposable } from '../composables/useMusic'
-import { inIPhoneApp } from '../composables/useAppReminders'
+import { inApp } from '../composables/useAppReminders'
 import { disableReminders, enableReminders, reminderKey, reminderNeedsHomeScreen, reminderPermission, remindersOn } from '../composables/useReminders'
 import { markReminderAnswered } from '../utils/reminderAsk'
 import { SUPPORT_URL, showSupport } from '../utils/support'
@@ -202,7 +204,7 @@ const reminderAvailable = ref(false)
 // The drawer is always mounted and almost never opened, so the key is asked
 // for on the first open, not on every page load. reminderKey() remembers it.
 watch(() => settings.isOpen, async (open) => {
-  if (open && !inIPhoneApp && !reminderAvailable.value) reminderAvailable.value = !!(await reminderKey())
+  if (open && !inApp && !reminderAvailable.value) reminderAvailable.value = !!(await reminderKey())
 })
 
 const reminderBusy = ref(false)
