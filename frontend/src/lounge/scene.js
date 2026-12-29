@@ -77,6 +77,22 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 80)
   const labels = new CSS2DRenderer({ element: overlay })
+  const tagAt = new THREE.Vector3()
+  let viewW = 0
+  // A long name near the edge of a phone slides inward instead of running off the screen.
+  function drawTags() {
+    labels.render(scene, camera)
+    const w = viewW
+    for (const p of players.values()) {
+      const t = p.tagEl.firstChild
+      // Measured once per change of text: reading a width every frame would force a layout.
+      p.tagW ||= t.offsetWidth
+      const x = (p.tag.getWorldPosition(tagAt).project(camera).x + 1) * w / 2
+      const room = Math.max(0, w / 2 - p.tagW / 2 - 8)
+      const shift = Math.round(Math.min(w / 2 + room, Math.max(w / 2 - room, x)) - x)
+      if (shift !== p.tagShift) t.style.translate = `${p.tagShift = shift}px 0`
+    }
+  }
 
   // ------------------------------------------------------------ textures
   const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), lite ? 4 : 8)
@@ -426,7 +442,7 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
 
     const tagEl = document.createElement('div')
     // Name and rank on the first line; YOU and HOST on their own line under it.
-    tagEl.innerHTML = `<div class="tag${you ? ' you' : ''}" style="--c:${sk.accent}"><span class="tag-line"><span class="tag-name"></span><small></small></span><span class="tag-chips">${you ? '<b>YOU</b>' : ''}<em>HOST</em></span></div>`
+    tagEl.innerHTML = `<div class="tag${you ? ' you' : ''}" style="--c:${sk.accent}"><span class="tag-line"><span class="tag-name"></span><small></small></span><span class="tag-chips">${you ? '<b>You</b>' : ''}<em>Host</em></span><span class="tag-edit"></span></div>`
     tagEl.querySelector('.tag-name').textContent = name
     tagEl.dataset.id = id
     const tag = new CSS2DObject(tagEl)
@@ -458,13 +474,15 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
     return p
   }
 
-  // The tag's HOST chip, and whether a tap on it does something (the host page reads data-id).
-  function setTag(id, { host = false, action = false } = {}) {
+  // The tag's HOST chip, whether it asks for a real name, and whether a tap on it does something (the host page reads data-id).
+  function setTag(id, { host = false, action = false, edit = false } = {}) {
     const p = players.get(id)
     if (!p) return
     const t = p.tagEl.firstChild
     t.classList.toggle('host', host)
     t.classList.toggle('action', action)
+    t.classList.toggle('edit', edit)
+    p.tagW = 0
     p.tagEl.style.pointerEvents = action ? 'auto' : 'none'
     // Keyboard users reach the same sheet: the tag's own text (name, rank, chips) names the button.
     if (action) { p.tagEl.setAttribute('role', 'button'); p.tagEl.tabIndex = 0 }
@@ -476,6 +494,7 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
     if (!p || p.name === name) return
     p.name = name
     p.tagEl.querySelector('.tag-name').textContent = name
+    p.tagW = 0
   }
 
   // Portrait phones see the table from far back, so seated cards stand larger there; frame() re-runs this on rotation.
@@ -786,6 +805,7 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
   function frame() {
     const w = canvas.clientWidth, h = canvas.clientHeight, a = w / h
     if (!w || !h) return
+    viewW = w
     renderer.setSize(w, h, false)
     composer.setSize(w, h)
     labels.setSize(w, h)
@@ -920,7 +940,7 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
   composer.addPass(new OutputPass())
   frame()
   // ResizeObserver runs after the frame is drawn and resizing clears the canvas, so draw again or it blinks.
-  const sizer = new ResizeObserver(() => { frame(); composer.render(); labels.render(scene, camera) })
+  const sizer = new ResizeObserver(() => { frame(); composer.render(); drawTags() })
   sizer.observe(canvas)
 
   // Phones drop the GL context when a backgrounded tab is short of memory. three rebuilds its state on restore,
@@ -982,7 +1002,7 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
     shake *= Math.exp(-dt * 7)
     placeCamera(t)
     composer.render()
-    labels.render(scene, camera)
+    drawTags()
   }
   renderer.setAnimationLoop(tick)
   document.addEventListener('visibilitychange', () => {
@@ -996,6 +1016,7 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
     p.rank = rank
     if (rank === undefined) return
     p.tagEl.firstChild.querySelector('small').textContent = rank ? `#${rank.global.toLocaleString('en-US')}` : ''
+    p.tagW = 0
   }
 
   function setRank(id, rank) {

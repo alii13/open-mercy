@@ -30,6 +30,12 @@ create table if not exists room_invites (
 
 alter table room_invites add column if not exists players smallint;
 alter table room_invites add column if not exists mode text;
+-- 'invite': someone asked you over. 'table': a friend sat down at your own
+-- table while you were away. 'ready': the host of a table you were waiting for
+-- is back. The last two are written in player-tables.sql.
+alter table room_invites add column if not exists kind text not null default 'invite';
+-- A 'table' row whose friend has gone again, so nobody is told they are waiting.
+alter table room_invites add column if not exists left_at timestamptz;
 
 create index if not exists room_invites_to_idx on room_invites (to_user, created_at desc);
 create index if not exists room_invites_from_idx on room_invites (from_user, created_at desc);
@@ -101,12 +107,12 @@ begin
     -- whether an unwanted invite is a nuisance or a barrage.
     if exists (
         select 1 from room_invites
-        where from_user = me and to_user = p_user
+        where from_user = me and to_user = p_user and kind = 'invite'
           and created_at > now() - interval '5 minutes'
     ) then return 'too_soon'; end if;
 
     select count(*) into recent from room_invites
-    where from_user = me and created_at > now() - interval '1 hour';
+    where from_user = me and kind = 'invite' and created_at > now() - interval '1 hour';
     if recent >= 20 then return 'rate_limited'; end if;
 
     -- Opportunistic sweep on the one path that writes. Both reads are time
@@ -131,7 +137,8 @@ grant execute on function public.send_room_invite(uuid, uuid, text, int, text) t
 
 -- Invites worth showing: mine, unanswered, and young enough that the room is
 -- probably still there. Ten minutes matches the public-room GC window in
--- game-server/src/roomGc.ts.
+-- game-server/src/roomGc.ts. A friend waiting at your own table gets thirty,
+-- so an online game can end first, and drops out as soon as they leave.
 
 drop function if exists public.my_invites();
 
@@ -143,19 +150,21 @@ returns table (
     room_code text,
     players smallint,
     mode text,
-    created_at timestamptz
+    created_at timestamptz,
+    kind text
 )
 language sql
 security definer
 set search_path = public
 stable
 as $$
-    select i.id, i.from_user, p.username, i.room_code, i.players, i.mode, i.created_at
+    select i.id, i.from_user, p.username, i.room_code, i.players, i.mode, i.created_at, i.kind
     from room_invites i
     join profiles p on p.id = i.from_user
     where i.to_user = auth.uid()
       and i.seen_at is null
-      and i.created_at > now() - interval '10 minutes'
+      and i.left_at is null
+      and i.created_at > now() - case when i.kind = 'table' then interval '30 minutes' else interval '10 minutes' end
     order by i.created_at desc
 $$;
 

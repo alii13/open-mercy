@@ -11,8 +11,17 @@ export type AccountStep = 'home' | 'friends' | 'photo' | 'email' | 'claim' | 'de
 /** null while closed. */
 export const accountStep = ref<AccountStep | null>(null)
 
+/** Opened to change the name: the field is ready to type in, and saving it closes the modal. */
+export const renameOnly = ref(false)
+
 export function openAccountModal(step: AccountStep = 'home'): void {
+    renameOnly.value = false
     accountStep.value = step
+}
+
+export function openRename(): void {
+    openAccountModal()
+    renameOnly.value = true
 }
 
 /** The button a claim started from, for analytics. */

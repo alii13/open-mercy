@@ -502,7 +502,7 @@ onMounted(async () => {
   // sign the guest in on arrival and let the lobby take over. No play_clicked
   // here — it counts real CTA clicks. Failure falls back to the landing page,
   // where the invite banner and the retry toast still apply.
-  if (!authStore.isAuthenticated && (currentRoute.value.name === 'room' || currentRoute.value.name === 'dare')) await attemptGuestSignin()
+  if (!authStore.isAuthenticated && ['room', 'table', 'dare'].includes(currentRoute.value.name)) await attemptGuestSignin()
 
   // A tap on a daily reminder arrives as ?src=push&v=<wording> (public/sw.js, game-server/src/nudge.ts).
   const { src, v, ...query } = router.currentRoute.value.query

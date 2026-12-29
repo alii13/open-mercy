@@ -24,8 +24,8 @@ export interface Lounge {
     leave(id: string): void
     /** A seated player's new name on their tag. */
     rename(id: string, name: string): void
-    /** The HOST chip, and whether the tag takes taps (its element carries data-id). */
-    setTag(id: string, o: { host?: boolean; action?: boolean }): void
+    /** The HOST chip, whether the tag asks for a real name (the host page draws the icon in .tag-edit), and whether it takes taps (its element carries data-id). */
+    setTag(id: string, o: { host?: boolean; action?: boolean; edit?: boolean }): void
     move(id: string, x: number, z: number, drag?: boolean): void
     flick(id: string, path: [number, number][], hit?: string, hitAt?: number): void
     simulateFlick(id: string, angle: number, speed: number): LoungeAct | null
@@ -37,7 +37,7 @@ export interface Lounge {
     deal(): Promise<boolean>
     reset(): void
     pulse(strength?: number): void
-    readonly players: Map<string, unknown>
+    readonly players: Map<string, { tagEl: HTMLElement }>
     onIntent(fn: (i: LoungeIntent) => void): void
     /** `kind` marks the moments that make a sound: a card leaving the deck, a flick landing. */
     onEvent(fn: (e: { text: string; kind?: 'draw' | 'hit' }) => void): void

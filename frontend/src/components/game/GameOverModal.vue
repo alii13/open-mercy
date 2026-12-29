@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div class="game-over-overlay" :class="{ 'is-win': isWinner, 'is-loss': !isWinner }" @click.capture="swallowEarlyTap" @click.self="atTable ? $emit('rematch') : $emit('back-to-lobby')">
+    <div class="game-over-overlay" :class="{ 'is-win': isWinner, 'is-loss': !isWinner, 'has-below': tableOf }" @click.capture="swallowEarlyTap" @click.self="atTable || tableOf ? $emit('rematch') : $emit('back-to-lobby')">
       <!-- Confetti only on win, rendered as CSS particles -->
       <div v-if="isWinner" class="confetti-layer" aria-hidden="true">
         <span v-for="i in 30" :key="i" class="confetti-piece" :style="confettiStyle(i)"></span>
@@ -43,17 +43,25 @@
           </div>
         </div>
 
+        <!-- A friend came to my table during this game: that comes before anything here. -->
+        <div v-if="waitingFriend" class="waiting">
+          <p class="waiting-line" role="status">{{ waitingFriend }} is waiting at your table</p>
+          <button class="cta-primary cta-loss" type="button" @click="$emit('go-to-table')">GO TO YOUR TABLE</button>
+          <button class="waiting-stay" type="button" @click="$emit('stay')">Stay for a rematch</button>
+        </div>
+
+        <template v-else>
         <!-- Primary CTA: dominant, color-matched to state -->
         <button v-if="replayDeal" class="cta-primary" :class="isWinner ? 'cta-win' : 'cta-loss'" @click="$emit('replay-deal')">
           REPLAY THIS DEAL
         </button>
-        <button v-else class="cta-primary" :class="isWinner ? 'cta-win' : 'cta-loss'" @click="$emit('rematch')">
-          {{ atTable ? 'BACK TO THE TABLE' : mode === 'sp' || canRematch ? 'REMATCH' : 'BACK TO LOBBY' }}
+        <button v-else class="cta-primary" :class="[isWinner ? 'cta-win' : 'cta-loss', { 'cta-named': tableOf }]" @click="$emit('rematch')">
+          {{ tableOf ? `BACK TO ${shoutName(tableOf)}'S TABLE` : atTable ? 'BACK TO THE TABLE' : mode === 'sp' || canRematch ? 'REMATCH' : 'BACK TO LOBBY' }}
         </button>
         <p v-if="replayDeal" class="rematch-hint">Practice run. Only your first try counts.</p>
         <p v-else-if="notice" class="rematch-hint rematch-notice">{{ notice }}</p>
         <p v-else-if="atTable" class="rematch-hint">The next hand deals at this table in a few seconds.</p>
-        <p v-else-if="mode === 'mp' && !canRematch" class="rematch-hint">The host can start a rematch — stay put.</p>
+        <p v-else-if="mode === 'mp' && !canRematch && !tableOf" class="rematch-hint">The host can start a rematch — stay put.</p>
 
         <!-- The highest-intent moment in the app: you have just played these
              people, so the ask needs no search and no share code. -->
@@ -216,14 +224,27 @@
 
         <!-- Footer: small dismissible links, not heavy CTAs -->
         <div class="footer-links">
-          <button v-if="atTable" class="link-btn" @click="$emit('back-to-lobby')">Leave table</button>
+          <button v-if="atTable || tableOf" class="link-btn" @click="$emit('back-to-lobby')">Leave table</button>
           <button v-else-if="mode === 'sp' || canRematch" class="link-btn" @click="$emit('back-to-lobby')">Back to menu</button>
           <button v-if="isAnonymous && !claimSpotlight" class="link-btn upgrade-link" @click="$emit('upgrade-account')">Save your stats <ArrowRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
         </div>
         <a v-if="supportAsk" v-focus-ring class="support-badge" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'game_over' })">
           <img src="/bmc/button-black.png" width="157" height="44" alt="Buy me a coffee to keep Open Mercy free (opens in a new tab)" />
         </a>
+        </template>
       </div>
+
+      <!-- A guest's own link, at the moment they have just seen what one is for. -->
+      <section v-if="tableOf && ownSlug && !waitingFriend" class="own-table">
+        <h2 class="own-table-title">You have a table too, {{ myName }}</h2>
+        <p class="own-table-sub">Send this link and your friends sit down with you.</p>
+        <div class="own-table-row">
+          <span class="own-table-link"><span>open-mercy.com/</span><wbr><b>t/{{ ownSlug }}</b></span>
+          <button class="own-table-send" type="button" @click="sendOwnTable">
+            {{ ownSent === 'copied' ? 'Copied' : ownSent === 'shared' ? 'Sent' : 'Send' }}
+          </button>
+        </div>
+      </section>
     </div>
   </Teleport>
 </template>
@@ -237,7 +258,8 @@ import { siX, siWhatsapp } from 'simple-icons'
 import { useSocialStore } from '../../stores/socialStore'
 import { followProblem, useFollow } from '../../composables/useFollow'
 import Avatar from '../Avatar.vue'
-import { sendText } from '../../utils/dailyDare'
+import { sendText, shoutName } from '../../utils/dailyDare'
+import { tableUrl } from '../../utils/tableLink'
 import { generateShareImage, shareOrDownload } from '../../utils/shareImage'
 import { shouldSpotlightClaim, markClaimSpotlightShown } from '../../utils/claimSpotlight'
 import { track } from '../../utils/analytics'
@@ -269,6 +291,13 @@ const props = defineProps<{
   canRematch?: boolean
   /** A public table: everyone stays seated and the room deals the next hand itself. */
   atTable?: boolean
+  /** Whose table this was, when it was a friend's: guests go back to it between games. */
+  tableOf?: string
+  /** The viewer's own link name, once known. */
+  ownSlug?: string | null
+  myName?: string
+  /** Someone sat down at the viewer's own table during this game. */
+  waitingFriend?: string | null
   /** One-line status under the CTA (e.g. "need 2 players"). */
   notice?: string | null
   /** The viewer was knocked out and watched the round end. */
@@ -304,6 +333,8 @@ defineEmits<{
   (e: 'play-daily'): void
   (e: 'back-to-lobby'): void
   (e: 'upgrade-account'): void
+  (e: 'go-to-table'): void
+  (e: 'stay'): void
 }>()
 
 // On a phone the last card sits where BACK TO MENU and the backdrop open, so a
@@ -324,13 +355,17 @@ const { follow } = useFollow()
 const followState = ref<Record<string, string>>({})
 onMounted(() => { if (props.mode === 'mp' && props.opponents?.length && !social.unavailable) void social.catchUp() })
 
+// At a friend's table the ask is the player's own link, and a friend waiting at
+// theirs comes before any ask. Those wait for another game, unmarked.
+const noAsks = !!props.tableOf || !!props.waitingFriend
+
 // First win on this device: one game-over where the claim CTA is loud.
 // Marked shown immediately - seen and ignored means quiet from then on.
 const claimSpotlight = ref(false)
 onMounted(() => {
     // The dare card is this screen's one ask, and a practice win is not a win
     // to save: either way the spotlight waits for the next win, unmarked.
-    claimSpotlight.value = !appReminderFirst && !props.dare && !props.practice && shouldSpotlightClaim(props.isAnonymous, props.isWinner)
+    claimSpotlight.value = !appReminderFirst && !noAsks && !props.dare && !props.practice && shouldSpotlightClaim(props.isAnonymous, props.isWinner)
     if (claimSpotlight.value) {
         markClaimSpotlightShown()
         track('claim_spotlight_shown', {})
@@ -344,14 +379,14 @@ const today = new Date().toISOString().slice(0, 10)
 // a later moment misses them. The claim and rating asks wait for another game,
 // and the daily's dare card comes back on "No thanks". Only a friend's dare
 // result stays in front.
-const appReminderFirst = inIPhoneApp && !props.practice && !props.dare?.rival
+const appReminderFirst = inIPhoneApp && !noAsks && !props.practice && !props.dare?.rival
     && reminderAskKind(reminderPermission.value, false) === 'ask' && !askedToday(today)
 
 // The app card waits behind the claim spotlight and the dare.
 const appAsk = ref(false)
 const iPhoneBrowser = isIPhoneBrowser(navigator as Navigator & { standalone?: boolean }, Capacitor.isNativePlatform())
 onMounted(() => {
-    appAsk.value = !claimSpotlight.value && !props.dare && shouldAskForApp(iPhoneBrowser, today)
+    appAsk.value = !claimSpotlight.value && !noAsks && !props.dare && shouldAskForApp(iPhoneBrowser, today)
     if (!appAsk.value) return
     markAppAskShown(today)
     track('app_ask_shown', { mode: props.mode })
@@ -361,7 +396,7 @@ onMounted(() => {
 // win belongs to the claim spotlight, and a public table deals on regardless.
 const supportAsk = ref(false)
 onMounted(() => {
-    supportAsk.value = props.isWinner && !props.practice && !props.atTable && !claimSpotlight.value
+    supportAsk.value = props.isWinner && !props.practice && !props.atTable && !noAsks && !claimSpotlight.value
         && shouldShowSupportAfterWin(Capacitor.isNativePlatform(), today)
     if (!supportAsk.value) return
     markSupportShown(today)
@@ -381,7 +416,7 @@ const rateAsk = ref(false)
 onMounted(() => {
     if (!props.isWinner || props.practice) return
     const askForReview = props.atTable ? null : noteAppWin(__APP_VERSION__)
-    if (appReminderFirst) return // the win is counted, the asking waits
+    if (appReminderFirst || noAsks) return // the win is counted, the asking waits
     if (askForReview) {
         reviewTimer = setTimeout(askForReview, 2000)
         return
@@ -415,7 +450,7 @@ onMounted(async () => {
     }
     const kind = reminderAskKind(reminderPermission.value, reminderNeedsHomeScreen)
     // An iPhone tab is pointed at the App Store app, never at Add to Home Screen.
-    if (claimSpotlight.value || appAsk.value || rateAsk.value || props.dare || !kind || (kind === 'ios' && iPhoneBrowser)) return
+    if (claimSpotlight.value || appAsk.value || rateAsk.value || noAsks || props.dare || !kind || (kind === 'ios' && iPhoneBrowser)) return
     if (!(await reminderKey())) return
     reminderAsk.value = kind
     markReminderAsked()
@@ -446,6 +481,13 @@ const reminderCopy = computed(() => {
             on: `You're set. See you tomorrow around ${hour}.`,
         }
 })
+
+const ownSent = ref<'shared' | 'copied' | null>(null)
+async function sendOwnTable() {
+    if (!props.ownSlug) return
+    ownSent.value = await sendText(`Come and play cards at my table. ${tableUrl(props.ownSlug)}`)
+    if (ownSent.value) track('table_link_sent', { from: 'result' })
+}
 
 const dareSent = ref<'shared' | 'copied' | null>(null)
 async function sendDare() {
@@ -700,6 +742,111 @@ function confettiStyle(i: number) {
   background: radial-gradient(ellipse at center, rgba(255, 42, 42, 0.18) 0%, rgba(0, 0, 0, 0.88) 60%);
 }
 
+/* The card and what sits under it, centred together, and scrolling when they do not fit. */
+.game-over-overlay.has-below {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--spacing-12);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.has-below > .modal-card { flex: none; }
+.has-below > .modal-card,
+.has-below > .own-table { margin-block-end: 0; }
+.has-below > .modal-card { margin-block-start: auto; }
+.has-below > :last-child { margin-block-end: auto; }
+
+.own-table {
+  flex: none;
+  width: 100%;
+  max-width: 440px;
+  padding-inline: clamp(0px, 10vw - 16px, var(--spacing-6));
+  font-family: var(--font-body);
+  text-align: start;
+}
+
+.own-table-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 26px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.own-table-sub {
+  margin: var(--spacing-2) 0 var(--spacing-4);
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--text-secondary);
+}
+
+.own-table-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  min-height: 56px;
+  padding: 6px;
+  padding-inline-start: var(--spacing-4);
+  background: var(--surface-metal-dark);
+  border: 1px solid #2a2d31;
+  border-radius: var(--radius-md);
+}
+
+.own-table-link {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.own-table-link span {
+  white-space: nowrap;
+}
+
+.own-table-link b {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.own-table-send {
+  flex: none;
+  min-height: 44px;
+  padding: 0 var(--spacing-4);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: #2a2d31;
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.waiting-line {
+  margin: 0 0 var(--spacing-4);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.waiting-stay {
+  min-height: 44px;
+  margin-top: var(--spacing-2);
+  padding: 0 var(--spacing-4);
+  border: 0;
+  background: none;
+  font-family: var(--font-body);
+  font-size: 16px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 @keyframes overlay-in { from { opacity: 0 } to { opacity: 1 } }
 
 .modal-card {
@@ -808,6 +955,8 @@ function confettiStyle(i: number) {
 }
 .cta-primary:hover { transform: translateY(-1px); }
 .cta-primary:active { transform: translateY(0); }
+
+.cta-named { letter-spacing: 0.06em; text-wrap: balance; }
 
 .cta-win {
   color: #0a0a0b;

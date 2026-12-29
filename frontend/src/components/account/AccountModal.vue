@@ -137,7 +137,7 @@ import EmailSheet from '../EmailSheet.vue'
 import { useAuthStore } from '../../stores/authStore'
 import { useSocialStore } from '../../stores/socialStore'
 import { followWish } from '../../composables/useFollow'
-import { accountStep, closeAccountModal, openAccountModal, openClaim, type AccountStep, type ClaimFrom } from '../../composables/useAccountModal'
+import { accountStep, closeAccountModal, openAccountModal, openClaim, renameOnly, type AccountStep, type ClaimFrom } from '../../composables/useAccountModal'
 import { rememberPhotoAfterClaim } from '../../composables/usePhotoSheet'
 import { navigate, router } from '../../utils/routes'
 import { useInertApp } from '../../composables/useInertApp'
@@ -215,7 +215,8 @@ const stopRouteWatch = watch(() => router.currentRoute.value.fullPath, () => clo
 onMounted(() => {
   wideMedia?.addEventListener('change', onWideChange)
   window.addEventListener('keydown', onKeydown)
-  void nextTick(() => closeEl.value?.focus())
+  // Opened to rename, the name field already has the focus.
+  if (!renameOnly.value) void nextTick(() => closeEl.value?.focus())
 })
 onUnmounted(() => {
   wideMedia?.removeEventListener('change', onWideChange)

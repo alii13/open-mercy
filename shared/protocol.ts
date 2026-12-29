@@ -33,7 +33,8 @@ export type IntentAction =
 export type ClientMsg =
     | { t: 'auth'; token: string; name: string; skin?: string }
     | { t: 'ping'; now?: number }
-    | { t: 'leave' }
+    // back: off to play bots until this table's host comes, and wants to be told.
+    | { t: 'leave'; back?: boolean }
     | { t: 'rename'; name: string }
     | { t: 'kick'; userId: string }
     | { t: 'start'; stackingMode?: StackingMode }
@@ -125,7 +126,8 @@ export type ServerMsg =
     // Older servers omit isPublic, and the client treats the room as private.
     // viewer: a Mercy Cup table opened by someone not seated at it. They see
     // the table and are never dealt in.
-    | { t: 'hello'; roomCode: string; userId: string; hostUserId: string | null; isPublic?: boolean; viewer?: boolean }
+    // table: the room is a player's own permanent table, open-mercy.com/t/<slug>.
+    | { t: 'hello'; roomCode: string; userId: string; hostUserId: string | null; isPublic?: boolean; viewer?: boolean; table?: { slug: string; hostName: string } }
     // autoStartInMs: time to the deal (a public table's clock, or the 3-2-1
     // after a private room's START), sent as a duration so client clock skew
     // cannot bend it; absent = no countdown.

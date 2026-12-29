@@ -66,16 +66,17 @@
       <h1 class="hero-tagline" ref="taglineRef">{{ isNative ? 'Free online card game' : LANDING_TAGLINE }}</h1>
 
       <div class="hero-cta" ref="heroCtaRef">
-        <p v-if="inviteCode" class="invite-banner">
+        <p v-if="toTable" class="invite-banner">A friend saved you a seat. Jump in.</p>
+        <p v-else-if="inviteCode" class="invite-banner">
           You've been invited to room <strong>{{ inviteCode }}</strong> — jump in.
         </p>
-        <div class="hero-actions" :class="{ 'has-badge': showAppBadge && !inviteCode }">
+        <div class="hero-actions" :class="{ 'has-badge': showAppBadge && !invited }">
           <Button variant="primary" size="lg" :disabled="loading" @click="reportAndEmit('playGuest')">
-            {{ loading ? 'ENTERING…' : (inviteCode ? 'JOIN THE GAME' : 'PLAY NOW') }}
+            {{ loading ? 'ENTERING…' : (invited ? 'JOIN THE GAME' : 'PLAY NOW') }}
           </Button>
           <!-- Apple's own artwork, unaltered, as its badge rules require. An invite keeps one action. -->
           <a
-            v-if="showAppBadge && !inviteCode"
+            v-if="showAppBadge && !invited"
             class="app-badge"
             href="https://apps.apple.com/app/open-mercy-online-card-game/id6834576193"
             target="_blank"
@@ -174,6 +175,8 @@ const showRules = ref(false)
 // context instead of a generic landing — the lobby auto-joins the code once
 // they sign in as a guest.
 const inviteCode = currentRoute.value.name === 'room' ? currentRoute.value.code : ''
+const toTable = currentRoute.value.name === 'table'
+const invited = toTable || !!inviteCode
 const heroOutOfView = ref(false)
 const footerInView = ref(false)
 const showStickyCta = computed(() => heroOutOfView.value && !footerInView.value)

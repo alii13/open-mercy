@@ -613,6 +613,82 @@ describe('join failures are tracked from every connect entry point', () => {
  * closed mid-game produced a "failed join" days later that no user ever saw. That
  * was 43% of all recorded join failures.
  */
+describe("a player's own table", () => {
+    const lobby = () => playingView({ status: 'lobby', you: null, currentPlayerId: null, players: [] })
+    const ALI = { slug: 'ali', hostName: 'Ali' }
+
+    async function seat(code: string) {
+        const ws = await socketFor(1)
+        ws.open()
+        ws.receive({ t: 'hello', roomCode: code, userId: 'me', hostUserId: 'ali', table: ALI })
+        ws.receive({ t: 'snapshot', seq: 0, game: lobby() })
+        return ws
+    }
+    async function socketFor(n: number) {
+        for (let i = 0; i < 60 && FakeWebSocket.instances.length < n; i++) await Promise.resolve()
+        return FakeWebSocket.instances[n - 1]!
+    }
+    const answer = (status: number, body: unknown = {}) => ({ ok: status === 200, status, json: async () => body })
+
+    it('sits a friend down at the table the link names', async () => {
+        const fetched = vi.fn(async (_url: string, _init?: RequestInit) => answer(200, { code: 'TABLE77', slug: 'ali', hostName: 'Ali', mine: false }))
+        vi.stubGlobal('fetch', fetched)
+        const mp = useMultiplayerStore()
+        const opening = mp.openTable('ali')
+        await seat('TABLE77')
+
+        expect(await opening).not.toBeNull()
+        expect(fetched.mock.calls[0]![0]).toMatch(/\/tables\/open$/)
+        expect(JSON.parse(String(fetched.mock.calls[0]![1]!.body))).toEqual({ slug: 'ali' })
+        expect(mp.table).toEqual(ALI)
+        expect(track).toHaveBeenCalledWith('mp_room_joined', { method: 'table' })
+    })
+
+    it('says when a link opens nobody\'s table', async () => {
+        vi.stubGlobal('fetch', async () => answer(404))
+        const mp = useMultiplayerStore()
+        expect(await mp.openTable('nobody')).toBeNull()
+        expect(mp.error).toBe('Table not found')
+    })
+
+    it('creates a plain room while the server cannot open tables', async () => {
+        vi.stubGlobal('fetch', async (url: string) => (String(url).endsWith('/rooms') ? answer(200, { code: 'NEWRM1' }) : answer(503)))
+        const mp = useMultiplayerStore()
+        const creating = mp.createGame('house')
+        const ws = await socketFor(1)
+        expect(ws.url).toContain('NEWRM1')
+        ws.open()
+        ws.receive({ t: 'hello', roomCode: 'NEWRM1', userId: 'me', hostUserId: 'me' })
+        ws.receive({ t: 'snapshot', seq: 0, game: lobby() })
+        expect(await creating).not.toBeNull()
+        expect(mp.table).toBeNull()
+    })
+
+    it('comes back to the same seat on a reload, and opens the table afresh when the room is gone', async () => {
+        fakeStorage.store['uno_mp_room'] = JSON.stringify({ code: 'TABLE77', at: Date.now(), table: 'ali' })
+        const mp = useMultiplayerStore()
+        expect(await mp.restoreActiveGame(undefined, 'zoya')).toBe(false)
+        expect(FakeWebSocket.instances).toHaveLength(0)
+
+        const restoring = mp.restoreActiveGame(undefined, 'ali')
+        const ws = await socketFor(1)
+        ws.open()
+        ws.receive({ t: 'error', code: 'room-not-found' })
+        ws.close()
+        expect(await restoring).toBe(false)
+    })
+
+    it('tells the table when a friend leaves to play bots until the host comes', async () => {
+        vi.stubGlobal('fetch', async () => answer(200, { code: 'TABLE77' }))
+        const mp = useMultiplayerStore()
+        const opening = mp.openTable('ali')
+        const ws = await seat('TABLE77')
+        await opening
+        await mp.leaveGame({ back: true })
+        expect(ws.sent.map(m => JSON.parse(m))).toContainEqual({ t: 'leave', back: true })
+    })
+})
+
 describe('the stored room expires', () => {
     it('still restores a room stored moments ago', async () => {
         fakeStorage.store['uno_mp_room'] = JSON.stringify({ code: 'DEADRM', at: Date.now() - 60_000 })

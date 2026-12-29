@@ -13,6 +13,8 @@ function fakeStore() {
         leaveGame: vi.fn(() => { mp.currentGame = null }),
         restoreActiveGame: vi.fn(async (_code?: string) => false),
         joinGame: vi.fn(async (code: string): Promise<Game | null> => { mp.currentGame = { room_code: code, status: 'waiting' }; return mp.currentGame }),
+        table: null as { slug: string } | null,
+        openTable: vi.fn(async (slug?: string): Promise<Game | null> => { mp.table = { slug: slug! }; mp.currentGame = { room_code: 'TABLE77', status: 'waiting' }; return mp.currentGame }),
         quickMatch: vi.fn(async () => { mp.isPublicRoom = true; mp.currentGame = { room_code: 'PUBRM', status: 'waiting' }; return 'PUBRM' }),
     })
     return mp
@@ -47,6 +49,13 @@ describe('the URL follows the room', () => {
         mp.currentGame = { room_code: 'PUBRM', status: 'waiting' }
         await settle()
         expect(path()).toBe('/public')
+    })
+
+    it("names a player's table by its link, not its code", async () => {
+        mp.table = { slug: 'ali' }
+        mp.currentGame = { room_code: 'TABLE77', status: 'waiting' }
+        await settle()
+        expect(path()).toBe('/t/ali')
     })
 
     it('returns home when you leave', async () => {
@@ -125,6 +134,12 @@ describe('entering the room the URL names', () => {
     it('joins the named room from an invite link', async () => {
         await enterRoomUrl({ name: 'room', code: 'XK7P2M' }, mp)
         expect(mp.joinGame).toHaveBeenCalledWith('XK7P2M', 'link')
+    })
+
+    it('opens the table a link names, unless a reload brought it back', async () => {
+        await enterRoomUrl({ name: 'table', slug: 'ali' }, mp)
+        expect(mp.restoreActiveGame).toHaveBeenCalledWith(undefined, 'ali')
+        expect(mp.openTable).toHaveBeenCalledWith('ali')
     })
 
     it('takes a seat at the public table', async () => {

@@ -7,7 +7,7 @@
       <Users class="invite-glyph" :size="16" :stroke-width="2" aria-hidden="true" />
       <span class="invite-text">
         <strong class="invite-who">{{ showing.from_username }}</strong>
-        wants you at their table
+        {{ SAYS[showing.kind ?? 'invite'].toast }}
         <span v-if="roomLine" class="invite-room">{{ roomLine }}</span>
       </span>
       <button class="invite-join" :disabled="joining" @click="join()">
@@ -26,7 +26,7 @@
     <div v-if="chip" class="invite-chip" role="status">
       <Users :size="14" :stroke-width="2" aria-hidden="true" />
       <span class="invite-chip-text">
-        <strong class="invite-who">{{ chip.from_username }}</strong> invited you
+        <strong class="invite-who">{{ chip.from_username }}</strong> {{ SAYS[chip.kind ?? 'invite'].chip }}
         <span v-if="!canLeaveForIt" class="invite-chip-when">· after this game</span>
       </span>
       <button v-if="canLeaveForIt" class="invite-join" :disabled="joining" @click="joinFromBotGame">
@@ -54,6 +54,12 @@ const mpStore = useMultiplayerStore()
 const botGame = useGameStore()
 const joining = ref(false)
 
+const SAYS = {
+  invite: { toast: 'wants you at their table', chip: 'invited you' },
+  table: { toast: 'is at your table', chip: 'is at your table' },
+  ready: { toast: 'is at the table', chip: 'is at the table' },
+}
+
 // Not during a match. JOIN would abandon the game in progress, and a toast
 // over the table is noise at the worst moment. The invite keeps for ten
 // minutes, so it is still there when the game ends.
@@ -72,7 +78,13 @@ usePoll(() => { if (invitesStore.invites.length || !invitesStore.live) void invi
 
 const inBotGame = computed(() => botGame.gameState !== 'LOBBY')
 const showing = computed(() => (inMatch.value || inBotGame.value ? null : invitesStore.current))
-const chip = computed(() => (inMatch.value || inBotGame.value ? invitesStore.current : null))
+// The result card asks about a friend at my table itself (GameOverModal). A finished cup shows its own result, which does not.
+const onResultCard = computed(() => mpStore.currentGame?.status === 'finished' && !mpStore.isViewer && !mpStore.cupTable?.done)
+const chip = computed(() => {
+  if (!inMatch.value && !inBotGame.value) return null
+  if (onResultCard.value) return invitesStore.invites.find(i => i.kind !== 'table') ?? null
+  return invitesStore.current
+})
 // The daily is one attempt a day, so walking out of it is not free.
 const canLeaveForIt = computed(() => inBotGame.value && !botGame.dailyDate)
 
@@ -90,7 +102,7 @@ watch(showing, (invite) => {
     // Reusing the loudest cue the game already ships rather than adding one.
     try { soundEffects.playSpecialCard() } catch { /* audio is a garnish */ }
   }
-  document.title = document.visibilityState === 'visible' ? TITLE : `(1) ${invite.from_username} wants to play`
+  document.title = document.visibilityState === 'visible' ? TITLE : `(1) ${invite.from_username} ${invite.kind === 'table' || invite.kind === 'ready' ? SAYS[invite.kind].toast : 'wants to play'}`
 })
 
 onUnmounted(() => { if (typeof document !== 'undefined') document.title = TITLE })
@@ -124,7 +136,13 @@ async function join(invite = showing.value) {
     // Dismiss first: whether the room is still alive or not, this invite has
     // been answered, and a dead code must not leave the toast on screen.
     await invitesStore.dismiss(invite.id)
-    await mpStore.joinGame(invite.room_code, 'link')
+    if (invite.kind === 'table') {
+      await mpStore.openTable()
+      // Sitting down answers everyone who was waiting, not only this friend.
+      void invitesStore.refresh({ force: true })
+    } else {
+      await mpStore.joinGame(invite.room_code, 'link')
+    }
   } finally {
     joining.value = false
   }

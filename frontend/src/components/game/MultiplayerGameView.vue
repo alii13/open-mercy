@@ -289,6 +289,12 @@
       <span class="spectator-hud__meta">{{ mpStore.playersLeft }} STILL IN</span>
       <button class="spectator-hud__leave" @click="leaveGame">LEAVE</button>
     </div>
+    <!-- Sat down while a hand was on: the room deals them in next time. -->
+    <div v-else-if="seatNextGame" class="spectator-hud" role="status">
+      <span class="spectator-hud__dot" aria-hidden="true"></span>
+      <span class="spectator-hud__next">You're in the next game</span>
+      <button class="spectator-hud__leave" @click="confirmLeave">LEAVE</button>
+    </div>
 
     <CupResult
       v-if="cup?.done && gameStatus !== 'playing' && !showKO"
@@ -318,6 +324,12 @@
       :placement="mpStore.myPlacement"
       :total-players="mpStore.gamePlayers.length"
       :opponents="finishedOpponents"
+      :table-of="tableOf"
+      :own-slug="ownSlug"
+      :my-name="authStore.username"
+      :waiting-friend="waitingFriend"
+      @go-to-table="goToMyTable"
+      @stay="stayed = true"
       @rematch="handleGameOverPrimary"
       @back-to-lobby="leaveFromGameOver"
       @upgrade-account="handleUpgrade"
@@ -402,6 +414,8 @@ import BattlePit from './BattlePit.vue'
 import StatusPanel from './StatusPanel.vue'
 import PlayerConsoleBar from './PlayerConsoleBar.vue'
 import GameOverModal from './GameOverModal.vue'
+import { useInviteStore } from '../../stores/inviteStore'
+import { supabase } from '../../lib/supabase'
 import CupResult from './CupResult.vue'
 import CupVoteSheet from './CupVoteSheet.vue'
 import { rankTable } from '@cupScoring'
@@ -586,6 +600,7 @@ const { screenWidth } = useScreenSize()
 // A full row of seats plus the controls needs about this much width.
 const wideHeader = computed(() => screenWidth.value >= 1280)
 const meId = computed(() => myPlayer.value?.user_id ?? '')
+const seatNextGame = computed(() => gameStatus.value === 'playing' && !meId.value && !mpStore.isViewer && mpStore.gamePlayers.length > 0)
 const seatPlayers = computed(() =>
   [...(myPlayer.value ? [myPlayer.value] : []), ...allOpponents.value].sort((a, b) => a.seat_order - b.seat_order),
 )
@@ -1319,7 +1334,8 @@ async function confirmLeave() {
 // (server re-deals to everyone still connected); guests leave.
 async function handleGameOverPrimary() {
   // A cup table deals its next game itself, like a public table.
-  if (mpStore.isPublicRoom || cup.value) {
+  // At a friend's table a guest sits back down until the host deals again.
+  if (mpStore.isPublicRoom || cup.value || tableOf.value) {
     mpStore.closeResults()
     return
   }
@@ -1328,6 +1344,33 @@ async function handleGameOverPrimary() {
     return
   }
   await leaveFromGameOver()
+}
+
+// ---- Players' own tables, on the result screen.
+const invites = useInviteStore()
+const tableOf = computed(() => (mpStore.table && !mpStore.isHost ? mpStore.tableHost : undefined))
+const ownSlug = ref<string | null>(null)
+/** Chose the rematch over the friend at their own table. */
+const stayed = ref(false)
+const waitingFriend = computed(() => (stayed.value || (mpStore.table && mpStore.isHost) ? null
+  : invites.invites.find(i => i.kind === 'table')?.from_username ?? null))
+
+watch(() => gameStatus.value === 'finished', async (over) => {
+  if (!over) { stayed.value = false; return }
+  // The friend may have left since the chip came up.
+  if (invites.invites.length) void invites.refresh({ force: true })
+  if (!tableOf.value || ownSlug.value) return
+  const { data } = await supabase.rpc('my_table')
+  if (typeof data === 'string') ownSlug.value = data
+}, { immediate: true })
+
+async function goToMyTable() {
+  // Answered before leaving, or the toast would ask again on the way there.
+  const answered = Promise.all(invites.invites.filter(i => i.kind === 'table').map(i => invites.dismiss(i.id)))
+  await mpStore.leaveGame()
+  await mpStore.openTable()
+  await answered
+  void invites.refresh({ force: true })
 }
 
 async function leaveFromGameOver() {
@@ -1507,6 +1550,14 @@ async function handleUpgrade() {
   font-size: 0.78rem;
   letter-spacing: 0.22em;
   color: #00e5ff;
+}
+
+.spectator-hud__next {
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: none;
+  color: var(--text-primary);
 }
 
 .spectator-hud__meta {

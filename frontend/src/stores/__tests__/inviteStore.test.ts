@@ -104,6 +104,23 @@ describe('invite store', () => {
         await vi.waitFor(() => expect(store.current?.from_username).toBe('NEWCOMER'))
     })
 
+    it('re-reads when a friend leaves or comes back to my table, but not for my own answer', async () => {
+        rpcReturns([])
+        useInviteStore()
+        useAuthStore().user = { id: 'me' } as never
+        await nextTick()
+        const update = channelFor.mock.calls[0]![0].handlers[1]
+        await vi.waitFor(() => expect(rpc).toHaveBeenCalled())
+        rpc.mockClear()
+
+        update({ new: { seen_at: '2026-12-28T10:00:00Z' } })
+        await new Promise((r) => setTimeout(r))
+        expect(rpc).not.toHaveBeenCalled()
+
+        update({ new: { seen_at: null, left_at: null } })
+        await vi.waitFor(() => expect(rpc).toHaveBeenCalledWith('my_invites'))
+    })
+
     it('reads the same invite in the inbox once it is answered here', async () => {
         const note = (id: string, room: string) => ({ id, kind: 'invite', actor_id: 'u2', actor_name: 'RIVAL', actor_code: null, data: { room }, created_at: '2026-08-15T12:00:00Z', is_read: false })
         rpc.mockImplementation(async (fn: string) => ({

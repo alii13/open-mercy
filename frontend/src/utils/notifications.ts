@@ -6,7 +6,7 @@
  */
 
 import type { Component } from 'vue'
-import { Gamepad2, MessageCircle, UserPlus } from 'lucide-vue-next'
+import { Armchair, Gamepad2, MessageCircle, UserPlus } from 'lucide-vue-next'
 import type { Notification } from '../stores/notificationStore'
 import type { Route } from './routes'
 
@@ -44,6 +44,11 @@ const INVITE_OPEN_MS = 10 * 60_000
 const inviteRoom = (n: Notification | undefined, now: number) =>
     n && typeof n.data.room === 'string' && now - Date.parse(n.created_at) < INVITE_OPEN_MS ? n.data.room : null
 
+/** As long as my_invites shows a friend waiting at your table (supabase/invites.sql). */
+const VISIT_OPEN_MS = 30 * 60_000
+const visitTable = (n: Notification | undefined, now: number) =>
+    n && typeof n.data.slug === 'string' && now - Date.parse(n.created_at) < VISIT_OPEN_MS ? n.data.slug : null
+
 export const KINDS: Record<string, Kind> = {
     follow: {
         icon: UserPlus,
@@ -65,6 +70,16 @@ export const KINDS: Record<string, Kind> = {
         to: ([n], { now }) => {
             const code = inviteRoom(n, now)
             return code ? { name: 'room', code } : profile(n)
+        },
+    },
+    /** A friend came to your table while you were away. */
+    table: {
+        icon: Armchair,
+        did: 'came to your table',
+        line: ([n], { now }) => (visitTable(n, now) ? 'Tap to sit down with them' : 'See their profile'),
+        to: ([n], { now }) => {
+            const slug = visitTable(n, now)
+            return slug ? { name: 'table', slug } : profile(n)
         },
     },
     /** Someone new wrote. Their words are sealed, so the line never quotes them. */
