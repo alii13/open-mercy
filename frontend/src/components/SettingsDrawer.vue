@@ -4,7 +4,9 @@
       <div
         v-if="settings.isOpen"
         class="settings-overlay"
+        data-back
         @click.self="settings.close()"
+        @keydown.esc="settings.close()"
       >
         <aside class="settings-panel" role="dialog" aria-label="Settings">
           <header class="settings-header">

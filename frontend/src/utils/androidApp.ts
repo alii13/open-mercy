@@ -5,7 +5,6 @@
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { SharePlugin } from '@capacitor/share'
-import { useSettingsStore } from '../stores/settingsStore'
 import { goBack, isMenuPage, router } from './routes'
 
 declare global {
@@ -19,26 +18,11 @@ declare global {
  * start the swipe, and the exit button is the way out.
  */
 export function androidBack(): 'stay' | 'leave' {
-    // A question (ConfirmDialog.vue) sits over everything, the chat included.
-    const question = document.querySelector<HTMLElement>('.confirm-overlay')
-    // The chat keeps its own history entries (ChatPanel.vue).
-    if (!question && (window.history.state as { omChat?: number } | null)?.omChat) {
-        window.history.back()
-        return 'stay'
-    }
-    // Every sheet closes on Escape, or refuses it because it needs an answer.
-    // data-back marks the menus and panels that close on it but are not modal,
-    // and data-back="tap" the back button of a screen without its own address.
-    const sheets = document.querySelectorAll<HTMLElement>('[aria-modal="true"], [data-back]')
-    const top = question ?? sheets[sheets.length - 1]
+    const top = topSheet()
     if (top) {
-        if (top.dataset.back === 'tap') top.click()
+        if (top.dataset.back === 'history') window.history.back()
+        else if (top.dataset.back === 'tap') top.click()
         else escape(top.contains(document.activeElement) ? document.activeElement! : top)
-        return 'stay'
-    }
-    const settings = useSettingsStore()
-    if (settings.isOpen) {
-        settings.close()
         return 'stay'
     }
     const page = router.currentRoute.value.name
@@ -46,6 +30,22 @@ export function androidBack(): 'stay' | 'leave' {
     if (isMenuPage(page)) void goBack()
     else escape(document.body) // the lounge's trays
     return 'stay'
+}
+
+/**
+ * The open sheet or menu the player sees on top. Every one closes on Escape, or
+ * refuses it because it needs an answer. data-back marks the ones that are not
+ * modal, "tap" the back button of a screen without its own address, and
+ * "history" the chat, which keeps its own history entries (ChatPanel.vue).
+ */
+function topSheet(): HTMLElement | undefined {
+    const sheets = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"], [data-back]')]
+    // Their order in the page is not the order on screen: some are always mounted.
+    const seen = sheets.filter((el) => {
+        const r = el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+    })
+    return seen.pop() ?? sheets.pop()
 }
 
 function escape(target: Element): void {
