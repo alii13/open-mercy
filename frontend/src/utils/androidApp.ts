@@ -19,22 +19,26 @@ declare global {
  * start the swipe, and the exit button is the way out.
  */
 export function androidBack(): 'stay' | 'leave' {
+    // A question (ConfirmDialog.vue) sits over everything, the chat included.
+    const question = document.querySelector<HTMLElement>('.confirm-overlay')
     // The chat keeps its own history entries (ChatPanel.vue).
-    if ((window.history.state as { omChat?: number } | null)?.omChat) {
+    if (!question && (window.history.state as { omChat?: number } | null)?.omChat) {
         window.history.back()
+        return 'stay'
+    }
+    // Every sheet closes on Escape, or refuses it because it needs an answer.
+    // data-back marks the menus and panels that close on it but are not modal,
+    // and data-back="tap" the back button of a screen without its own address.
+    const sheets = document.querySelectorAll<HTMLElement>('[aria-modal="true"], [data-back]')
+    const top = question ?? sheets[sheets.length - 1]
+    if (top) {
+        if (top.dataset.back === 'tap') top.click()
+        else escape(top.contains(document.activeElement) ? document.activeElement! : top)
         return 'stay'
     }
     const settings = useSettingsStore()
     if (settings.isOpen) {
         settings.close()
-        return 'stay'
-    }
-    // Every sheet closes on Escape, or refuses it because it needs an answer.
-    // data-back marks the menus and panels that close on it but are not modal.
-    const sheets = document.querySelectorAll<HTMLElement>('[aria-modal="true"], [data-back]')
-    const top = sheets[sheets.length - 1]
-    if (top) {
-        escape(top.contains(document.activeElement) ? document.activeElement! : top)
         return 'stay'
     }
     const page = router.currentRoute.value.name

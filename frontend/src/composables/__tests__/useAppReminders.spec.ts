@@ -169,14 +169,16 @@ describe('reminders in the apps', () => {
         expect(app.appPermission.value).toBe('granted')
     })
 
-    // The plugin passes the month to java.util.Calendar, which counts from 0. One more is a month late.
-    it.each([['ios', 7], ['android', 6]])('gives %s the month the way it counts', async (name, month) => {
-        platform = name
+    // On Android the plugin sets an `on` schedule again for the next year each time it goes out.
+    it('gives Android a moment, so a reminder goes out once', async () => {
+        platform = 'android'
         vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 6, 6, 18, 10) })
         const app = await setup('granted')
         await app.enableAppReminders()
         vi.useRealTimers()
-        expect(phone.schedule.mock.calls[0]![0].notifications[0].schedule.on).toMatchObject({ year: 2027, month, day: 7 })
+        const { schedule } = phone.schedule.mock.calls[0]![0].notifications[0]
+        expect(schedule.on).toBeUndefined()
+        expect(schedule.at).toEqual(new Date(2027, 6, 7, app.usualReminderHour.value))
     })
 
     it('never sends an Android player to the alarm settings', async () => {

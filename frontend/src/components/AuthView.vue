@@ -1,7 +1,7 @@
 <template>
   <div class="auth-container" :class="{ 'auth-embedded': embedded }">
     <div class="auth-card">
-      <button v-if="!embedded" class="back-link" @click="$emit('back')">
+      <button v-if="!embedded" class="back-link" data-back="tap" @click="$emit('back')">
         <ChevronLeft :size="14" :stroke-width="2" aria-hidden="true" />
         BACK
       </button>

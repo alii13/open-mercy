@@ -6,12 +6,13 @@
  */
 import { Capacitor } from '@capacitor/core'
 import { router } from './routes'
+import { siteOrigin } from './siteOrigin'
 
 /** The website address of a link the app has no screen for, or null when the link works as it is. */
 export function websitePage(href: string): string | null {
     if (!/^\/(?!\/)/.test(href)) return null
     // Every app screen has its own route; the catch-all takes what is left.
-    return router.resolve(href).matched[0]?.path.startsWith('/:rest') ? `https://open-mercy.com${href}` : null
+    return router.resolve(href).matched[0]?.path.startsWith('/:rest') ? siteOrigin() + href : null
 }
 
 export function startWebsiteLinks(): void {

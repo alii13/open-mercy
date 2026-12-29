@@ -155,10 +155,10 @@ async function plan(): Promise<void> {
     if (reminders.length) await phone.schedule({
         notifications: reminders.map(({ id, at, title, body, variant }) => ({
             id, title, body,
-            // Wall-clock parts, not an instant: "ends at midnight" has to hold after a flight too.
-            // The plugin hands the month to Android as it is, and Android counts January as 0.
             schedule: {
-                on: { year: at.getFullYear(), month: at.getMonth() + (android ? 0 : 1), day: at.getDate(), hour: at.getHours(), minute: at.getMinutes() },
+                // Wall-clock parts, not an instant: "ends at midnight" has to hold after a flight too.
+                // Android gets the instant, because the plugin there repeats wall-clock parts every year.
+                ...(android ? { at } : { on: { year: at.getFullYear(), month: at.getMonth() + 1, day: at.getDate(), hour: at.getHours(), minute: at.getMinutes() } }),
                 // Android holds alarms back while the phone lies still, as it does in the evening.
                 allowWhileIdle: true,
             },

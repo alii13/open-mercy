@@ -112,7 +112,7 @@
     <p v-else class="tc-readonly">Only the players at this table can chat.</p>
 
     <Teleport to="body">
-      <div v-if="menu" class="tc-menu-layer" @click="menu = null" @contextmenu.prevent="menu = null" @keydown.esc.stop="menu = null">
+      <div v-if="menu" class="tc-menu-layer" data-back @click="menu = null" @contextmenu.prevent="menu = null" @keydown.esc.stop="menu = null">
         <div
           ref="menuEl"
           class="tc-menu"

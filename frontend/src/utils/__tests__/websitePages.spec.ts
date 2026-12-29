@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { websitePage } from '../websitePages'
+
+vi.mock('../siteOrigin', () => ({ siteOrigin: () => 'https://open-mercy.com' }))
 
 describe('links tapped in the apps', () => {
     it.each(['/rules/', '/privacy', '/rules/mercy-rule/?a=1#cards'])('opens %s on the website', (href) => {

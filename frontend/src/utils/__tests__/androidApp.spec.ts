@@ -8,13 +8,16 @@ vi.mock('../../stores/settingsStore', () => ({ useSettingsStore: () => settings 
 
 const historyBack = vi.fn()
 const body = { dispatchEvent: vi.fn() }
+const overlay = (back = '') => ({ dataset: { back }, contains: () => false, dispatchEvent: vi.fn(), click: vi.fn() })
 let sheets: unknown[] = []
+let question: unknown = null
 
 beforeEach(async () => {
     settings.isOpen = false
     sheets = []
+    question = null
     vi.stubGlobal('window', { history: { state: null, back: historyBack } })
-    vi.stubGlobal('document', { querySelectorAll: () => sheets, activeElement: null, body })
+    vi.stubGlobal('document', { querySelectorAll: () => sheets, querySelector: () => question, activeElement: null, body })
     vi.stubGlobal('KeyboardEvent', class { key: string; constructor(_: string, o: { key: string }) { this.key = o.key } })
     await router.push('/')
 })
@@ -41,15 +44,15 @@ describe("the phone's back button", () => {
     })
 
     it('closes an open sheet before leaving', () => {
-        const sheet = { contains: () => false, dispatchEvent: vi.fn() }
+        const sheet = overlay()
         sheets = [sheet]
         expect(androidBack()).toBe('stay')
         expect(sheet.dispatchEvent.mock.calls[0]![0].key).toBe('Escape')
     })
 
     it('closes a menu that is not a modal before leaving', () => {
-        const menu = { contains: () => false, dispatchEvent: vi.fn() }
-        vi.stubGlobal('document', { querySelectorAll: (s: string) => (s.includes('[data-back]') ? [menu] : []), activeElement: null, body })
+        const menu = overlay()
+        vi.stubGlobal('document', { querySelectorAll: (s: string) => (s.includes('[data-back]') ? [menu] : []), querySelector: () => null, activeElement: null, body })
         expect(androidBack()).toBe('stay')
         expect(menu.dispatchEvent.mock.calls[0]![0].key).toBe('Escape')
     })
@@ -58,6 +61,31 @@ describe("the phone's back button", () => {
         settings.isOpen = true
         expect(androidBack()).toBe('stay')
         expect(settings.close).toHaveBeenCalledOnce()
+    })
+
+    it('closes the rules opened from settings before settings', () => {
+        settings.isOpen = true
+        const rules = overlay()
+        sheets = [rules]
+        androidBack()
+        expect(rules.dispatchEvent).toHaveBeenCalledOnce()
+        expect(settings.close).not.toHaveBeenCalled()
+    })
+
+    it('closes a question over the chat before the chat', () => {
+        vi.stubGlobal('window', { history: { state: { omChat: 1 }, back: historyBack } })
+        const report = overlay()
+        question = report
+        androidBack()
+        expect(report.dispatchEvent).toHaveBeenCalledOnce()
+        expect(historyBack).not.toHaveBeenCalled()
+    })
+
+    it('taps the back button of a screen that has no address, like sign-in', () => {
+        const back = overlay('tap')
+        sheets = [back]
+        expect(androidBack()).toBe('stay')
+        expect(back.click).toHaveBeenCalledOnce()
     })
 
     it('steps out of the chat, which keeps its own history', () => {

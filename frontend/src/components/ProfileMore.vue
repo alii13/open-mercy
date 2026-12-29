@@ -11,7 +11,7 @@
     >
       <MoreHorizontal :size="20" :stroke-width="2" aria-hidden="true" />
     </button>
-    <div v-if="open" ref="menu" class="pm-menu" role="menu" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)">
+    <div v-if="open" ref="menu" class="pm-menu" data-back role="menu" @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)">
       <button v-if="!blocked" type="button" class="pm-item" role="menuitem" :disabled="!!invite.busy.value" @click="play">
         <Gamepad2 :size="20" :stroke-width="2" aria-hidden="true" />
         {{ inviteLabel }}
