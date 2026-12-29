@@ -41,7 +41,7 @@
  *   dare_result        { cleared, sender_cleared } — their daily ended on the head-to-head
  *   app_update_found   { kind: available|required } — iPhone app: the App Store has a newer version
  *   app_update_opened  { kind: available|required } — they tapped UPDATE
- *   app_ask_shown      { mode: sp|mp } — iPhone Safari: the game-over card offered the app
+ *   app_ask_shown      { mode: sp|mp } — iPhone browser, and Android once Google Play is live: the game-over card offered the app
  *   app_ask_tapped     { mode: sp|mp } — they tapped GET THE APP
  *   rate_ask_shown     { mode: sp|mp } — iPhone app: a won game showed the Rate Open Mercy card
  *   rate_ask_tapped    { mode: sp|mp } — they tapped RATE IT (opens the App Store review page)

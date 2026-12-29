@@ -156,17 +156,17 @@
 
         <!-- The daily reminder, asked on a game-over and never on a first
              visit. Takes the daily strip's slot: one hazard-yellow ask at a time. -->
-        <!-- iPhone Safari only: the same game as an app. Takes the reminder's
-             slot, since on an iPhone tab that ask is "add to home screen". -->
+        <!-- iPhone and Android browsers only: the same game as an app. Takes the
+             reminder's slot, since on an iPhone tab that ask is "add to home screen". -->
         <div v-if="appAsk" class="claim-nudge">
           <div class="claim-nudge-text">
             <span class="claim-nudge-title">
               <Smartphone :size="14" :stroke-width="2" aria-hidden="true" />
-              IPHONE APP
+              {{ store === 'google' ? 'ANDROID APP' : 'IPHONE APP' }}
             </span>
             <span class="claim-nudge-sub">Same game, full screen, no browser bar. {{ isAnonymous ? 'Save your stats first to keep them.' : 'Sign in there to keep your stats.' }}</span>
           </div>
-          <a class="claim-nudge-btn" :href="APP_STORE_URL" target="_blank" rel="noopener" @click="onAppAskTap">GET THE APP</a>
+          <a class="claim-nudge-btn" :href="store === 'google' ? GOOGLE_PLAY_URL : APP_STORE_URL" target="_blank" rel="noopener" @click="onAppAskTap">GET THE APP</a>
         </div>
 
         <!-- In the app, on a win Apple's rating sheet skipped: a plain link to
@@ -265,7 +265,7 @@ import { shouldSpotlightClaim, markClaimSpotlightShown } from '../../utils/claim
 import { track } from '../../utils/analytics'
 import { askedToday, markReminderAnswered, markReminderAsked, reminderAskKind } from '../../utils/reminderAsk'
 import { APP_STORE_URL } from '../../utils/appUpdate'
-import { APP_REVIEW_URL, isIPhoneBrowser, markAppAskShown, markAppAskTapped, markRateAskShown, markRateAskTapped, noteAppWin, shouldAskForApp, shouldAskToRate } from '../../utils/appStoreAsks'
+import { APP_REVIEW_URL, GOOGLE_PLAY_LIVE, GOOGLE_PLAY_URL, cardStore, deviceStore, markAppAskShown, markAppAskTapped, markRateAskShown, markRateAskTapped, noteAppWin, shouldAskForApp, shouldAskToRate } from '../../utils/appStoreAsks'
 import { hourLabel, inApp, usualReminderHour } from '../../composables/useAppReminders'
 import { useRetentionStore } from '../../stores/retentionStore'
 import { enableReminders, reminderKey, reminderNeedsHomeScreen, reminderPermission } from '../../composables/useReminders'
@@ -384,9 +384,15 @@ const appReminderFirst = inApp && !noAsks && !props.practice && !props.dare?.riv
 
 // The app card waits behind the claim spotlight and the dare.
 const appAsk = ref(false)
-const iPhoneBrowser = isIPhoneBrowser(navigator as Navigator & { standalone?: boolean }, Capacitor.isNativePlatform())
+const store = cardStore(deviceStore(navigator, window.matchMedia('(pointer: coarse)').matches), {
+    userAgent: navigator.userAgent,
+    native: Capacitor.isNativePlatform(),
+    homeScreen: (navigator as Navigator & { standalone?: boolean }).standalone === true
+        || window.matchMedia('(display-mode: standalone)').matches,
+    googleLive: GOOGLE_PLAY_LIVE,
+})
 onMounted(() => {
-    appAsk.value = !claimSpotlight.value && !noAsks && !props.dare && shouldAskForApp(iPhoneBrowser, today)
+    appAsk.value = !claimSpotlight.value && !noAsks && !props.dare && shouldAskForApp(!!store, today)
     if (!appAsk.value) return
     markAppAskShown(today)
     track('app_ask_shown', { mode: props.mode })
@@ -450,7 +456,7 @@ onMounted(async () => {
     }
     const kind = reminderAskKind(reminderPermission.value, reminderNeedsHomeScreen)
     // An iPhone tab is pointed at the App Store app, never at Add to Home Screen.
-    if (claimSpotlight.value || appAsk.value || rateAsk.value || noAsks || props.dare || !kind || (kind === 'ios' && iPhoneBrowser)) return
+    if (claimSpotlight.value || appAsk.value || rateAsk.value || noAsks || props.dare || !kind || (kind === 'ios' && !!store)) return
     if (!(await reminderKey())) return
     reminderAsk.value = kind
     markReminderAsked()
