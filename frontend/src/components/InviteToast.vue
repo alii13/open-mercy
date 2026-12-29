@@ -78,7 +78,13 @@ usePoll(() => { if (invitesStore.invites.length || !invitesStore.live) void invi
 
 const inBotGame = computed(() => botGame.gameState !== 'LOBBY')
 const showing = computed(() => (inMatch.value || inBotGame.value ? null : invitesStore.current))
-const chip = computed(() => (inMatch.value || inBotGame.value ? invitesStore.current : null))
+// The result card asks about a friend at my table itself (GameOverModal).
+const onResultCard = computed(() => mpStore.currentGame?.status === 'finished' && !mpStore.isViewer)
+const chip = computed(() => {
+  if (!inMatch.value && !inBotGame.value) return null
+  if (onResultCard.value) return invitesStore.invites.find(i => i.kind !== 'table') ?? null
+  return invitesStore.current
+})
 // The daily is one attempt a day, so walking out of it is not free.
 const canLeaveForIt = computed(() => inBotGame.value && !botGame.dailyDate)
 

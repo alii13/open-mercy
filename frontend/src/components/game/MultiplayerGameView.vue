@@ -1365,6 +1365,8 @@ watch(() => gameStatus.value === 'finished', async (over) => {
 }, { immediate: true })
 
 async function goToMyTable() {
+  // Answered before leaving, or the toast would ask again on the way there.
+  for (const i of invites.invites.filter(i => i.kind === 'table')) void invites.dismiss(i.id)
   await mpStore.leaveGame()
   await mpStore.openTable()
   void invites.refresh({ force: true })

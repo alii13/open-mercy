@@ -74,3 +74,16 @@ export function guestLeft(guests: TableGuests, userId: string, at: { back: boole
     if (at.back && !at.hostHere) return { guests: { ...guests, waiting: [...guests.waiting, userId] }, takeBack: false }
     return { guests: { ...guests, told: without(guests.told, userId) }, takeBack: guests.told.includes(userId) }
 }
+
+/**
+ * Runs calls one after another. "Maya left" must never reach the database
+ * before "Maya came", or the host is told about a friend who has gone.
+ */
+export function inOrder(): <T>(call: () => Promise<T>) => Promise<T> {
+    let last: Promise<unknown> = Promise.resolve()
+    return (call) => {
+        const run = last.then(call)
+        last = run.catch(() => {})
+        return run
+    }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guestLeft, noGuests, someoneSat, clearsTable, TABLE_STALE_MS } from './table'
+import { guestLeft, inOrder, noGuests, someoneSat, clearsTable, TABLE_STALE_MS } from './table'
 
 describe('opening a player\'s table', () => {
     const base = { connected: 0, byHost: false, goneFor: Infinity }
@@ -53,5 +53,21 @@ describe('who the table owes a word', () => {
         const away = guestLeft(sat.guests, 'maya', { back: true, hostHere: false })
         const back = someoneSat(away.guests, 'maya', { isHost: false, hostHere: false })
         expect(someoneSat(back.guests, 'ali', { isHost: true, hostHere: false }).callBack).toEqual([])
+    })
+})
+
+describe('telling the database who came and went', () => {
+    it('finishes a slow call before the next one starts, even when it fails', async () => {
+        const said: string[] = []
+        const tell = inOrder()
+        const came = tell(async () => {
+            await new Promise(r => setTimeout(r, 10))
+            said.push('came')
+            throw new Error('timeout')
+        })
+        const left = tell(async () => { said.push('left') })
+        await expect(came).rejects.toThrow('timeout')
+        await left
+        expect(said).toEqual(['came', 'left'])
     })
 })

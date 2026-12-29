@@ -19,7 +19,7 @@ import { cleanLoungeAct, LOUNGE_FACES, LOUNGE_TABLE, type LoungeAct } from '../.
 import { shortCache } from './shortCache'
 import { rateKey } from './rateKey'
 import { sendRoomInvite } from './invites'
-import { clearsTable, guestLeft, noGuests, someoneSat, type TableGuests, type TableInfo, type TableRow } from './table'
+import { clearsTable, guestLeft, inOrder, noGuests, someoneSat, type TableGuests, type TableInfo, type TableRow } from './table'
 import { deleteSubscription, pushConfigured, saveSubscription, sendNudges, type PushEnv } from './push'
 import { appleRevokeConfigured, revokeAppleTokens, type AppleEnv } from './appleRevoke'
 import { chatFrame, type RecentChat } from './tableChat'
@@ -508,6 +508,7 @@ export class GameRoomDO {
      *  still knows where its people stand; house seats stay in memory. */
     private loungeSpots = new Map<string, [number, number]>()
     private spotsLoaded = false
+    private tableCalls = inOrder()
     /** When each player's last socket closed, for the seat grace at the door. In memory: hibernation forgets it, which counts as long gone. */
     private goneAt = new Map<string, number>()
     // Per-socket message buckets (see socketLimit.ts).
@@ -994,11 +995,12 @@ export class GameRoomDO {
 
     /** Tells the host or the friends who wait for them, in the background: a table never waits on it. */
     private tellTable(fn: string, room: RoomRecord, visitor?: string, details = true): void {
-        this.ctx.waitUntil(serviceRpc(this.env, fn, {
+        const args = {
             p_host: room.hostUserId,
             ...(visitor ? { p_visitor: visitor } : {}),
             ...(details ? { p_code: room.code, p_players: this.humanCount(), p_mode: room.stackingMode } : {}),
-        }).catch(err => console.log(`${fn} failed`, String(err))))
+        }
+        this.ctx.waitUntil(this.tableCalls(() => serviceRpc(this.env, fn, args)).catch(err => console.log(`${fn} failed`, String(err))))
     }
 
     private async tableGuests(): Promise<TableGuests> {
