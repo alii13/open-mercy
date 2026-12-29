@@ -1,7 +1,7 @@
 /**
- * The two asks that grow the iPhone app: the "get the app" card on iPhone
- * Safari, and Apple's rating sheet inside the app. Downloads and ratings are
- * what the App Store ranks on, besides the listing's words.
+ * The asks that grow the apps: the "get the app" links on phones and tablets,
+ * and Apple's rating sheet inside the iPhone app. Downloads and ratings are
+ * what the stores rank on, besides the listing's words.
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
@@ -20,17 +20,39 @@ function write(key: string, value: string): void {
     try { localStorage.setItem(key, value) } catch { /* private mode: no ask is owed */ }
 }
 
+export type AppStore = 'apple' | 'google'
+
+export const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.openmercy.app'
+
+/** Off until the Google Play page is public: before that the link is a "not found" page. */
+export const GOOGLE_PLAY_LIVE: boolean = false
+
 /**
- * An iPhone browser, not the app itself (its web view says iPhone too) and
- * not a home-screen web app. The app is iPhone only, so iPads are left out.
+ * The store this phone or tablet installs from, null on a computer. iPads call
+ * themselves a Mac, and no Mac has a touch screen. Large Android tablets call
+ * themselves Linux, and so do touch laptops, whose main pointer is a mouse.
  */
-export function isIPhoneBrowser(nav: { userAgent: string; standalone?: boolean }, native: boolean): boolean {
-    return !native && nav.standalone !== true && /iPhone|iPod/.test(nav.userAgent)
+export function deviceStore(nav: { userAgent: string; maxTouchPoints?: number }, coarsePointer: boolean): AppStore | null {
+    const ua = nav.userAgent
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints ?? 0) > 1)) return 'apple'
+    if (/Android/.test(ua) || (/X11; Linux/.test(ua) && coarsePointer)) return 'google'
+    return null
+}
+
+/**
+ * The store the game-over card links to, or null for no card: not in the app
+ * itself (its web view names the phone too), not in a home-screen web app, and
+ * not on an iPad, where the iPhone app opens at phone size.
+ */
+export function cardStore(store: AppStore | null, v: { userAgent: string; native: boolean; homeScreen: boolean; googleLive: boolean }): AppStore | null {
+    if (v.native || v.homeScreen) return null
+    if (store === 'apple') return /iPhone|iPod/.test(v.userAgent) ? 'apple' : null
+    return v.googleLive ? store : null
 }
 
 /** At most three game-overs, never two on one day; tapping through retires it. */
-export function shouldAskForApp(iPhoneBrowser: boolean, today: string): boolean {
-    if (!iPhoneBrowser) return false
+export function shouldAskForApp(canInstall: boolean, today: string): boolean {
+    if (!canInstall) return false
     try {
         if (localStorage.getItem(APP_ASK_DONE_KEY)) return false
         return Number(localStorage.getItem(APP_ASKS_KEY) ?? 0) < MAX_APP_ASKS && localStorage.getItem(APP_ASK_DAY_KEY) !== today

@@ -74,16 +74,18 @@
           <Button variant="primary" size="lg" :disabled="loading" @click="reportAndEmit('playGuest')">
             {{ loading ? 'ENTERING…' : (invited ? 'JOIN THE GAME' : 'PLAY NOW') }}
           </Button>
-          <!-- Apple's own artwork, unaltered, as its badge rules require. An invite keeps one action. -->
+          <!-- One store, picked for the device. The badges are Apple's and Google's own
+               artwork, unaltered, as their rules require. An invite keeps one action. -->
           <a
             v-if="showAppBadge && !invited"
             class="app-badge"
-            href="https://apps.apple.com/app/open-mercy-online-card-game/id6834576193"
+            :href="store === 'google' ? GOOGLE_PLAY_URL : APP_STORE_URL"
             target="_blank"
             rel="noopener noreferrer"
             @click="track('app_store_click', { from: 'landing_hero' })"
           >
-            <img :src="appStoreBadge" alt="Download on the App Store" width="120" height="40" />
+            <img v-if="store === 'google'" class="google-badge" :src="googlePlayBadge" alt="Get it on Google Play" width="646" height="250" />
+            <img v-else :src="appStoreBadge" alt="Download on the App Store" width="120" height="40" />
           </a>
         </div>
         <!-- Hidden below a floor and until the SQL exists; see useSitePulse. -->
@@ -156,11 +158,15 @@ import { useScreenSize } from '../composables/useScreenSize'
 import { currentRoute, navigate } from '../utils/routes'
 import { onFirstScroll } from '../composables/onFirstScroll'
 import appStoreBadge from '../assets/app-store-badge.svg'
+import googlePlayBadge from '../assets/google-play-badge.png'
+import { GOOGLE_PLAY_LIVE, GOOGLE_PLAY_URL, deviceStore } from '../utils/appStoreAsks'
+import { APP_STORE_URL } from '../utils/appUpdate'
 import { track } from '../utils/analytics'
 
 const isNative = Capacitor.isNativePlatform()
-// Not inside the app itself, and not on Android, where the App Store is a dead end.
-const showAppBadge = !isNative && !/Android/i.test(navigator.userAgent)
+// A computer shows the App Store. Never inside the app itself.
+const store = deviceStore(navigator, window.matchMedia('(pointer: coarse)').matches) ?? 'apple'
+const showAppBadge = !isNative && (store === 'apple' || GOOGLE_PLAY_LIVE)
 
 const FeedbackModal = defineAsyncComponent(() => import('./FeedbackModal.vue'))
 const RulesModal = defineAsyncComponent(() => import('./RulesModal.vue'))
@@ -791,6 +797,16 @@ function runHeroChoreography() {
   display: block;
   width: 100%;
   height: auto;
+}
+
+/* Google's file has a clear border, 41px around a 564px badge. Pulling the
+   border outside the link lines the badge up with the button; taps count on
+   the link's own box only, so the border never covers PLAY NOW. */
+.app-badge .google-badge {
+  width: 114.54%;
+  max-width: none;
+  margin: -7.27%;
+  pointer-events: none;
 }
 
 .rules-peek {
