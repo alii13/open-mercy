@@ -78,8 +78,8 @@ usePoll(() => { if (invitesStore.invites.length || !invitesStore.live) void invi
 
 const inBotGame = computed(() => botGame.gameState !== 'LOBBY')
 const showing = computed(() => (inMatch.value || inBotGame.value ? null : invitesStore.current))
-// The result card asks about a friend at my table itself (GameOverModal).
-const onResultCard = computed(() => mpStore.currentGame?.status === 'finished' && !mpStore.isViewer)
+// The result card asks about a friend at my table itself (GameOverModal). A finished cup shows its own result, which does not.
+const onResultCard = computed(() => mpStore.currentGame?.status === 'finished' && !mpStore.isViewer && !mpStore.cupTable?.done)
 const chip = computed(() => {
   if (!inMatch.value && !inBotGame.value) return null
   if (onResultCard.value) return invitesStore.invites.find(i => i.kind !== 'table') ?? null
