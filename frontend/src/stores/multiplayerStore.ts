@@ -58,16 +58,18 @@ function chatText(m: { phraseId?: string; text?: string }): string | null {
 interface StoredRoom {
     code: string
     at: number
+    /** The link of the player's table this room is, if it is one. */
+    table?: string
 }
 
-function storeRoom(code: string): void {
+function storeRoom(code: string, table?: string): void {
     try {
-        localStorage.setItem(STORED_ROOM_KEY, JSON.stringify({ code, at: Date.now() } satisfies StoredRoom))
+        localStorage.setItem(STORED_ROOM_KEY, JSON.stringify({ code, at: Date.now(), table } satisfies StoredRoom))
     } catch { /* noop */ }
 }
 
-/** The stored code if it's still plausibly live, else null (clearing as it goes). */
-function storedRoom(): string | null {
+/** The stored room if it's still plausibly live, else null (clearing as it goes). */
+function storedRoom(): StoredRoom | null {
     let raw: string | null = null
     try { raw = localStorage.getItem(STORED_ROOM_KEY) } catch { return null }
     if (!raw) return null
@@ -88,7 +90,7 @@ function storedRoom(): string | null {
         try { localStorage.removeItem(STORED_ROOM_KEY) } catch { /* noop */ }
         return null
     }
-    return entry.code
+    return entry
 }
 
 export const useMultiplayerStore = defineStore('multiplayer', () => {
@@ -128,6 +130,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     const JOIN_RETRY_BACKOFF_MS = 2_000
     /** The server's verdict for a room that no longer exists. */
     const ROOM_GONE = 'Room not found'
+    /** No player has this link, or they blocked us. */
+    const TABLE_GONE = 'Table not found'
 
     // --- Host/UI concerns ---
     const loading = ref(false)
@@ -177,6 +181,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
     const lastChat = ref<ChatEntry | null>(null)
     /** A quick-match room: the waiting room shows the 3D table instead of the list. */
     const isPublicRoom = ref(false)
+    /** The player's own table this room is: its link and whose it is. Null in any other room. */
+    const table = ref<{ slug: string; hostName: string } | null>(null)
     /** A Mercy Cup table's state (game-server/src/cup.ts); startsAt anchors the first deal locally. */
     const cupTable = ref<(Omit<Extract<ServerMsg, { t: 'cup' }>, 't' | 'startsInMs'> & { startsAt: number | null }) | null>(null)
     /** Watching a cup table this account is not seated at. */
@@ -312,6 +318,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         return idx === -1 || total === 0 ? null : total - idx
     })
     const isHost = computed(() => !!myUserId.value && (view.value?.hostUserId ?? hostUserId.value) === myUserId.value)
+    /** Whose table this is, by the name they have now. */
+    const tableHost = computed(() => (table.value ? presence.value.find(p => p.userId === hostUserId.value)?.name ?? table.value.hostName : ''))
     const isMyTurn = computed(() => view.value?.status === 'playing' && view.value.currentPlayerId === myUserId.value)
     const gameStatus = computed(() => currentGame.value?.status ?? null)
     // Arrays, not Sets — the views call .includes()/.length on these.
@@ -341,6 +349,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                 myUserId.value = msg.userId
                 hostUserId.value = msg.hostUserId
                 isPublicRoom.value = msg.isPublic === true
+                table.value = msg.table ?? null
                 isViewer.value = msg.viewer === true
                 try { cupVote.value = localStorage.getItem(`cupVote:${msg.roomCode}`) } catch { cupVote.value = null }
                 realtimeStatus.value = 'SUBSCRIBED'
@@ -636,7 +645,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
                     if (msg.isPublic) {
                         try { localStorage.removeItem(STORED_ROOM_KEY) } catch { /* noop */ }
                     } else {
-                        storeRoom(code)
+                        storeRoom(code, msg.table?.slug)
                     }
                 }
                 if (msg.t === 'error' && msg.code === 'room-full' && roomCodeRef.value === code) {
@@ -907,6 +916,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         closedGameId.value = null
         lastChat.value = null
         isPublicRoom.value = false
+        table.value = null
         cupTable.value = null
         isViewer.value = false
         loungeSpots.value = {}
@@ -939,9 +949,45 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         }
     }
 
+    /** Ask the server to open a player's table: the one a link names, or mine. Its room code, or the HTTP status that refused. */
+    async function requestTable(body: { slug?: string; stackingMode?: StackingMode }): Promise<string | number | null> {
+        const token = await accessToken('You must be logged in to join a game')
+        if (typeof token !== 'string') { error.value = token.failure; return null }
+        try {
+            const res = await fetch(`${GAME_SERVER}/tables/open`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+                body: JSON.stringify(body),
+            })
+            return res.ok ? (await res.json() as { code: string }).code : res.status
+        } catch {
+            return null
+        }
+    }
+
+    /** Sit down at a player's table: the one the link names, or my own. */
+    async function openTable(slug?: string) {
+        loading.value = true
+        error.value = null
+        resetState()
+        try {
+            const code = await requestTable({ slug })
+            if (typeof code !== 'string') {
+                error.value ??= code === 404 ? TABLE_GONE : 'Could not reach the game server'
+                trackJoinFailed('table', 1)
+                return null
+            }
+            if (await connectWithRetry(code, 'table') !== true) return null
+            trackJoined('table')
+            return currentGame.value
+        } finally {
+            loading.value = false
+        }
+    }
+
     // 'live' is a join from the waiting room's rescue row (a busier public
     // table) - kept distinct from 'quick_match' so the rescue's pull is measurable.
-    type JoinMethod = 'created' | 'code' | 'link' | 'quick_match' | 'restore' | 'live'
+    type JoinMethod = 'created' | 'code' | 'link' | 'quick_match' | 'restore' | 'live' | 'table'
 
     function trackJoined(method: JoinMethod) {
         roomJoinedAt = Date.now()
@@ -982,7 +1028,10 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         error.value = null
         resetState()
         try {
-            const code = await createRoom(mode, false)
+            // A private room is the player's own table, so its link works every
+            // time. A server that cannot open tables still makes a plain room.
+            const mine = await requestTable({ stackingMode: mode })
+            const code = typeof mine === 'string' ? mine : await createRoom(mode, false)
             if (!code) return null
             stackingMode.value = mode
             track('mp_room_created', { rules: mode, visibility: 'private' })
@@ -1056,12 +1105,13 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
 
     /**
      * Resume the room stored from a previous session (page refresh). With
-     * `urlCode`, only when that is the stored room. False when there was nothing
-     * to resume, so the caller can join the URL's room instead.
+     * `urlCode` or `urlTable`, only when that is the stored room. False when there
+     * was nothing to resume, so the caller can join the URL's room instead.
      */
-    async function restoreActiveGame(urlCode?: string): Promise<boolean> {
-        const code = storedRoom()
-        if (!code || (urlCode && code !== urlCode)) return false
+    async function restoreActiveGame(urlCode?: string, urlTable?: string): Promise<boolean> {
+        const stored = storedRoom()
+        if (!stored || (urlCode && stored.code !== urlCode) || (urlTable && stored.table !== urlTable)) return false
+        const code = stored.code
         const ok = await connect(code)
         // The user out-clicked the restore (quick match, a code join) and a
         // newer connect superseded it: the new room's state must survive.
@@ -1079,14 +1129,15 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
             else trackJoinFailed('restore', 1)
             try { localStorage.removeItem(STORED_ROOM_KEY) } catch { /* noop */ }
             resetState()
-            return true
+            // A table's room closes when it stands empty; its link opens a fresh one.
+            return !urlTable
         }
         // A restore that lands in a finished game this user never sat in is
         // the ghost trap, not a resume — forget the room. A finished game
         // they DID sit in keeps its game-over (and the rematch button).
         if (ghostInFinishedGame.value) {
             quietDisconnect()
-            return true
+            return !urlTable
         }
         // A restored game keeps its identity so a rematch isn't miscounted
         // as a first game, and finish duration isn't nonsense.
@@ -1109,7 +1160,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         closedGameId.value = view.value?.gameId ?? null
     }
 
-    async function leaveGame() {
+    /** `back`: off to play bots until this table's host comes; the room tells us when they do. */
+    async function leaveGame(opts: { back?: boolean } = {}) {
         track('mp_room_left', {
             phase: view.value?.status,
             seconds_in_room: roomJoinedAt ? Math.round((Date.now() - roomJoinedAt) / 1000) : undefined,
@@ -1126,7 +1178,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         connectSeq++
         closedByUs = true
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
-        sendMsg({ t: 'leave' })
+        sendMsg(opts.back ? { t: 'leave', back: true } : { t: 'leave' })
         ws?.close()
         ws = null
         realtimeStatus.value = 'CLOSED'
@@ -1241,6 +1293,8 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         sendInvite,
         lastChat,
         isPublicRoom,
+        table,
+        tableHost,
         cupTable,
         isViewer,
         cupVote,
@@ -1261,6 +1315,7 @@ export const useMultiplayerStore = defineStore('multiplayer', () => {
         catchPlayer,
         mpStats,
         createGame,
+        openTable,
         joinGame,
         quickMatch,
         restoreActiveGame,

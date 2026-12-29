@@ -28,6 +28,7 @@ export type Route =
     | { name: 'follows'; code: string; tab: FollowTab }
     | { name: 'public' }
     | { name: 'room'; code: string }
+    | { name: 'table'; slug: string }
     | { name: 'daily' }
     | { name: 'bot' }
     | { name: 'friends' }
@@ -59,6 +60,8 @@ export const router = createRouter({
         { path: '/friends', name: 'friends', component: Screen },
         // Matching ignores case, so a hand-typed /r/xk7p2m lands too.
         { path: `/r/:code([${ROOM_CODE_ALPHABET}]{${ROOM_CODE_MIN},${ROOM_CODE_MAX}})`, name: 'room', component: Screen },
+        // A player's own table. The name part is made by table_slug (supabase/player-tables.sql).
+        { path: '/t/:slug([a-z0-9-]{1,40})', name: 'table', component: Screen },
         // /leaderboard/alltime, so a deep link can name the board it means.
         // /leaderboard/cup is the Mercy Cup's own board.
         { path: '/leaderboard/:tab(daily|weekly|alltime|cup)?', name: 'leaderboard', component: Screen },
@@ -85,6 +88,7 @@ export function toRoute(r: Pick<RouteLocationGeneric, 'name' | 'params'>): Route
     if (r.name === 'follows') return { name: 'follows', code: p.code!, tab: p.tab!.toLowerCase() as FollowTab }
     if (r.name === 'public' || r.name === 'daily' || r.name === 'bot' || r.name === 'friends') return { name: r.name }
     if (r.name === 'room') return { name: 'room', code: normalizeRoomCode(p.code!) }
+    if (r.name === 'table') return { name: 'table', slug: p.slug!.toLowerCase() }
     if (r.name === 'dare') return { name: 'dare', code: p.code!, date: p.date! }
     return { name: 'home' }
 }
@@ -98,6 +102,7 @@ export function routePath(route: Route): string {
     if (route.name === 'profileGames') return `/p/${route.code}/games`
     if (route.name === 'follows') return `/p/${route.code}/${route.tab}`
     if (route.name === 'room') return `/r/${route.code}`
+    if (route.name === 'table') return `/t/${route.slug}`
     if (route.name === 'dare') return `/d/${route.code}/${route.date}`
     if (route.name === 'badges' && route.badge) return `/badges/${route.badge}`
     if (route.name === 'home') return '/'
@@ -111,8 +116,8 @@ export function navigate(route: Route): Promise<unknown> {
     return router.push({ path: routePath(route), query: router.currentRoute.value.query })
 }
 
-// Pages BACK may return to. Never a room or a game: stepping back into /r/CODE
-// or /daily would rejoin or restart it.
+// Pages BACK may return to. Never a room or a game: stepping back into /r/CODE,
+// /t/NAME or /daily would rejoin or restart it.
 const BROWSING = new Set(['home', 'leaderboard', 'badges', 'changelog', 'profile', 'profileGames', 'follows', 'friends'])
 
 /**

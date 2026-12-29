@@ -78,6 +78,12 @@ describe('parseRoute', () => {
         expect(parseRoute('/r/xk7p2m')).toEqual({ name: 'room', code: 'XK7P2M' })
     })
 
+    it("maps /t/<name> to that player's table, lower-casing a typed link", () => {
+        expect(parseRoute('/t/Ali-K')).toEqual({ name: 'table', slug: 'ali-k' })
+        expect(routePath({ name: 'table', slug: 'ali-k' })).toBe('/t/ali-k')
+        expect(parseRoute('/t/ali/x')).toEqual({ name: 'home' })
+    })
+
     it('rejects a room code the server could never mint', () => {
         expect(parseRoute('/r/ABC')).toEqual({ name: 'home' })
         expect(parseRoute('/r/AB01')).toEqual({ name: 'home' })

@@ -6,7 +6,7 @@
  * Event dictionary (all custom, snake_case, params are GA4-safe):
  *   page_view          { page_title, page_path }  — virtual, per screen
  *   mp_room_created    { rules, visibility }
- *   mp_room_joined     { method: created|code|link|quick_match|restore|live }
+ *   mp_room_joined     { method: created|code|link|quick_match|restore|live|table }
  *   mp_join_failed     { reason: <server message>|ws_closed_<code>|timeout|unknown, attempt: 1|2 }
  *   mp_restore_expired {}  — a stored room was gone on reload. Expected, not a
  *                            failure: rooms are GC'd once empty. Kept out of
@@ -20,6 +20,8 @@
  *   mp_room_left       { phase: lobby|playing|finished, seconds_in_room }
  *   mp_lobby_rescue_taken { players }  — a solo waiter moved to a room that
  *                            already had company, instead of leaving
+ *   table_link_sent    { from: table|early|result } - a player's permanent link, or a friend calling the host
+ *   table_bots_while_waiting {} - a friend came before the host and went to play bots
  *   mp_spectate_start  {}
  *   mp_spectate_end    { seconds }
  *   mp_spectate_rematch_joined {}

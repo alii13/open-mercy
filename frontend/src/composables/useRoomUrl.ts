@@ -5,14 +5,16 @@ import { PUBLIC_TABLE_RULES } from '../utils/publicTable'
 interface RoomStore {
     currentGame: { room_code: string; status: string } | null
     isPublicRoom: boolean
+    table: { slug: string } | null
     loading: boolean
     leaveGame(): unknown
-    restoreActiveGame(urlCode?: string): Promise<boolean>
+    restoreActiveGame(urlCode?: string, urlTable?: string): Promise<boolean>
     joinGame(code: string, via: 'link'): Promise<unknown>
+    openTable(slug: string): Promise<unknown>
     quickMatch(mode: typeof PUBLIC_TABLE_RULES): Promise<unknown>
 }
 
-const isRoomRoute = (r: Route) => r.name === 'public' || r.name === 'room'
+const isRoomRoute = (r: Route) => r.name === 'public' || r.name === 'room' || r.name === 'table'
 
 // Leaving clears the room at once, but the trip home is a navigation that
 // lands a moment later. Leaving a hand swaps the game view for the lobby, which
@@ -23,7 +25,8 @@ let headingHome = false
 function roomPath(mp: RoomStore): string | null {
     const g = mp.currentGame
     if (!g) return null
-    return routePath(mp.isPublicRoom ? { name: 'public' } : { name: 'room', code: g.room_code })
+    if (mp.isPublicRoom) return routePath({ name: 'public' })
+    return routePath(mp.table ? { name: 'table', slug: mp.table.slug } : { name: 'room', code: g.room_code })
 }
 
 /**
@@ -61,15 +64,24 @@ export function useRoomUrl(mp: RoomStore) {
 
 /**
  * Enter the room the URL names: the stored room after a reload, else the room
- * from an invite link, or a seat at the public table. Home when that fails.
+ * from an invite link, the player's table from its link, or a seat at the public table. Home when that fails.
  */
 export async function enterRoomUrl(r: Route, mp: RoomStore): Promise<void> {
     // `loading` covers a join still in flight: quickMatch backing out of a dealt
     // room remounts the lobby on /public, and a second entry would race it.
     if (headingHome || !isRoomRoute(r) || mp.currentGame || mp.loading) return
+    if (r.name === 'table') {
+        if (!(await mp.restoreActiveGame(undefined, r.slug))) await mp.openTable(r.slug)
+        goHomeUnlessSeated(r, mp)
+        return
+    }
     const code = r.name === 'room' ? r.code : undefined
     if (!(await mp.restoreActiveGame(code))) {
         await (code ? mp.joinGame(code, 'link') : mp.quickMatch(PUBLIC_TABLE_RULES))
     }
-    if (!mp.currentGame && router.currentRoute.value.path === routePath(r)) void router.replace('/')
+    goHomeUnlessSeated(r, mp)
+}
+
+function goHomeUnlessSeated(r: Route, mp: RoomStore) {
+    if (!mp.currentGame && router.currentRoute.value.path.toLowerCase() === routePath(r).toLowerCase()) void router.replace('/')
 }

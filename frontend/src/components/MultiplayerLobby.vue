@@ -81,8 +81,14 @@
       <!-- Dead invite/room code: rooms close when everyone leaves, so a stale
            link can never succeed — offer escape hatches instead of a retry trap. -->
       <div v-if="roomEnded" class="room-ended-card" role="alert">
-        <h2 class="room-ended-title">THIS ROOM HAS ENDED</h2>
-        <p class="room-ended-sub">Rooms close when everyone leaves. Start a fresh one or jump into a live match.</p>
+        <template v-if="roomEnded === 'table'">
+          <h2 class="room-ended-title">NO TABLE AT THIS LINK</h2>
+          <p class="room-ended-sub">Check the link with your friend, or play now.</p>
+        </template>
+        <template v-else>
+          <h2 class="room-ended-title">THIS ROOM HAS ENDED</h2>
+          <p class="room-ended-sub">Rooms close when everyone leaves. Start a fresh one or jump into a live match.</p>
+        </template>
         <div class="room-ended-actions">
           <Button variant="primary" size="md" block :disabled="mpStore.loading" @click="handleCreateGame">
             {{ mpStore.loading ? 'CREATING...' : 'CREATE A NEW ROOM' }}
@@ -361,6 +367,7 @@
         @fallback="loungeFailed = true"
         @leave="showLeaveConfirm = true"
         @share="shareInvite"
+        @bots="playBotsUntilHostComes"
       />
 
       <!-- Waiting room — after creating, before starting -->
@@ -371,8 +378,10 @@
           A game just ended here - you're in for the next one.
         </p>
         <div class="room-code-card">
-          <span class="room-code-label">ROOM CODE</span>
-          <span class="room-code-value">{{ mpStore.roomCode }}</span>
+          <template v-if="!mpStore.table">
+            <span class="room-code-label">ROOM CODE</span>
+            <span class="room-code-value">{{ mpStore.roomCode }}</span>
+          </template>
           <div class="room-code-actions">
             <!-- The one invite affordance: the native share sheet where it
                  exists (phones), the clipboard elsewhere. -->
@@ -729,6 +738,7 @@ import Button from './ui/Button.vue'
 import VoiceMicCluster from './game/VoiceMicCluster.vue'
 import type { StackingMode } from '../utils/gameRules'
 import { siteOrigin } from '../utils/siteOrigin'
+import { tableUrl } from '../utils/tableLink'
 
 const emit = defineEmits<{
   (e: 'playLocal', mode: StackingMode): void
@@ -850,17 +860,18 @@ const gameStore = useGameStore()
 
 const showJoinModal = ref(false)
 // A join hit a room the server no longer knows — show the ended card, not a retry trap.
-const roomEnded = ref(false)
+const roomEnded = ref<'room' | 'table' | null>(null)
 const showLeaveConfirm = ref(false)
 /** The 3D table could not start (no WebGL, an asset failed): use the list. */
 const loungeFailed = ref(false)
 // The table takes the whole screen, top bar included: LEAVE is the way out. The bar stays
 // until the table's code has arrived, so a slow download never leaves a blank page.
 const loungeLoaded = ref(false)
-// Someone who joins a private room just as its game ends keeps the list: the
-// others are on the result screen, not at the table.
+// Someone who joins a plain private room just as its game ends keeps the list: the
+// others are on the result screen, not at the table. A player's own table brings
+// them back to it.
 const atTable = computed(() => !!mpStore.currentGame && (mpStore.gameStatus === 'waiting' || mpStore.loungeShow)
-  && (mpStore.isPublicRoom || !mpStore.ghostInFinishedGame) && !loungeFailed.value)
+  && (mpStore.isPublicRoom || !!mpStore.table || !mpStore.ghostInFinishedGame) && !loungeFailed.value)
 const showSignOutConfirm = ref(false)
 const editingName = ref(false)
 const editTarget = ref<'room' | null>(null)
@@ -882,7 +893,8 @@ onMounted(preloadCardImages)
 watch(currentRoute, async (r) => {
   if (r.name === 'room' && !mpStore.currentGame) joinCode.value = r.code
   await enterRoomUrl(r, mpStore)
-  if (r.name === 'room' && !mpStore.currentGame && mpStore.error === 'Room not found') roomEnded.value = true
+  if (r.name === 'room' && !mpStore.currentGame && mpStore.error === 'Room not found') roomEnded.value = 'room'
+  if (r.name === 'table' && !mpStore.currentGame && mpStore.error === 'Table not found') roomEnded.value = 'table'
 }, { immediate: true })
 
 // Speaker button per seat: host cuts the mic room-wide, others mute locally.
@@ -948,7 +960,7 @@ const currentModeDesc = computed(
 )
 
 async function handleCreateGame() {
-  roomEnded.value = false
+  roomEnded.value = null
   await mpStore.createGame(selectedStackingMode.value)
 }
 
@@ -999,13 +1011,13 @@ const tableView = computed(() => publicTableView(live.joinable.value, live.loade
 // open it starts a new House table.
 async function handleTakeSeat() {
     if (mpStore.loading) return
-    roomEnded.value = false
+    roomEnded.value = null
     await mpStore.quickMatch(PUBLIC_TABLE_RULES)
 }
 
 async function joinGame() {
   if (mpStore.loading) return
-  roomEnded.value = false
+  roomEnded.value = null
 
   // Reject a bad code here instead of letting the server's route miss it: that
   // path answers with a bare 404, which the browser reports as an anonymous
@@ -1022,7 +1034,7 @@ async function joinGame() {
     showJoinModal.value = false
     joinCode.value = ''
   }
-  if (!result && mpStore.error === 'Room not found') roomEnded.value = true
+  if (!result && mpStore.error === 'Room not found') roomEnded.value = 'room'
 }
 
 async function startGame() {
@@ -1034,6 +1046,14 @@ async function startGame() {
 async function playBotInstead() {
   const mode = mpStore.stackingMode
   await mpStore.leaveGame()
+  emit('playLocal', mode)
+}
+
+// A friend at a table whose host is not there yet. The room tells them when the host sits down.
+async function playBotsUntilHostComes() {
+  const mode = mpStore.stackingMode
+  track('table_bots_while_waiting')
+  await mpStore.leaveGame({ back: true })
   emit('playLocal', mode)
 }
 
@@ -1296,11 +1316,14 @@ const canNativeShare = typeof navigator !== 'undefined' && !!navigator.share
 
 /** Native share sheet where it exists (the mobile path); copy-link elsewhere. */
 async function shareInvite() {
+  if (mpStore.table) track('table_link_sent', { from: 'table' })
   if (navigator.share) {
     try {
       await navigator.share({
         title: 'Open Mercy',
-        text: 'Sit down - the game starts the moment you join.',
+        text: mpStore.table
+          ? `Come and play cards at ${mpStore.isHost ? 'my' : `${mpStore.tableHost}'s`} table.`
+          : 'Sit down - the game starts the moment you join.',
         url: inviteUrl(),
       })
       return
@@ -1314,6 +1337,7 @@ async function shareInvite() {
 }
 
 function inviteUrl() {
+  if (mpStore.table) return tableUrl(mpStore.table.slug)
   return new URL(routePath({ name: 'room', code: mpStore.roomCode }), siteOrigin()).toString()
 }
 

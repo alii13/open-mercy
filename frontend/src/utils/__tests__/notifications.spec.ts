@@ -46,6 +46,12 @@ describe('notification lines', () => {
         expect(notificationEntries([note('a', { kind: 'message' }), note('b', { kind: 'message' })], () => true)).toHaveLength(2)
     })
 
+    it('opens your table while a friend may still be there, and their profile after', () => {
+        const visit = [note('a', { kind: 'table', data: { slug: 'ali' } })]
+        expect(KINDS.table!.to(visit, ctx())).toEqual({ name: 'table', slug: 'ali' })
+        expect(KINDS.table!.to(visit, ctx({ now: Date.parse(AT) + 31 * 60_000 }))).toEqual({ name: 'profile', code: 'a-code' })
+    })
+
     it('joins the room while the invite lives, and the profile after', () => {
         const invite = [note('a', { kind: 'invite', data: { room: 'ABCD12' } })]
         const later = ctx({ now: Date.parse(AT) + 11 * 60_000 })

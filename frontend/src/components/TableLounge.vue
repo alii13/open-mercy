@@ -12,7 +12,7 @@
  * the deal and SHOW NO MERCY, then the game view takes over. Loaded on demand,
  * so three.js never weighs on the lobby bundle.
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, h, onMounted, onUnmounted, ref, render, watch } from 'vue'
 import gsap from 'gsap'
 import { useMultiplayerStore } from '../stores/multiplayerStore'
 import { useAuthStore } from '../stores/authStore'
@@ -27,12 +27,15 @@ import QuickChat from './QuickChat.vue'
 import Avatar from './Avatar.vue'
 import Modal from './ui/Modal.vue'
 import VoiceMicCluster from './game/VoiceMicCluster.vue'
-import { openAccountModal } from '../composables/useAccountModal'
+import { openAccountModal, openRename } from '../composables/useAccountModal'
+import { sendText } from '../utils/dailyDare'
+import { tableUrl } from '../utils/tableLink'
+import { track as trackEvent } from '../utils/analytics'
 import { siTelegram, siWhatsapp, siX } from 'simple-icons'
-import { Check, Copy, Ellipsis, PhoneOff, Share, Share2, UserMinus, UserPlus, X, Volume1, Volume2, VolumeX } from 'lucide-vue-next'
+import { Check, Copy, Ellipsis, Pencil, PhoneOff, Share, Share2, UserMinus, UserPlus, X, Volume1, Volume2, VolumeX } from 'lucide-vue-next'
 
 const props = defineProps<{ copied?: boolean; inviteUrl?: string }>()
-const emit = defineEmits<{ fallback: []; leave: []; share: [] }>()
+const emit = defineEmits<{ fallback: []; leave: []; share: []; bots: [] }>()
 const mp = useMultiplayerStore()
 const auth = useAuthStore()
 const voice = useVoiceStore()
@@ -59,6 +62,26 @@ const canStart = computed(() => !isPublic.value && mp.isHost && here.value.lengt
 const alone = computed(() => !isPublic.value && here.value.length === 1)
 const hostId = computed(() => mp.currentGame?.host_id ?? '')
 const hostName = computed(() => here.value.find((p) => p.userId === hostId.value)?.name ?? 'the host')
+
+// ---- A player's own table: the same room behind a link that never changes.
+const rulesLine = computed(() => `${mp.stackingMode.charAt(0).toUpperCase()}${mp.stackingMode.slice(1)} rules`)
+const tableTitle = computed(() => (mp.isHost ? 'YOUR TABLE' : `${mp.tableHost.toUpperCase()}'S TABLE`))
+const tableCount = computed(() => (here.value.length === 1 ? 'Only you so far' : `${here.value.length} here`))
+/** A friend is here before the host. */
+const early = computed(() => !!mp.table && !mp.isHost && !here.value.some((p) => p.userId === hostId.value))
+/** The lines under the table: the host's link while alone, or a seated friend's welcome. */
+const say = computed(() => (!mp.table || early.value || secs.value !== null ? null
+    : !mp.isHost ? 'welcome' : alone.value ? 'link' : null))
+/** A guest still carries a made-up name, so their tag asks for the real one. */
+const nameless = computed(() => !!mp.table && !mp.isHost && auth.isAnonymous)
+const hostMessaged = ref<'shared' | 'copied' | null>(null)
+
+async function messageHost() {
+    if (!mp.table) return
+    hostMessaged.value = await sendText(`I'm at your table. Come and deal! ${tableUrl(mp.table.slug)}`)
+    if (hostMessaged.value) trackEvent('table_link_sent', { from: 'early' })
+}
+
 const canNativeShare = typeof navigator !== 'undefined' && !!navigator.share
 /** Phones: the tray holding voice, sound and LEAVE is up. */
 const trayOpen = ref(false)
@@ -83,12 +106,13 @@ function shareFromTray(e: MouseEvent) {
     share(e)
 }
 
+/** The room code, or the link at a player's own table, where the code means nothing. */
 function copyCode() {
     // No clipboard API on plain-http pages and some in-app browsers: fall through to the toast.
-    ;(navigator.clipboard?.writeText(mp.roomCode) ?? Promise.reject(new Error('no clipboard'))).then(() => {
+    ;(navigator.clipboard?.writeText(mp.table ? tableUrl(mp.table.slug) : mp.roomCode) ?? Promise.reject(new Error('no clipboard'))).then(() => {
         codeCopied.value = true
         setTimeout(() => { codeCopied.value = false }, 1500)
-    }, () => toast(`Room code ${mp.roomCode}`))
+    }, () => toast(mp.table ? tableUrl(mp.table.slug) : `Room code ${mp.roomCode}`))
 }
 
 // ---- Share. Phones open their own share sheet (WhatsApp, Instagram, Messages
@@ -156,14 +180,17 @@ function refreshTags() {
         lounge.setTag(id, isPublic.value ? {} : {
             host: id === hostId.value,
             action: id === me || mp.isHost || voice.voiceUserIds.has(id),
+            edit: id === me && nameless.value,
         })
+        const icon = lounge.players.get(id)!.tagEl.querySelector('.tag-edit')!
+        render(id === me && nameless.value ? h(Pencil, { size: 14, strokeWidth: 2, role: 'img', 'aria-label': 'Change your name' }) : null, icon)
     }
 }
 
 function onTagTap(e: Event) {
     const id = (e.target as Element | null)?.closest<HTMLElement>('[data-id]')?.dataset.id
     if (!id || isPublic.value) return
-    if (id === auth.user?.id) { openAccountModal(); return }
+    if (id === auth.user?.id) { (nameless.value ? openRename : openAccountModal)(); return }
     // The rank map is plain, not reactive: read it as the sheet opens.
     rankSeen.value = globalRanks.has(id)
     person.value = id
@@ -427,7 +454,7 @@ async function showtime() {
     gsap.to(track, { volume: 0, duration: 1.2, ease: 'sine.inOut', overwrite: true, onComplete: () => track.pause() })
     const names = here.value.map((p) => p.name.toUpperCase())
     tapeNames.value = names.map((n) => `${n}  ·  `).join('').repeat(4)
-    tapeTable.value = `${isPublic.value ? 'PUBLIC TABLE' : `ROOM ${mp.roomCode}`}  ·  ${names.length} PLAYERS  ·  7 CARDS EACH  ·  `.repeat(4)
+    tapeTable.value = `${isPublic.value ? 'PUBLIC TABLE' : mp.table ? `${mp.tableHost.toUpperCase()}'S TABLE` : `ROOM ${mp.roomCode}`}  ·  ${names.length} PLAYERS  ·  7 CARDS EACH  ·  `.repeat(4)
     // The game view must never wait on a stuck animation.
     const cap = setTimeout(() => { mp.loungeShow = false }, 9000)
     try {
@@ -479,7 +506,7 @@ onMounted(async () => {
             artUrl: (name) => arts[`../assets/cards-webp/${name}.webp`] ?? '',
             badgeUrl: (file) => badges[`../assets/badges/${file}.svg`] ?? '',
             reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-            ...(isPublic.value ? {} : { feltLine: `ROOM ${mp.roomCode}  ·  THE HOST DEALS` }),
+            ...(isPublic.value ? {} : { feltLine: `${mp.table ? `${mp.tableHost.toUpperCase()}'S TABLE` : `ROOM ${mp.roomCode}`}  ·  THE HOST DEALS` }),
         })
         // Left the room while the table was still loading: free it straight away.
         if (unmounted) { l.dispose(); return }
@@ -535,7 +562,7 @@ onMounted(async () => {
         overlayEl.value?.removeEventListener('click', onTagTap)
         overlayEl.value?.removeEventListener('keydown', onTagKey)
     })
-    offs.push(watch(() => [mp.isHost, voice.voiceUserIds, hostId.value], refreshTags))
+    offs.push(watch(() => [mp.isHost, voice.voiceUserIds, hostId.value, nameless.value], refreshTags))
     offs.push(mp.onLounge(apply))
     offs.push(watch(here, syncPlayers, { deep: true }))
     offs.push(watch(() => mp.lastChat, (c) => { if (c) lounge?.emote(c.userId, c.text) }))
@@ -565,13 +592,17 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="ptl" :class="{ coaching, shake: shaking, 'ptl--room': !isPublic }">
+  <div class="ptl" :class="{ coaching, shake: shaking, 'ptl--room': !isPublic, 'ptl--own': mp.table, 'ptl--early': early }">
     <canvas ref="canvasEl" class="ptl-world" />
     <div ref="overlayEl" class="ptl-labels" />
     <div class="ptl-vignette" aria-hidden="true" />
 
     <header class="ptl-hud ptl-top">
-      <div>
+      <div v-if="mp.table" class="ptl-whose">
+        <h1 class="ptl-name" :class="{ 'ptl-name--long': tableTitle.length > 14 }">{{ tableTitle }}</h1>
+        <p class="ptl-sub">{{ tableCount }} · {{ rulesLine }}</p>
+      </div>
+      <div v-else>
         <p class="ptl-eyebrow">{{ isPublic ? 'PUBLIC TABLE' : `ROOM ${mp.roomCode}` }}<span class="ptl-rules"> · {{ rules }}</span></p>
         <p class="ptl-count"><b>{{ here.length }}</b> AT THE TABLE <small>/ {{ seats }}</small></p>
       </div>
@@ -599,8 +630,28 @@ onUnmounted(() => {
       <li v-for="t in toasts" :key="t.id" class="ptl-toast">{{ t.text }}<b v-if="t.n > 1" class="ptl-toast-n">+{{ t.n - 1 }}</b></li>
     </ol>
 
+    <div v-if="say" class="ptl-say" :class="`ptl-say--${say}`" role="status">
+      <template v-if="say === 'link'">
+        <p class="ptl-say-main ptl-link"><span>open-mercy.com/</span><wbr><b>t/{{ mp.table?.slug }}</b></p>
+        <p class="ptl-say-sub">Send it once. It works every time.</p>
+      </template>
+      <template v-else>
+        <p class="ptl-say-main">You're in. {{ mp.tableHost }} deals when ready.</p>
+        <p v-if="nameless" class="ptl-say-sub ptl-say-sub--lg">Tap your name so friends know it's you.</p>
+      </template>
+    </div>
+
+    <section v-if="early" class="ptl-early">
+      <h2 class="ptl-early-title">{{ mp.tableHost }} isn't here yet</h2>
+      <p class="ptl-early-sub">Play bots while you wait. We'll tell you when {{ mp.tableHost }} sits down.</p>
+      <button class="ptl-early-cta" type="button" @click="emit('bots')">PLAY BOTS FOR NOW</button>
+      <button class="ptl-early-link" type="button" @click="messageHost">
+        {{ hostMessaged === 'copied' ? 'Message copied' : `Message ${mp.tableHost}` }}
+      </button>
+    </section>
+
     <footer class="ptl-hud ptl-bottom">
-      <p class="ptl-hint" :class="{ 'ptl-hint--seen': !coaching || trayOpen || shareTray }"><em>Drag your card</em> move · <em>Tap a player</em> flick · <em>Tap the deck</em> draw</p>
+      <p v-if="!mp.table" class="ptl-hint" :class="{ 'ptl-hint--seen': !coaching || trayOpen || shareTray }"><em>Drag your card</em> move · <em>Tap a player</em> flick · <em>Tap the deck</em> draw</p>
       <div class="ptl-actions">
         <!-- The small controls. A private room on a wide screen lifts them to
              the top right, out of the way of the one big button. -->
@@ -664,7 +715,7 @@ onUnmounted(() => {
             <button class="ptl-pill" type="button" @click="copyCode">
               <Check v-if="codeCopied" :size="16" :stroke-width="2" aria-hidden="true" />
               <Copy v-else :size="16" :stroke-width="2" aria-hidden="true" />
-              {{ codeCopied ? 'CODE COPIED' : 'COPY CODE' }}
+              {{ mp.table ? (codeCopied ? 'LINK COPIED' : 'COPY LINK') : codeCopied ? 'CODE COPIED' : 'COPY CODE' }}
             </button>
           </div>
           <button
@@ -686,12 +737,12 @@ onUnmounted(() => {
         <button v-else-if="canStart" class="ptl-primary ptl-cta" type="button" :disabled="secs !== null" @click="start">
           START GAME ({{ here.length }})
         </button>
-        <button v-else-if="alone" class="ptl-primary ptl-cta ptl-share-trigger" type="button" :aria-expanded="!!shareAt" @click="share">
+        <button v-else-if="alone && !early" class="ptl-primary ptl-cta ptl-share-trigger" type="button" :aria-expanded="!!shareAt" @click="share">
           <Check v-if="copied" :size="16" :stroke-width="2" aria-hidden="true" />
           <UserPlus v-else :size="16" :stroke-width="2" aria-hidden="true" />
           {{ copied ? 'LINK COPIED' : 'INVITE FRIENDS' }}
         </button>
-        <p v-else-if="!isPublic && secs === null" class="ptl-primary ptl-status" role="status">
+        <p v-else-if="!isPublic && secs === null && (!mp.table || mp.isHost)" class="ptl-primary ptl-status" role="status">
           {{ mp.isHost ? 'Waiting for players to join' : `Waiting for ${hostName} to start` }}
         </p>
       </div>
@@ -718,7 +769,7 @@ onUnmounted(() => {
         <button class="ptl-leave" type="button" @click="notNow">NOT NOW</button>
       </div>
     </div>
-    <QuickChat />
+    <QuickChat v-if="!early" />
 
     <div v-if="shareAt" class="ptl-share" :style="shareAt">
       <a
@@ -885,6 +936,152 @@ onUnmounted(() => {
   font-size: var(--text-sm);
   letter-spacing: 0.08em;
   color: var(--text-muted);
+}
+
+.ptl-top > .ptl-whose {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+}
+
+.ptl-name {
+  margin: 0;
+  text-wrap: balance;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 30px;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.ptl-name--long {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.ptl-sub {
+  margin: var(--spacing-1) 0 0;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+
+/* Under the table: on phones just above quick chat, on wide screens above the big button. */
+.ptl-say {
+  position: absolute;
+  inset-inline: var(--spacing-4);
+  bottom: calc(max(var(--spacing-8), env(safe-area-inset-bottom)) + 56px + var(--spacing-6));
+  font-family: var(--font-body);
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+}
+
+.ptl-say-main {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  color: var(--text-primary);
+}
+
+.ptl-link {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  user-select: all;
+}
+
+.ptl-link span {
+  white-space: nowrap;
+}
+
+.ptl-link b {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ptl-say-sub {
+  margin: var(--spacing-1) 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+
+.ptl-say-sub--lg {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+/* A friend who came before the host. */
+.ptl-early {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  bottom: max(var(--spacing-6), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 420px;
+  margin-inline: auto;
+  padding-inline: var(--spacing-4);
+  font-family: var(--font-body);
+}
+
+/* Darkens the table where the words cross it, on wide and short screens. */
+.ptl-early::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--spacing-16)) -100vw calc(-1 * var(--spacing-12));
+  z-index: -1;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.86) var(--spacing-16));
+  pointer-events: none;
+}
+
+.ptl-early-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 30px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.ptl-early-sub {
+  margin: var(--spacing-2) 0 var(--spacing-4);
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--text-secondary);
+}
+
+.ptl-early-cta {
+  min-height: 56px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-alert);
+  font-family: var(--font-display);
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  cursor: pointer;
+}
+
+.ptl-early-link {
+  align-self: center;
+  min-height: 44px;
+  margin-top: var(--spacing-2);
+  padding: 0 var(--spacing-4);
+  border: 0;
+  background: none;
+  font-family: var(--font-body);
+  font-size: 16px;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .ptl-clock {
@@ -1593,6 +1790,70 @@ onUnmounted(() => {
   letter-spacing: 0.1em;
 }
 
+.ptl-labels :deep(.tag b),
+.ptl-labels :deep(.tag em) {
+  text-transform: uppercase;
+}
+
+.ptl-labels :deep(.tag-edit) {
+  display: none;
+}
+
+/* At a player's own table a tag is one line: the name, then who they are. */
+.ptl--own .ptl-labels :deep(.tag) {
+  flex-direction: row;
+  gap: var(--spacing-2);
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-concrete-light);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ptl--own .ptl-labels :deep(.tag small) {
+  display: none;
+}
+
+.ptl--own .ptl-labels :deep(.tag b),
+.ptl--own .ptl-labels :deep(.tag em) {
+  padding: 0;
+  background: none;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* The title already says whose table it is. */
+.ptl--own .ptl-labels :deep(.tag.you em) {
+  display: none;
+}
+
+.ptl--own .ptl-labels :deep(.tag b) {
+  color: var(--color-hazard);
+}
+
+.ptl--own .ptl-labels :deep(.tag em) {
+  color: var(--color-neon-blue);
+}
+
+/* A made-up name asks to be changed. */
+.ptl--own .ptl-labels :deep(.tag.edit) {
+  min-height: 44px;
+  padding: 0 var(--spacing-3);
+}
+
+.ptl--own .ptl-labels :deep(.tag.edit .tag-chips) {
+  display: none;
+}
+
+.ptl--own .ptl-labels :deep(.tag.edit .tag-edit) {
+  display: inline-flex;
+  color: var(--color-hazard);
+}
+
 /* A tag that does something on tap: a pointer, and a hit area taller than the pill. */
 .ptl-labels :deep(.tag.action) {
   cursor: pointer;
@@ -1697,6 +1958,42 @@ onUnmounted(() => {
     bottom: calc(150px + env(safe-area-inset-bottom));
   }
 
+  /* The lines under the table sit where the toasts were. */
+  .ptl--own .ptl-feed {
+    top: calc(env(safe-area-inset-top) + 88px);
+    bottom: auto;
+  }
+
+  .ptl-say {
+    bottom: calc(96px + 44px + var(--spacing-8));
+  }
+
+  /* A short phone has no room under the table: the lines sit between chat and more,
+     or, for a friend with no button below, beside share. */
+  @media (max-height: 720px) {
+    .ptl-say {
+      inset-inline: calc(var(--spacing-3) + 44px + var(--spacing-2));
+      bottom: 96px;
+    }
+
+    .ptl-say--welcome {
+      inset-inline: var(--spacing-4) calc(var(--spacing-4) + 48px + var(--spacing-2));
+      bottom: max(var(--spacing-3), env(safe-area-inset-bottom));
+      text-align: start;
+      text-wrap: pretty;
+    }
+
+    .ptl-say-main {
+      font-size: 16px;
+      line-height: 22px;
+    }
+
+    .ptl-say-sub {
+      font-size: 14px;
+      line-height: 20px;
+    }
+  }
+
   .ptl-bottom {
     flex-direction: column;
     align-items: flex-end;
@@ -1749,6 +2046,26 @@ onUnmounted(() => {
     bottom: 96px;
     width: 44px;
     min-height: 44px;
+  }
+
+  /* Before the host comes the two buttons own the bottom: the room controls go up beside sound. */
+  .ptl--early .ptl-share-side {
+    display: none;
+  }
+
+  .ptl--early .ptl-whose {
+    padding-inline-end: calc(44px + var(--spacing-2));
+  }
+
+  .ptl--early .ptl-more {
+    top: calc(env(safe-area-inset-top) + var(--spacing-4));
+    right: calc(var(--spacing-4) + 44px + var(--spacing-2));
+    bottom: auto;
+  }
+
+  .ptl--room.ptl--early .ptl-tools {
+    top: calc(env(safe-area-inset-top) + var(--spacing-4) + 44px + var(--spacing-2));
+    bottom: auto;
   }
 
   .ptl--room .ptl-cta {

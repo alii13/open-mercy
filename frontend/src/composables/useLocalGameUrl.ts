@@ -10,7 +10,7 @@ interface LocalGame {
 const isGameRoute = (name: string) => name === 'daily' || name === 'bot'
 // A room's entry is taken over too: PLAY VS BOT INSTEAD leaves the room and starts
 // the game in one tick, and pushing would keep the room in back-history.
-const replacesEntry = (name: string) => isGameRoute(name) || name === 'room' || name === 'public'
+const replacesEntry = (name: string) => isGameRoute(name) || name === 'room' || name === 'table' || name === 'public'
 
 /** The URL of the local game on screen, or null in the lobby. */
 export function localGamePath(game: LocalGame): string | null {

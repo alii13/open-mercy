@@ -69,7 +69,8 @@
 
 <script setup lang="ts">
 import { ArrowUpRight, Camera, Pencil } from 'lucide-vue-next'
-import { computed, nextTick, ref } from 'vue'
+import { closeAccountModal, renameOnly } from '../../composables/useAccountModal'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import Avatar from '../Avatar.vue'
 import { useAuthStore } from '../../stores/authStore'
 import { useMultiplayerStore } from '../../stores/multiplayerStore'
@@ -99,8 +100,12 @@ function startEdit() {
   error.value = ''
   draft.value = authStore.username && authStore.username !== 'Player' ? authStore.username : ''
   editing.value = true
-  void nextTick(() => inputEl.value?.focus())
+  void nextTick(() => {
+    inputEl.value?.focus()
+    if (renameOnly.value) inputEl.value?.select()
+  })
 }
+onMounted(() => { if (renameOnly.value) startEdit() })
 
 function cancel() {
   editing.value = false
@@ -138,6 +143,7 @@ async function save() {
   cancel()
   // Only once the profile took the name, or the seat and the profile disagree.
   if (mpStore.currentGame) await mpStore.updateMyName(name)
+  if (renameOnly.value) closeAccountModal()
 }
 </script>
 

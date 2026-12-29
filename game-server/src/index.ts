@@ -19,6 +19,7 @@ import { cleanLoungeAct, LOUNGE_FACES, LOUNGE_TABLE, type LoungeAct } from '../.
 import { shortCache } from './shortCache'
 import { rateKey } from './rateKey'
 import { sendRoomInvite } from './invites'
+import { clearsTable, guestLeft, noGuests, someoneSat, type TableGuests, type TableInfo, type TableRow } from './table'
 import { deleteSubscription, pushConfigured, saveSubscription, sendNudges, type PushEnv } from './push'
 import { appleRevokeConfigured, revokeAppleTokens, type AppleEnv } from './appleRevoke'
 import { chatFrame, type RecentChat } from './tableChat'
@@ -162,6 +163,23 @@ async function withCheckIns(env: Env, cupId: number, round: number, rows: CupEma
     return rows.map(r => ({ ...r, checkedIn: byId.get(r.user_id) }))
 }
 
+/** The placement lottery: which candidate for this code answers this edge fastest. */
+async function closestCandidate(env: Env, code: string, hint?: string): Promise<{ i: number; ms: number }> {
+    const timings = await Promise.all(
+        Array.from({ length: CANDIDATES }, async (_, i) => {
+            const stub = candidateStub(env, code, i, hint)
+            // First probe pays cold creation; the second measures the
+            // settled worker→DO path.
+            await stub.fetch('https://do/probe')
+            const t1 = Date.now()
+            await stub.fetch('https://do/probe')
+            return { i, ms: Date.now() - t1 }
+        })
+    )
+    timings.sort((a, b) => a.ms - b.ms)
+    return timings[0]!
+}
+
 /** Find which lottery candidate holds the active room, if any. */
 async function locateRoom(env: Env, code: string): Promise<DurableObjectStub | null> {
     const probes = Array.from({ length: CANDIDATES }, async (_, i) => {
@@ -243,19 +261,7 @@ export default {
             const opts = await req.json<{ public?: boolean; stackingMode?: string }>().catch(() => ({} as { public?: boolean; stackingMode?: string }))
             const stackingMode: StackingMode = isStackingMode(opts.stackingMode) ? opts.stackingMode : 'official'
             const code = generateRoomCode()
-            const timings = await Promise.all(
-                Array.from({ length: CANDIDATES }, async (_, i) => {
-                    const stub = candidateStub(env, code, i, hint)
-                    // First probe pays cold creation; the second measures the
-                    // settled worker→DO path.
-                    await stub.fetch('https://do/probe')
-                    const t1 = Date.now()
-                    await stub.fetch('https://do/probe')
-                    return { i, ms: Date.now() - t1 }
-                })
-            )
-            timings.sort((a, b) => a.ms - b.ms)
-            const winner = timings[0]!
+            const winner = await closestCandidate(env, code, hint)
             await candidateStub(env, code, winner.i).fetch('https://do/activate', {
                 method: 'POST',
                 body: JSON.stringify({ code, hostUserId: creator.userId, stackingMode, isPublic: !!opts.public }),
@@ -264,6 +270,37 @@ export default {
                 await directoryStub(env).fetch('https://do/dir-register', { method: 'POST', body: JSON.stringify({ code }) })
             }
             return withCors(Response.json({ code, placementMs: winner.ms }), req)
+        }
+
+        // Open a player's own table: the one a link names, or the caller's with
+        // no slug. Opening one that is already open joins what is there.
+        if (req.method === 'POST' && url.pathname === '/tables/open') {
+            if (await over(env.JOIN_LIMITER, ip)) return withCors(new Response('too many requests', { status: 429 }), req)
+            const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
+            const visitor = await verifySupabaseToken(token, env)
+            if (!visitor) return withCors(new Response('unauthorized', { status: 401 }), req)
+            const opts = await req.json<{ slug?: unknown; stackingMode?: unknown }>().catch(() => null)
+            const slug = typeof opts?.slug === 'string' ? opts.slug.slice(0, 64) : null
+            try {
+                const [row] = await serviceRpc<TableRow[]>(env, 'open_table', {
+                    p_visitor: visitor.userId, p_slug: slug, p_mode: isStackingMode(opts?.stackingMode) ? opts.stackingMode : null,
+                })
+                // A blocked visitor hears what a wrong link says: nobody is told they are blocked.
+                if (!row || row.blocked) return withCors(new Response('no such table', { status: 404 }), req)
+                const slot = row.slot ?? await serviceRpc<number>(env, 'set_table_slot', {
+                    p_host: row.host, p_slot: (await closestCandidate(env, row.code, hint)).i,
+                })
+                const byHost = row.host === visitor.userId
+                const opened = await candidateStub(env, row.code, slot).fetch('https://do/table-open', {
+                    method: 'POST', body: JSON.stringify({ row, byHost }),
+                })
+                if (!opened.ok) throw new Error(`table-open ${opened.status}`)
+                return withCors(Response.json({ code: row.code, slug: row.slug, hostName: row.host_name, mine: byHost }), req)
+            } catch (err) {
+                // No service key, or player-tables.sql has not run: the client falls back to a plain room.
+                console.log('table not opened', String(err))
+                return withCors(new Response('unavailable', { status: 503 }), req)
+            }
         }
 
         if (url.pathname === '/health') {
@@ -411,6 +448,8 @@ interface RoomRecord {
     voiceMeetingId?: string
     /** Set on a Mercy Cup table: who sits, which table, when it deals. */
     cup?: CupTableInfo
+    /** Set on a player's own permanent table (table.ts). */
+    table?: TableInfo
 }
 
 interface RosterEntry {
@@ -826,6 +865,18 @@ export class GameRoomDO {
         return true
     }
 
+    /** Back to an empty table: whoever is connected keeps their seat, and people who left give theirs up. */
+    private async clearGame(): Promise<Record<string, RosterEntry>> {
+        this.game = null
+        this.seq++
+        await this.ctx.storage.put('game', { game: null, seq: this.seq })
+        const sockets = new Set(this.roomSockets().map(x => x.userId))
+        const roster = (await this.ctx.storage.get<Record<string, RosterEntry>>('roster')) ?? {}
+        for (const id of Object.keys(roster)) if (!sockets.has(id)) delete roster[id]
+        await this.ctx.storage.put('roster', roster)
+        return roster
+    }
+
     /**
      * A finished public game goes back to the lounge: the result clears,
      * whoever is still connected keeps their seat, people who left give theirs
@@ -834,13 +885,7 @@ export class GameRoomDO {
      * and everyone here already has.
      */
     private async nextHand(): Promise<void> {
-        this.game = null
-        this.seq++
-        await this.ctx.storage.put('game', { game: null, seq: this.seq })
-        const sockets = new Set(this.roomSockets().map(x => x.userId))
-        const roster = (await this.ctx.storage.get<Record<string, RosterEntry>>('roster')) ?? {}
-        for (const id of Object.keys(roster)) if (!sockets.has(id)) delete roster[id]
-        await this.ctx.storage.put('roster', roster)
+        const roster = await this.clearGame()
         const house = await this.houseSeats()
         for (const [id, seat] of Object.entries(house)) {
             if (leavesTable(seat)) {
@@ -916,6 +961,70 @@ export class GameRoomDO {
         await this.armTurnGrace()
         await this.armHouse()
         await this.touchGc()
+    }
+
+    // --- A player's own table (table.ts) ---
+
+    /** Someone came to the table's link. Creates the room, or readies the one that is here. */
+    private async openTable(row: TableRow, byHost: boolean): Promise<void> {
+        const existing = await this.ctx.storage.get<RoomRecord>('room')
+        await this.loadGame()
+        const lastGone = Math.max(-Infinity, ...this.goneAt.values())
+        const clears = !!existing && clearsTable({
+            phase: this.roomStatus(), connected: this.humanCount(), byHost, goneFor: Date.now() - lastGone,
+        })
+        const room: RoomRecord = existing ?? {
+            code: row.code, createdAt: Date.now(), hostUserId: row.host, stackingMode: row.mode, isPublic: false,
+        }
+        if (clears) {
+            const { gcAt, resultsAt } = await this.getTimers()
+            await this.putTimers({ gcAt, resultsAt })
+            await this.clearGame()
+        }
+        const newRules = byHost && this.roomStatus() === 'lobby' && room.stackingMode !== row.mode
+        if (newRules) room.stackingMode = row.mode
+        room.table = { slug: row.slug, hostName: row.host_name }
+        await this.ctx.storage.put('room', room)
+        this.roomIsPublic = false
+        await this.touchGc()
+        if (!clears && !newRules) return
+        for (const { ws, userId } of this.roomSockets()) this.send(ws, await this.snapshotFor(userId))
+        await this.broadcastPresence()
+    }
+
+    /** Tells the host or the friends who wait for them, in the background: a table never waits on it. */
+    private tellTable(fn: string, room: RoomRecord, visitor?: string, details = true): void {
+        this.ctx.waitUntil(serviceRpc(this.env, fn, {
+            p_host: room.hostUserId,
+            ...(visitor ? { p_visitor: visitor } : {}),
+            ...(details ? { p_code: room.code, p_players: this.humanCount(), p_mode: room.stackingMode } : {}),
+        }).catch(err => console.log(`${fn} failed`, String(err))))
+    }
+
+    private async tableGuests(): Promise<TableGuests> {
+        return (await this.ctx.storage.get<TableGuests>('tableGuests')) ?? noGuests()
+    }
+
+    private async tableSat(room: RoomRecord, userId: string, hostHere: boolean): Promise<void> {
+        const sat = someoneSat(await this.tableGuests(), userId, { isHost: userId === room.hostUserId, hostHere })
+        await this.ctx.storage.put('tableGuests', sat.guests)
+        if (sat.tellHost) this.tellTable('table_visit', room, userId)
+        if (sat.hostMet) this.tellTable('table_visit_over', room, undefined, false)
+        for (const friend of sat.callBack) this.tellTable('table_ready', room, friend)
+    }
+
+    /** A friend left the table, or their last connection closed. */
+    private async tableLeft(ws: WebSocket, back = false): Promise<void> {
+        const tag = ws.deserializeAttachment() as SocketTag
+        if (!tag || !('userId' in tag)) return
+        const room = await this.ctx.storage.get<RoomRecord>('room')
+        if (!room?.table || tag.userId === room.hostUserId) return
+        const others = this.roomSockets(ws)
+        if (others.some(s => s.userId === tag.userId)) return
+        const hostHere = others.some(s => s.userId === room.hostUserId)
+        const left = guestLeft(await this.tableGuests(), tag.userId, { back, hostHere })
+        await this.ctx.storage.put('tableGuests', left.guests)
+        if (left.takeBack) this.tellTable('table_visit_over', room, tag.userId, false)
     }
 
     // --- Mercy Cup tables (cup.ts) and the director (cupDirector.ts) ---
@@ -1144,6 +1253,12 @@ export class GameRoomDO {
                 return new Response('ok')
             }
 
+            case '/table-open': {
+                const { row, byHost } = await req.json<{ row: TableRow; byHost: boolean }>()
+                await this.openTable(row, byHost)
+                return new Response('ok')
+            }
+
             // --- The cup director (this DO under the reserved '!cup' name) ---
             case '/cup-tick': {
                 if (Date.now() - this.lastCupTick < 10_000) return new Response('soon')
@@ -1316,6 +1431,15 @@ export class GameRoomDO {
                 await this.broadcastCup(room)
                 return
             }
+            // The code of a table never changes, so a block has to hold here too,
+            // not only at the link. A check that cannot run lets them in.
+            if (room.table && verified.userId !== room.hostUserId
+                && await serviceRpc<boolean>(this.env, 'table_blocked', { p_host: room.hostUserId, p_visitor: verified.userId }).catch(() => false)) {
+                this.send(ws, { t: 'error', code: 'room-not-found' })
+                ws.close(1011, 'room gone')
+                return
+            }
+            const hostHere = this.roomSockets(ws).some(s => s.userId === room.hostUserId)
             const roster = (await this.ctx.storage.get<Record<string, RosterEntry>>('roster')) ?? {}
             // The seat rules live in seats.ts: a seated player always gets
             // back in, a public table stays open to strangers until it deals,
@@ -1356,7 +1480,7 @@ export class GameRoomDO {
             // Activity resets the GC clock.
             await this.touchGc()
 
-            this.send(ws, { t: 'hello', roomCode: room.code, userId: verified.userId, hostUserId: room.hostUserId, isPublic: room.isPublic })
+            this.send(ws, { t: 'hello', roomCode: room.code, userId: verified.userId, hostUserId: room.hostUserId, isPublic: room.isPublic, table: room.table })
             await this.broadcastPresence(roster)
             // Catch the joiner up — lobby state or a running game.
             await this.loadGame()
@@ -1364,6 +1488,7 @@ export class GameRoomDO {
             // A reconnecting current player cancels their grace clock.
             await this.armTurnGrace()
             if (room.cup) await this.cupArrived(room)
+            if (room.table) await this.tableSat(room, verified.userId, hostHere)
             return
         }
 
@@ -1398,6 +1523,7 @@ export class GameRoomDO {
                     await this.ctx.storage.put('roster', roster)
                     await this.dropSpot(tag.userId)
                 }
+                await this.tableLeft(ws, msg.back === true)
                 ws.close(1000, 'left')
                 return
             }
@@ -1413,6 +1539,10 @@ export class GameRoomDO {
                     const seated = this.game?.engine.players.find(p => p.id === tag.userId)
                     if (seated) seated.name = name
                     await this.saveGame()
+                    const room = await this.ctx.storage.get<RoomRecord>('room')
+                    if (room?.table && room.hostUserId === tag.userId) {
+                        await this.ctx.storage.put('room', { ...room, table: { ...room.table, hostName: name } })
+                    }
                 }
                 await this.broadcastPresence(roster)
                 return
@@ -1492,9 +1622,13 @@ export class GameRoomDO {
 
             case 'lounge': {
                 // The 3D table: relay a rebuilt act to the rest of the table,
-                // only in the lobby. Never the raw frame.
+                // only while people are at it: the lobby, and a player's own
+                // table after a game, where they wait for the host's next deal.
+                // Never the raw frame.
                 await this.loadGame()
-                if (this.roomStatus() !== 'lobby') return
+                const atTable = this.roomStatus() === 'lobby'
+                    || (this.roomStatus() === 'finished' && !!(await this.ctx.storage.get<RoomRecord>('room'))?.table)
+                if (!atTable) return
                 const act = cleanLoungeAct(msg.act)
                 if (!act) {
                     this.send(ws, { t: 'error', code: 'bad-message' })
@@ -1672,12 +1806,14 @@ export class GameRoomDO {
 
     async webSocketClose(ws: WebSocket) {
         this.markGone(ws)
+        await this.tableLeft(ws)
         await this.broadcastPresence(undefined, ws)
         await this.armTurnGrace(ws)
     }
 
     async webSocketError(ws: WebSocket) {
         this.markGone(ws)
+        await this.tableLeft(ws)
         await this.broadcastPresence(undefined, ws)
         await this.armTurnGrace(ws)
     }

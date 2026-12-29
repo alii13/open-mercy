@@ -33,6 +33,8 @@ export interface RoomInvite {
     /** How many were in the room when the invite was sent, and its rules. */
     players: number | null
     mode: string | null
+    /** 'table': they came to my table. 'ready': the host I am waiting for sat down. Absent before player-tables.sql. */
+    kind?: 'invite' | 'table' | 'ready'
     created_at: string
 }
 
@@ -92,7 +94,8 @@ export const useInviteStore = defineStore('invites', () => {
         const invite = invites.value.find(i => i.id === id)
         invites.value = invites.value.filter(i => i.id !== id)
         // Answered here, so the same invite in the inbox is not news either.
-        if (invite) void useNotificationStore().markRead(n => n.kind === 'invite' && n.actor_id === invite.from_user && n.data.room === invite.room_code)
+        if (invite) void useNotificationStore().markRead(n => n.actor_id === invite.from_user
+            && (invite.kind === 'table' ? n.kind === 'table' : n.kind === 'invite' && n.data.room === invite.room_code))
         if (unavailable.value) return
         try {
             // Guarded like the read: on a merely-stale token this refreshes and
@@ -124,6 +127,12 @@ export const useInviteStore = defineStore('invites', () => {
                 'postgres_changes',
                 { event: 'INSERT', schema: 'public', table: 'room_invites', filter: `to_user=eq.${userId}` },
                 () => { void refresh({ force: true }) },
+            )
+            // A friend who leaves my table, or comes back to it, changes the row they already have.
+            .on(
+                'postgres_changes',
+                { event: 'UPDATE', schema: 'public', table: 'room_invites', filter: `to_user=eq.${userId}` },
+                (change) => { if (!(change.new as { seen_at?: string | null }).seen_at) void refresh({ force: true }) },
             )
         channel = ch
         // Read again on a successful join: a row inserted while the socket
