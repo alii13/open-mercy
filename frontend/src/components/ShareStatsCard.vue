@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <Transition name="ssc-modal">
-      <div v-if="open" class="ssc-overlay" @click.self="$emit('close')">
+      <div v-if="open" class="ssc-overlay" @click.self="$emit('close')" @keydown.esc="$emit('close')">
         <div class="ssc-modal" role="dialog" aria-modal="true" aria-label="Share your stats">
           <h3 class="ssc-title">SHARE YOUR STATS</h3>
           <canvas ref="canvasEl" width="600" height="400" class="ssc-preview"></canvas>

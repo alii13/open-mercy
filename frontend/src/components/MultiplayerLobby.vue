@@ -41,7 +41,7 @@
             <ChevronDown class="chip-edit-icon" :stroke-width="2" aria-hidden="true" />
           </button>
           <div v-if="accountOpen" class="menu-scrim" aria-hidden="true" @click="closeAccount" />
-          <div v-if="accountOpen" class="account-menu" role="menu">
+          <div v-if="accountOpen" class="account-menu" role="menu" data-back>
             <div class="menu-who" role="none">
               <Avatar :uid="authStore.user?.id" :name="authStore.username" :size="36" />
               <span class="menu-who-text">
@@ -625,9 +625,10 @@
           v-if="showJoinModal"
           class="modal-overlay"
           @click.self="showJoinModal = false"
+          @keydown.esc="showJoinModal = false"
         >
-          <div class="join-modal">
-            <h2 class="join-modal-title">JOIN GAME</h2>
+          <div class="join-modal" role="dialog" aria-modal="true" aria-labelledby="join-modal-title">
+            <h2 id="join-modal-title" class="join-modal-title">JOIN GAME</h2>
             <p class="join-modal-desc">Enter the 6-character room code</p>
 
             <!-- The old placeholder was ABC123, which taught the exact typo that

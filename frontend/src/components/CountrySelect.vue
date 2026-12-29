@@ -16,7 +16,7 @@
 
     <div v-if="open" class="cs-scrim" @click="open = false"></div>
 
-    <div v-if="open" ref="menuEl" class="cs-menu">
+    <div v-if="open" ref="menuEl" class="cs-menu" data-back>
       <div class="cs-search">
         <Search :size="14" :stroke-width="2" aria-hidden="true" />
         <input

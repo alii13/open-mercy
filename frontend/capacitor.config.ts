@@ -8,6 +8,10 @@ const config: CapacitorConfig = {
   // before the page draws: the app's black, not a white flash.
   backgroundColor: '#0a0a0b',
   plugins: {
+    // Light clock and icons over the app's black, whatever theme the phone uses.
+    SystemBars: { style: 'DARK' },
+    // Android draws a notification's small icon as a flat shape in one colour.
+    LocalNotifications: { smallIcon: 'ic_stat_cards', iconColor: '#ff2a2a' },
     // Google, plus Apple on iOS, where Apple requires it beside Google. The
     // other providers stay out of the binary (their SDKs are not bundled).
     SocialLogin: {

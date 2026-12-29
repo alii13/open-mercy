@@ -1,5 +1,8 @@
 apply plugin: 'com.android.application'
 
+// The apps share one version number, and the Xcode project holds it (vite.config.ts reads it there too).
+def appVersion = (file('../../ios/App/App.xcodeproj/project.pbxproj').text =~ /MARKETING_VERSION = ([\d.]+);/)[0][1]
+
 android {
     namespace = "com.openmercy.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -8,7 +11,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "0.1.0"
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +19,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // The upload key lives outside the repo. Without these two set, a release build comes out unsigned.
+    def uploadKey = System.getenv('OPEN_MERCY_UPLOAD_KEY')
+    if (uploadKey) {
+        signingConfigs {
+            upload {
+                storeFile file(uploadKey)
+                storePassword System.getenv('OPEN_MERCY_UPLOAD_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('OPEN_MERCY_UPLOAD_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (uploadKey) signingConfig signingConfigs.upload
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

@@ -6,7 +6,7 @@
  * fresh copy along with the subscription; that is how tonight's message can
  * say "your 4-day streak" truthfully.
  *
- * The iPhone app plans its reminders on the phone instead (useAppReminders.ts);
+ * The iPhone and Android apps plan their reminders on the phone instead (useAppReminders.ts);
  * the exports here cover both, so the screens do not care which one it is.
  */
 import { computed, ref } from 'vue'
@@ -14,7 +14,7 @@ import { Capacitor } from '@capacitor/core'
 import { useRetentionStore } from '../stores/retentionStore'
 import { track } from '../utils/analytics'
 import { needsHomeScreen } from '../utils/reminderAsk'
-import { appPermission, appRemindersOn, disableAppReminders, enableAppReminders, inIPhoneApp, planAppReminders } from './useAppReminders'
+import { appPermission, appRemindersOn, disableAppReminders, enableAppReminders, inApp, planAppReminders } from './useAppReminders'
 
 const GAME_SERVER = (import.meta.env.VITE_GAME_SERVER_URL as string | undefined) || 'https://uno-game-server.shekhaliul44.workers.dev'
 
@@ -36,8 +36,8 @@ const webPermission = ref<NotificationPermission | null>(remindersSupported() ? 
 const webOn = ref(false)
 
 /** null where reminders are unsupported. */
-export const reminderPermission = computed(() => (inIPhoneApp ? appPermission.value : webPermission.value))
-export const remindersOn = computed(() => (inIPhoneApp ? appRemindersOn.value : webOn.value))
+export const reminderPermission = computed(() => (inApp ? appPermission.value : webPermission.value))
+export const remindersOn = computed(() => (inApp ? appRemindersOn.value : webOn.value))
 
 let keyRequest: Promise<string | null> | null = null
 
@@ -92,7 +92,7 @@ async function currentSubscription(): Promise<PushSubscription | null> {
  * browser prompt needs the click's user activation, so it goes first.
  */
 export async function enableReminders(): Promise<'on' | 'denied' | 'failed'> {
-    if (inIPhoneApp) return enableAppReminders()
+    if (inApp) return enableAppReminders()
     try {
         const permission = await Notification.requestPermission()
         webPermission.value = permission
@@ -116,7 +116,7 @@ export async function enableReminders(): Promise<'on' | 'denied' | 'failed'> {
 }
 
 export async function disableReminders(): Promise<void> {
-    if (inIPhoneApp) return disableAppReminders()
+    if (inApp) return disableAppReminders()
     try {
         const sub = await currentSubscription()
         if (sub) {
@@ -135,7 +135,7 @@ export async function disableReminders(): Promise<void> {
  * load (`checkKey`), also re-subscribe if the server's key was rotated.
  */
 export async function syncReminders(opts: { checkKey?: boolean } = {}): Promise<void> {
-    if (inIPhoneApp) return planAppReminders()
+    if (inApp) return planAppReminders()
     if (!remindersSupported() || Notification.permission !== 'granted') return
     try {
         let sub = await currentSubscription()

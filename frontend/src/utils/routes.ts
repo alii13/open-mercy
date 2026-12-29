@@ -120,6 +120,11 @@ export function navigate(route: Route): Promise<unknown> {
 // /t/NAME or /daily would rejoin or restart it.
 const BROWSING = new Set(['home', 'leaderboard', 'badges', 'changelog', 'profile', 'profileGames', 'follows', 'friends'])
 
+/** A page to read, not a game, a room or a table. */
+export function isMenuPage(name: unknown): boolean {
+    return BROWSING.has(String(name))
+}
+
 /**
  * The in-app page BACK should return to, or null to go home instead. Every
  * leaderboard tab is its own history entry, so an earlier tab of the board
@@ -128,7 +133,7 @@ const BROWSING = new Set(['home', 'leaderboard', 'badges', 'changelog', 'profile
 export function backTarget(previous: string | null | undefined, current?: string): string | null {
     if (!previous) return null
     const name = String(router.resolve(previous).name)
-    if (!BROWSING.has(name)) return null
+    if (!isMenuPage(name)) return null
     if (name === 'leaderboard' && current && router.resolve(current).name === 'leaderboard') return null
     return previous
 }
