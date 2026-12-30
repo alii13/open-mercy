@@ -134,7 +134,8 @@ final class BelowStatusBarViewController: UIViewController {
     /// Home and the game screens, by their paths in frontend/src/utils/routes.ts.
     static func canSwipeBack(from path: String) -> Bool {
         let path = path.lowercased()
-        return !["/", "/bot", "/daily", "/public"].contains(path) && !path.hasPrefix("/r/")
+        return !["/", "/bot", "/daily", "/public"].contains(path)
+            && !path.hasPrefix("/r/") && !path.hasPrefix("/t/")
     }
 
     override var childForStatusBarStyle: UIViewController? { bridgeViewController }
