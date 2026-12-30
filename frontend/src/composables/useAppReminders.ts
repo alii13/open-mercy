@@ -12,6 +12,7 @@ import type { LocalNotificationsPlugin } from '@capacitor/local-notifications'
 import { useRetentionStore } from '../stores/retentionStore'
 import { reminderHour } from '@reminderHours'
 import type { PlannedReminder } from '../utils/appReminderPlan'
+import { markReminderAnswered } from '../utils/reminderAsk'
 import { track } from '../utils/analytics'
 
 export const inApp = Capacitor.isNativePlatform()
@@ -108,13 +109,6 @@ export const appRemindersOn = ref(false)
 /** The hour reminders go out: when the player usually plays. */
 export const usualReminderHour = computed(() => reminderHour(useRetentionStore().usualHour ?? new Date().getHours()))
 
-/** "7 PM", or "19:00" where the phone is set to 24 hours. */
-export function hourLabel(hour: number): string {
-    const d = new Date(2000, 0, 1, hour)
-    const h12 = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12
-    return d.toLocaleTimeString(undefined, h12 ? { hour: 'numeric' } : { hour: '2-digit', minute: '2-digit' })
-}
-
 async function plan(): Promise<void> {
     if (!phone) return
     const { display } = await phone.checkPermissions()
@@ -189,7 +183,7 @@ export function planAppReminders(): Promise<void> {
     return planning
 }
 
-/** Raises the phone's permission prompt, which iOS shows once ever, so only ever call this from a tap that asked for it. */
+/** Raises the phone's permission prompt, which iOS shows once ever, so only ever call this after a finished game or from the switch in settings. */
 export async function enableAppReminders(): Promise<'on' | 'denied' | 'failed'> {
     if (!phone) return 'failed'
     try {
@@ -207,6 +201,30 @@ export async function enableAppReminders(): Promise<'on' | 'denied' | 'failed'> 
     } catch (err) {
         console.warn('reminders: enable failed', err)
         return 'failed'
+    }
+}
+
+/** Long enough to see who won before the prompt covers it. */
+const ASK_DELAY_MS = 2000
+
+/**
+ * Asks after a finished game, with nothing but the phone's own prompt. The
+ * returned call takes it back for a player who moves on first. A no is final:
+ * Android would show the prompt a second time.
+ */
+export function askAfterGame(mode: 'sp' | 'mp'): () => void {
+    let gone = false
+    const timer = setTimeout(async () => {
+        if (!phone) return
+        const { display } = await phone.checkPermissions()
+        if (gone || display === 'denied' || document.visibilityState !== 'visible') return
+        // Up to Android 12 the phone allows notifications from the start and has no prompt to show.
+        if (display !== 'granted') track('reminder_ask_shown', { mode })
+        if (await enableAppReminders() === 'denied') markReminderAnswered()
+    }, ASK_DELAY_MS)
+    return () => {
+        gone = true
+        clearTimeout(timer)
     }
 }
 
