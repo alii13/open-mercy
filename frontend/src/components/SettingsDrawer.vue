@@ -105,7 +105,7 @@
 
             <!-- iPhone tab: no push here, only in the home-screen app -->
             <section v-if="reminderPermission === null && reminderNeedsHomeScreen && reminderAvailable" class="settings-section">
-              <h3 class="section-title">REMINDERS</h3>
+              <h3 class="section-title">NOTIFICATIONS</h3>
               <p class="hint">
                 On iPhone, reminders work from the home-screen app: tap Share, then Add to Home Screen. It starts fresh, so
                 {{ auth.isAnonymous ? 'save your stats first and sign in there' : 'sign in there' }} to keep your account.
@@ -114,28 +114,27 @@
 
             <!-- Reminders: hidden where the browser cannot take push, or the game server has it off -->
             <section v-if="reminderPermission !== null && (inApp || reminderAvailable)" class="settings-section">
-              <h3 class="section-title">REMINDERS</h3>
+              <h3 class="section-title">NOTIFICATIONS</h3>
               <div class="row">
-                <span class="row-label row-label--wide">TODAY'S DEAL</span>
+                <p class="hint hint--wide">
+                  {{ reminderPermission === 'denied'
+                    ? inApp ? 'Notifications are off for Open Mercy. Turn them on in your phone\'s settings.' : 'Notifications are blocked for this site in your browser settings.'
+                    : reminderFailed
+                      ? 'Could not turn notifications on. Try again in a moment.'
+                      : inApp ? 'Only on days you haven\'t played, around your usual hour. If a streak is about to end, you get one more late in the evening.' : 'One reminder a day, at the hour you usually play.' }}
+                </p>
                 <button
                   class="mute-btn"
                   type="button"
                   :class="{ muted: !remindersOn }"
                   :disabled="reminderPermission === 'denied' || reminderBusy"
                   :aria-pressed="remindersOn"
-                  aria-label="Daily reminder"
+                  aria-label="Notifications"
                   @click="toggleReminders"
                 >
                   {{ remindersOn ? 'ON' : 'OFF' }}
                 </button>
               </div>
-              <p class="hint">
-                {{ reminderPermission === 'denied'
-                  ? inApp ? 'Notifications are off for Open Mercy. Turn them on in your phone\'s settings.' : 'Notifications are blocked for this site in your browser settings.'
-                  : reminderFailed
-                    ? 'Could not turn reminders on. Try again in a moment.'
-                    : inApp ? 'Only on days you haven\'t played, around your usual hour. If a streak is about to end, you get one more late in the evening.' : 'One reminder a day, at the hour you usually play.' }}
-              </p>
             </section>
 
             <!-- Help -->
@@ -318,8 +317,12 @@ function onMusicVolume(e: Event) {
   margin-bottom: 0.85rem;
 }
 
-.row-label--wide {
+.row .hint--wide {
   grid-column: 1 / 3;
+  margin: 0;
+  font-size: var(--text-xs);
+  letter-spacing: 0;
+  color: var(--text-secondary);
 }
 
 .row-label {
