@@ -56,6 +56,28 @@ describe('reminders in the apps', () => {
         expect(app.appPermission.value).toBe('default')
     })
 
+    it('asks with the phone\'s own prompt a moment after a game, unless the player has moved on', async () => {
+        const app = await setup('prompt')
+        const { shouldAskReminder } = await import('../../utils/reminderAsk')
+        vi.useFakeTimers()
+        try {
+            app.askAfterGame('sp')()
+            await vi.advanceTimersByTimeAsync(10_000)
+            expect(phone.requestPermissions).not.toHaveBeenCalled()
+            expect(shouldAskReminder('default')).toBe(true)
+
+            app.askAfterGame('sp')
+            await vi.advanceTimersByTimeAsync(1_000)
+            expect(phone.requestPermissions).not.toHaveBeenCalled()
+            await vi.advanceTimersByTimeAsync(1_000)
+            expect(phone.requestPermissions).toHaveBeenCalledTimes(1)
+            // Android would show its prompt again after one no.
+            expect(shouldAskReminder('default')).toBe(false)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it('schedules after a yes, and replaces the old plan each time', async () => {
         const app = await setup('granted')
         expect(await app.enableAppReminders()).toBe('on')
