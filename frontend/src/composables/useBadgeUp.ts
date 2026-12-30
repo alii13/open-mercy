@@ -11,12 +11,18 @@
 import { useAuthStore } from '../stores/authStore'
 import { useRetentionStore } from '../stores/retentionStore'
 import { supabase } from '../lib/supabase'
-import { badgeFor, pointsFromRetention, gameContribution, type GameContribution, type Badge } from '../utils/badges'
+import { POINT_WEIGHTS, badgeFor, pointsFromRetention, gameContribution, type GameContribution, type Badge } from '../utils/badges'
 import { currentPointsBoost } from './useAnnouncement'
+import { useRankTrophy } from './useRankTrophy'
+
+function preloadTrophy(): Promise<unknown> {
+    return Promise.all([import('../components/trophy/RankTrophy.vue'), import('../badges3d/trophyScene.js')]).catch(() => {})
+}
 
 export function useBadgeUp() {
     const authStore = useAuthStore()
     const retention = useRetentionStore()
+    const { owed } = useRankTrophy()
     let baselineServer: number | null = null
 
     /** Call at game start (signed-in only fetches; guests read retention live). */
@@ -29,6 +35,8 @@ export function useBadgeUp() {
             if (error) return
             const row = (data ?? [])[0] as { points: number } | undefined
             baselineServer = row ? Number(row.points) : 0
+            // One win away from a trophy: fetch it now, so it is ready when the game ends.
+            if (owed(baselineServer + POINT_WEIGHTS.win * 1.5)) void preloadTrophy()
         } catch {
             // Offline or function not installed — no self badge-up this game.
         }
@@ -58,5 +66,8 @@ export function useBadgeUp() {
         return a.tier > badgeFor(before).tier ? a : null
     }
 
-    return { snapshotBaseline, crossed }
+    /** The player's points with the games finished here added; null when they never loaded. */
+    const points = () => baselineServer
+
+    return { snapshotBaseline, crossed, points }
 }

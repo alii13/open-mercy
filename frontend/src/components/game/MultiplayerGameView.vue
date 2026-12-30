@@ -310,7 +310,7 @@
     />
 
     <GameOverModal
-      v-if="gameStatus === 'finished' && !opponentLeft && !showKO && !cup?.done && !mpStore.isViewer"
+      v-if="gameStatus === 'finished' && !opponentLeft && !showKO && !cup?.done && !mpStore.isViewer && (!rankTrophy || rankTrophy.hold)"
       :is-winner="isMpWinner"
       :winner-name="winnerName"
       :opponent-name="opponentDisplayName"
@@ -328,6 +328,7 @@
       :own-slug="ownSlug"
       :my-name="authStore.username"
       :waiting-friend="waitingFriend"
+      :no-asks="trophyGame"
       @go-to-table="goToMyTable"
       @stay="stayed = true"
       @rematch="handleGameOverPrimary"
@@ -437,6 +438,7 @@ import { useScreenSize } from '../../composables/useScreenSize'
 import { aimCopy, aimFor, seatWindow, turnRing } from '../../utils/turnAim'
 import { seatEl } from '../../utils/seatEl'
 import { useBadgeUp } from '../../composables/useBadgeUp'
+import { rankTrophy, useRankTrophy } from '../../composables/useRankTrophy'
 import type { Card, CardColor } from '../../types/card'
 import { canPlayCard } from '../../utils/gameRules'
 import { countByColor } from '../../utils/gameHelpers'
@@ -585,6 +587,19 @@ const drawStack = computed(() => currentGame.value?.draw_stack || 0)
 useStackEscalation(drawStack)
 const fx = useGameFx()
 const badgeUp = useBadgeUp()
+const { offer: offerTrophy, owed: trophyOwed } = useRankTrophy()
+/** This game earned the rank trophy, so its result screen asks for nothing else. */
+const trophyGame = ref(false)
+/** A guest's new rank gets its own screen (RankTrophy.vue), after the knocked-out moment if there is one. */
+function giveTrophy(hold: boolean) {
+  const points = badgeUp.points()
+  if (!showKO.value) { offerTrophy(points, { mode: 'mp', hold }); return }
+  const stop = watch(showKO, (on) => {
+    if (on) return
+    stop()
+    offerTrophy(points, { mode: 'mp', hold })
+  })
+}
 
 // Another seat's badge-up arrived over the wire — show it to this client too.
 watch(() => mpStore.lastBadgeUp, (b) => {
@@ -1192,8 +1207,13 @@ watch(gameStatus, (now, prev) => {
         unoCalls: s.unoCalls || 0,
         isBotGame: false,
       })
+      // A table that deals on, or a friend waiting elsewhere, comes first: the trophy waits
+      // until the player leaves, and the banner marks the moment.
+      const hold = mpStore.isPublicRoom || !!cup.value || !!tableOf.value || !!waitingFriend.value
+      trophyGame.value = trophyOwed(badgeUp.points()) !== null
+      if (trophyGame.value) giveTrophy(hold)
       if (nb) {
-        fx.emit('badgeUp', { name: myPlayer.value?.name ?? 'You', tier: nb.tier, self: true })
+        if (!trophyGame.value || hold) fx.emit('badgeUp', { name: myPlayer.value?.name ?? 'You', tier: nb.tier, self: true })
         mpStore.sendBadgeUp(nb.tier)
       }
     }

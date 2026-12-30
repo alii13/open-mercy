@@ -151,6 +151,21 @@
          stats, badges and profile link stay attached. -->
     <AccountModal v-if="authStore.isAuthenticated && accountStep" />
 
+    <!-- A guest's new rank: the medal on a trophy with a blank plate, engraved once they sign in. -->
+    <RankTrophy
+      v-if="authStore.isAuthenticated && rankTrophy && trophyOpen"
+      :trophy="rankTrophy"
+      :busy="trophyBusy"
+      :error="trophyError"
+      :covered="!!accountStep"
+      :in-room="!!mpStore.currentGame"
+      @google="signTrophyWithGoogle"
+      @email="signTrophyInModal"
+      @later="skipTrophy"
+      @done="trophyDone"
+      @profile="trophyProfile"
+    />
+
     <!-- Profile photo: opened from the profile page and the account menu. -->
     <PhotoSheet v-if="authStore.isAuthenticated && photoSheetOpen" @claim="claimForPhoto" />
 
@@ -171,7 +186,7 @@
 
     <!-- iPhone app: a newer version on the App Store. -->
     <AppUpdateSheet
-      v-if="appUpdate && !dare && localGameStore.gameState === 'LOBBY' && !inMpMatch"
+      v-if="appUpdate && !dare && !rankTrophy && localGameStore.gameState === 'LOBBY' && !inMpMatch"
       :kind="appUpdate.kind"
       :version="appUpdate.version"
       @update="openAppStore"
@@ -234,17 +249,17 @@
          It waits for the announcement check, and a visit that showed an
          announcement leaves the card for the next visit. -->
     <ReleaseCard
-      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementChecked && !announcementOffered && !announcementTookVisit && upcomingProbed && !cupAnnounceTookVisit"
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementChecked && !announcementOffered && !announcementTookVisit && upcomingProbed && !cupAnnounceTookVisit && !rankTrophy"
     />
 
     <!-- The live announcement (supabase/announcements.sql), same rules as the card. -->
     <AnnouncementModal
-      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementOffered && !cupAnnounceOpen"
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementOffered && !cupAnnounceOpen && !rankTrophy"
     />
 
     <!-- The next Mercy Cup, until its race closes: twice per device, on two different days. -->
     <CupAnnouncement
-      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && cupAnnounceOpen && upcoming"
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && cupAnnounceOpen && upcoming && !rankTrophy"
       :cup="upcoming"
       @close="cupAnnounceOpen = false"
     />
@@ -253,7 +268,7 @@
 
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
-import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent, type AsyncComponentLoader } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted, defineAsyncComponent, type AsyncComponentLoader } from 'vue'
 import { track, trackScreen } from './utils/analytics'
 import { Capacitor } from '@capacitor/core'
 import { APP_STORE_URL, checkForUpdate, dismissUpdate, type UpdateNeed } from './utils/appUpdate'
@@ -297,6 +312,11 @@ const ProfileGamesPage = defineAsyncComponent(() => import('./components/Profile
 const ChangelogPage = defineAsyncComponent(() => import('./components/ChangelogPage.vue'))
 const PhotoSheet = defineAsyncComponent(() => import('./components/PhotoSheet.vue'))
 const DareSheet = defineAsyncComponent(() => import('./components/DareSheet.vue'))
+// A trophy that cannot load gives way to the result screen it was standing in front of.
+const RankTrophy = defineAsyncComponent(() => Promise.race([
+  import('./components/trophy/RankTrophy.vue'),
+  new Promise<never>((_, fail) => setTimeout(() => fail(new Error('trophy timed out')), 8000)),
+]).catch((err) => { closeRankTrophy(); throw err }))
 const AppUpdateSheet = defineAsyncComponent(() => import('./components/AppUpdateSheet.vue'))
 const AccountModal = defineAsyncComponent(() => import('./components/account/AccountModal.vue'))
 // A game screen that fails to download must never leave a blank page: in a
@@ -338,7 +358,8 @@ import {
   takePhotoAfterClaim,
 } from './composables/usePhotoSheet'
 import { followWish, setFollowWish, useFollow } from './composables/useFollow'
-import { accountStep, closeAccountModal, openAccountModal, openClaim, type ClaimFrom } from './composables/useAccountModal'
+import { accountStep, claimingFrom, closeAccountModal, openAccountModal, openClaim, type ClaimFrom } from './composables/useAccountModal'
+import { closeRankTrophy, rankTrophy, useRankTrophy } from './composables/useRankTrophy'
 
 const authStore = useAuthStore()
 const {
@@ -608,6 +629,90 @@ watch(
 watch(accountStep, (step, was) => {
   if (was === 'claim' && step !== 'claim' && authStore.isAnonymous && !authStore.claimPending) setFollowWish(null)
 })
+
+// ---- The rank trophy (useRankTrophy, RankTrophy.vue).
+const { remember: rememberTrophy, settle: settleTrophy } = useRankTrophy()
+const trophyBusy = ref(false)
+const trophyError = ref('')
+const trophyOpen = ref(false)
+
+// Never over a hand being played, or behind an account step that is already open. One that waits
+// for the player to leave its table opens a beat after they have, so moving straight to another
+// table does not flash it.
+const trophyClear = computed(() => {
+  const t = rankTrophy.value
+  if (!t || !booted.value || localGameStore.gameState === 'PLAYING') return false
+  if (accountStep.value && !trophyOpen.value) return false
+  const room = mpStore.currentGame
+  return room ? !t.hold && room.status !== 'playing' : !(t.hold && mpStore.loading)
+})
+let trophyTimer: ReturnType<typeof setTimeout> | undefined
+watch(trophyClear, (clear) => {
+  clearTimeout(trophyTimer)
+  if (clear && rankTrophy.value?.hold) trophyTimer = setTimeout(() => { trophyOpen.value = true }, 600)
+  else trophyOpen.value = clear
+  trophyBusy.value = false
+  trophyError.value = ''
+}, { immediate: true })
+onUnmounted(() => clearTimeout(trophyTimer))
+
+// Signing in engraves it, whether that happened here, on Google's page or from an email link.
+watch(
+  () => [booted.value, authStore.user?.id, authStore.isAnonymous] as const,
+  ([ready]) => {
+    if (!ready) return
+    settleTrophy()
+    if (rankTrophy.value?.signed && trophyOpen.value && accountStep.value === 'claim') closeAccountModal()
+  },
+  { immediate: true },
+)
+
+// useLocalGameUrl also goes home when a game closes, and the later navigation wins, so wait
+// for it to start before going anywhere.
+async function leaveLocalGame() {
+  if (localGameStore.gameState === 'LOBBY') return
+  localGameStore.returnToLobby()
+  await nextTick()
+  await router.replace('/')
+}
+
+async function signTrophyWithGoogle() {
+  trophyBusy.value = true
+  trophyError.value = ''
+  rememberTrophy()
+  claimingFrom('rank')
+  const result = await authStore.linkGoogleIdentity()
+  if (result.success) return
+  trophyBusy.value = false
+  trophyError.value = 'Google sign-in is unavailable right now. Use an email instead.'
+}
+// The browser's back button can bring this page back from memory, still waiting for Google.
+const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) trophyBusy.value = false }
+onMounted(() => window.addEventListener('pageshow', onPageShow))
+onUnmounted(() => window.removeEventListener('pageshow', onPageShow))
+
+function signTrophyInModal() {
+  rememberTrophy()
+  openClaim('rank')
+}
+
+function skipTrophy() {
+  if (!rankTrophy.value?.signed) track('rank_trophy_skipped', { tier: rankTrophy.value?.tier })
+  closeRankTrophy({ keepSignIn: authStore.claimPending })
+}
+
+function trophyDone() {
+  const solo = rankTrophy.value?.mode === 'sp'
+  closeRankTrophy()
+  if (solo) startLocalGame()
+}
+
+async function trophyProfile() {
+  closeRankTrophy()
+  await leaveLocalGame()
+  const code = authStore.profile?.share_code
+  if (code) void navigate({ name: 'profile', code })
+}
 
 const guestLoading = ref(false)
 const guestError = ref<string | null>(null)

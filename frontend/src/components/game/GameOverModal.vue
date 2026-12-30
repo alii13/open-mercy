@@ -142,7 +142,7 @@
           </button>
         </div>
 
-        <div v-if="daily && !dare && !claimSpotlight && !reminderAsk && !appAsk && !rateAsk" class="daily-nudge">
+        <div v-if="daily && !dare && !reminderAsk && !appAsk && !rateAsk" class="daily-nudge">
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
               <Flame :size="14" :stroke-width="2" aria-hidden="true" />
@@ -182,7 +182,7 @@
           <button class="claim-nudge-btn" type="button" @click="onRateAskTap">RATE IT</button>
         </div>
 
-        <div v-if="reminderAsk && !claimSpotlight && !dare" class="daily-nudge">
+        <div v-if="reminderAsk && !dare" class="daily-nudge">
           <div class="daily-nudge-text">
             <span class="daily-nudge-title">
               <Bell :size="14" :stroke-width="2" aria-hidden="true" />
@@ -207,26 +207,11 @@
           </button>
         </div>
 
-        <!-- First win on this device: the claim pitch earns one prominent
-             moment - stats, streak and share card die with the guest session,
-             and right after a first win is when that costs something. Every
-             later game-over falls back to the quiet footer link. -->
-        <div v-if="claimSpotlight" class="claim-nudge">
-          <div class="claim-nudge-text">
-            <span class="claim-nudge-title">
-              <UserPlus :size="14" :stroke-width="2" aria-hidden="true" />
-              FIRST WIN LOGGED
-            </span>
-            <span class="claim-nudge-sub">It lives on this guest session only. Sign in to keep your stats, streak and share card.</span>
-          </div>
-          <button class="claim-nudge-btn" type="button" @click="$emit('upgrade-account')">SAVE MY STATS</button>
-        </div>
-
         <!-- Footer: small dismissible links, not heavy CTAs -->
         <div class="footer-links">
           <button v-if="atTable || tableOf" class="link-btn" @click="$emit('back-to-lobby')">Leave table</button>
           <button v-else-if="mode === 'sp' || canRematch" class="link-btn" @click="$emit('back-to-lobby')">Back to menu</button>
-          <button v-if="isAnonymous && !claimSpotlight" class="link-btn upgrade-link" @click="$emit('upgrade-account')">Save your stats <ArrowRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
+          <button v-if="isAnonymous" class="link-btn upgrade-link" @click="$emit('upgrade-account')">Save your stats <ArrowRight :size="14" :stroke-width="2" aria-hidden="true" /></button>
         </div>
         <a v-if="supportAsk" v-focus-ring class="support-badge" :href="SUPPORT_URL" target="_blank" rel="noopener" @click="track('support_tapped', { surface: 'game_over' })">
           <img src="/bmc/button-black.png" width="157" height="44" alt="Buy me a coffee to keep Open Mercy free (opens in a new tab)" />
@@ -261,7 +246,6 @@ import Avatar from '../Avatar.vue'
 import { sendText, shoutName } from '../../utils/dailyDare'
 import { tableUrl } from '../../utils/tableLink'
 import { generateShareImage, shareOrDownload } from '../../utils/shareImage'
-import { shouldSpotlightClaim, markClaimSpotlightShown } from '../../utils/claimSpotlight'
 import { track } from '../../utils/analytics'
 import { markReminderAnswered, markReminderAsked, reminderAskKind } from '../../utils/reminderAsk'
 import { APP_STORE_URL } from '../../utils/appUpdate'
@@ -297,6 +281,8 @@ const props = defineProps<{
   myName?: string
   /** Someone sat down at the viewer's own table during this game. */
   waitingFriend?: string | null
+  /** This game already asked for something, on a screen of its own. */
+  noAsks?: boolean
   /** One-line status under the CTA (e.g. "need 2 players"). */
   notice?: string | null
   /** The viewer was knocked out and watched the round end. */
@@ -356,31 +342,19 @@ onMounted(() => { if (props.mode === 'mp' && props.opponents?.length && !social.
 
 // At a friend's table the ask is the player's own link, and a friend waiting at
 // theirs comes before any ask. Those wait for another game, unmarked.
-const noAsks = !!props.tableOf || !!props.waitingFriend
-
-// First win on this device: one game-over where the claim CTA is loud.
-// Marked shown immediately - seen and ignored means quiet from then on.
-const claimSpotlight = ref(false)
-onMounted(() => {
-    // The dare card is this screen's one ask, and a practice win is not a win
-    // to save: either way the spotlight waits for the next win, unmarked.
-    claimSpotlight.value = !appReminderFirst && !noAsks && !props.dare && !props.practice && shouldSpotlightClaim(props.isAnonymous, props.isWinner)
-    if (claimSpotlight.value) {
-        markClaimSpotlightShown()
-        track('claim_spotlight_shown', {})
-    }
-})
+// The game that earned a guest the rank trophy has already asked once.
+const noAsks = !!props.tableOf || !!props.waitingFriend || !!props.noAsks
 
 const today = new Date().toISOString().slice(0, 10)
 
 // In the apps the phone's own notification prompt goes ahead of every other
 // ask, starting with the first finished game: most new players never open the
-// app a second day, so a later moment misses them. The claim and rating asks
-// wait for another game. Only a friend's dare result stays in front.
+// app a second day, so a later moment misses them. The rating ask waits for
+// another game. Only a friend's dare result stays in front.
 const appReminderFirst = inApp && !noAsks && !props.practice && !props.dare?.rival
     && reminderAskKind(reminderPermission.value, false) === 'ask'
 
-// The app card waits behind the claim spotlight and the dare.
+// The app card waits behind the dare.
 const appAsk = ref(false)
 const store = cardStore(deviceStore(navigator, window.matchMedia('(pointer: coarse)').matches), {
     userAgent: navigator.userAgent,
@@ -390,17 +364,17 @@ const store = cardStore(deviceStore(navigator, window.matchMedia('(pointer: coar
     googleLive: GOOGLE_PLAY_LIVE,
 })
 onMounted(() => {
-    appAsk.value = !claimSpotlight.value && !noAsks && !props.dare && shouldAskForApp(!!store, today)
+    appAsk.value = !noAsks && !props.dare && shouldAskForApp(!!store, today)
     if (!appAsk.value) return
     markAppAskShown(today)
     track('app_ask_shown', { mode: props.mode })
 })
 
-// The coffee link, quiet in the footer row, on one real win a day. The first
-// win belongs to the claim spotlight, and a public table deals on regardless.
+// The coffee link, quiet in the footer row, on one real win a day. A public
+// table deals on regardless.
 const supportAsk = ref(false)
 onMounted(() => {
-    supportAsk.value = props.isWinner && !props.practice && !props.atTable && !noAsks && !claimSpotlight.value
+    supportAsk.value = props.isWinner && !props.practice && !props.atTable && !noAsks
         && shouldShowSupportAfterWin(Capacitor.isNativePlatform(), today)
     if (!supportAsk.value) return
     markSupportShown(today)
@@ -425,7 +399,7 @@ onMounted(() => {
         reviewTimer = setTimeout(askForReview, 2000)
         return
     }
-    rateAsk.value = !claimSpotlight.value && !props.dare && shouldAskToRate(Capacitor.getPlatform() === 'ios', today)
+    rateAsk.value = !props.dare && shouldAskToRate(Capacitor.getPlatform() === 'ios', today)
     if (!rateAsk.value) return
     markRateAskShown(today)
     track('rate_ask_shown', { mode: props.mode })
@@ -438,8 +412,7 @@ function onRateAskTap() {
     window.open(APP_REVIEW_URL, '_blank')
 }
 
-// The reminder ask waits behind the claim spotlight, and only shows on a
-// deploy whose game server has reminders on.
+// The reminder ask only shows on a deploy whose game server has reminders on.
 // 'busy': subscribing can take several seconds on a slow link. 'ios': an
 // iPhone tab, where the only route to reminders is the home-screen app.
 const reminderAsk = ref<'ask' | 'ios' | 'busy' | 'on' | null>(null)
@@ -452,7 +425,7 @@ onMounted(async () => {
     }
     const kind = reminderAskKind(reminderPermission.value, reminderNeedsHomeScreen)
     // An iPhone tab is pointed at the App Store app, never at Add to Home Screen.
-    if (claimSpotlight.value || appAsk.value || rateAsk.value || noAsks || props.dare || !kind || (kind === 'ios' && !!store)) return
+    if (appAsk.value || rateAsk.value || noAsks || props.dare || !kind || (kind === 'ios' && !!store)) return
     if (!(await reminderKey())) return
     reminderAsk.value = kind
     markReminderAsked()

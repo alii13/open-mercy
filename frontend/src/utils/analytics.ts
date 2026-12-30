@@ -46,6 +46,10 @@
  *   rate_ask_shown     { mode: sp|mp } — iPhone app: a won game showed the Rate Open Mercy card
  *   rate_ask_tapped    { mode: sp|mp } — they tapped RATE IT (opens the App Store review page)
  *   rate_menu_tapped   {} — they tapped Rate Open Mercy in the lobby menu
+ *   rank_trophy_shown  { tier, mode: sp|mp, view: 3d|picture } — a guest's new rank on the trophy screen;
+ *                        sign-ups it starts are guest_claim_completed with from: rank
+ *   rank_trophy_skipped { tier } — "Not now"
+ *   rank_trophy_signed { tier } — the name was engraved after sign-in
  *   bot_defeated       { bot_id, rung: 1..8 }
  *   play_clicked       { method: guest }
  *   rename_suggestions_shown { count }  — a rename was refused and free names
@@ -149,7 +153,7 @@
  * Guest claim funnel. `method` on the completion is what makes the email and
  * Google paths comparable — the whole point of instrumenting them. `from` is
  * the button the claim started from (ClaimFrom in composables/useAccountModal.ts):
- *   lobby|menu|streak|result|cup|photo|account|follow
+ *   lobby|menu|streak|result|cup|photo|account|follow|rank
  *   guest_claim_started        { from }            — email form sent
  *   guest_claim_email_sent     {}                  — confirmation dispatched
  *   guest_claim_email_exists   {}                  — email belongs to someone else

@@ -25,14 +25,19 @@ export function openRename(): void {
 }
 
 /** The button a claim started from, for analytics. */
-export type ClaimFrom = 'lobby' | 'menu' | 'streak' | 'result' | 'cup' | 'photo' | 'account' | 'follow'
+export type ClaimFrom = 'lobby' | 'menu' | 'streak' | 'result' | 'cup' | 'photo' | 'account' | 'follow' | 'rank'
 
 const CLAIM_FROM_KEY = 'om_claim_from'
 let openedFrom: ClaimFrom | null = null
 
 export function openClaim(from: ClaimFrom): void {
-    openedFrom = from
+    claimingFrom(from)
     openAccountModal('claim')
+}
+
+/** For a button that starts the sign-in itself, without the claim step. */
+export function claimingFrom(from: ClaimFrom): void {
+    openedFrom = from
 }
 
 /**

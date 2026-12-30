@@ -2,14 +2,14 @@
  * The 3D tier medals: each badge SVG extruded layer by layer into metal and enamel, set on a
  * medal disc, lit by a baked studio, with a per-tier charm (glow, particles) and a sweeping shine.
  * Built and tuned in a standalone lab; this is that engine, unchanged, behind createMedalStage.
- * three is imported here only, so it loads with the badges screen and not with the app.
+ * three is imported here and in trophyScene only, so it loads with those screens and not with the app.
  */
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js'
 
 const SVGS = import.meta.glob('../assets/badges/*.svg', { query: '?raw', import: 'default' })
-async function svgFor(tier) {
+export async function svgFor(tier) {
   const key = Object.keys(SVGS).find((k) => k.includes(`/${String(tier).padStart(2, '0')}-`))
   return key ? SVGS[key]() : ''
 }
@@ -29,7 +29,7 @@ const BASE_DEPTH = 5;        // the shield plate
 const LAYER_DEPTH = 1.4;     // every layer stacked on it
 
 
-function studio(renderer) {
+export function studio(renderer) {
   const room = new THREE.Scene();
   room.background = new THREE.Color().setRGB(0.04, 0.035, 0.04);
   const card = (w, h, [r, g, b], pos) => {
@@ -68,7 +68,7 @@ function brushed() {
   t.colorSpace = THREE.NoColorSpace;
   return t;
 }
-const BRUSHED = brushed();
+export const BRUSHED = brushed();
 
 // Soft contact shadow under the badge.
 function shadowPlane() {
@@ -208,7 +208,7 @@ const touches = (a, b) => a.box.intersectsBox(b.box) &&
   (a.pts.some((p) => b.polys.some((poly) => poly.length > 2 && inside(p, poly))) ||
    b.pts.some((p) => a.polys.some((poly) => poly.length > 2 && inside(p, poly))))
 
-function buildBadge(svgText) {
+export function buildBadge(svgText) {
   const grads = gradientTable(svgText);
   const data = new SVGLoader().parse(svgText);
   const group = new THREE.Group();
@@ -314,7 +314,7 @@ const tagOf = (v) => (/url\(#([^)]+)\)/.exec(v || '')?.[1] ?? (v || '').toLowerC
 // ---------------------------------------------------------------- charms
 // Each tier's own character: a disc material, parts that glow and breathe, and a particle effect.
 // The charm grows with the tier: 1-5 material only, 6-10 one living effect, 11-20 their own world.
-const CHARMS = {
+export const CHARMS = {
   3: { pulse: { tags: ['blue'], color: '#7cc2dc', amp: 0.5, speed: 1.6 } },
   4: { fx: [{ type: 'motes', color: '#ffcf80', count: 16, size: 0.035 }] },
   5: { pulse: { tags: ['ember'], color: '#ff8a2a', amp: 1.4, speed: 3 }, fx: [{ type: 'rise', color: '#ff7a2a', count: 14, size: 0.03, speed: 0.45 }] },
@@ -343,7 +343,7 @@ function dotTexture() {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 }
-const DOT = dotTexture();
+export const DOT = dotTexture();
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // One particle effect, in the badge's own space (the badge is about 2.4 wide, the disc radius about 1.2).
@@ -375,7 +375,7 @@ function particles({ type, color, count, size, speed = 0.3 }) {
   return { pts, update };
 }
 
-function applyCharm(wrap, charm) {
+export function applyCharm(wrap, charm) {
   if (!charm || wrap.userData.charmed) return;
   wrap.userData.charmed = true;
   const pulses = [];
@@ -438,7 +438,7 @@ function dimBadge(wrap) {
 }
 const SHARED_MAPS = new Set([BRUSHED, DOT])
 
-function disposeBadge(root) {
+export function disposeBadge(root) {
   root.traverse((m) => {
     m.geometry?.dispose()
     if (!m.material) return
