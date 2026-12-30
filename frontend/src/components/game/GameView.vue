@@ -161,7 +161,7 @@
     />
 
     <GameOverModal
-      v-if="store.gameState === 'GAME_OVER'"
+      v-if="store.gameState === 'GAME_OVER' && !rankTrophy"
       :is-winner="isWinner"
       :winner-name="getWinnerName()"
       :opponent-name="opponentDisplayName"
@@ -171,6 +171,7 @@
       :replay-deal="!!store.practiceDate || (!!store.dailyDate && !isWinner)"
       :practice="!!store.practiceDate"
       :dare="dareCard"
+      :no-asks="trophyGame"
       mode="sp"
       @rematch="restart"
       @replay-deal="emit('replay-daily', (store.dailyDate ?? store.practiceDate)!)"
@@ -234,6 +235,7 @@ import FxLayer from './FxLayer.vue'
 import StackCam from './StackCam.vue'
 import BadgeUpBanner from './BadgeUpBanner.vue'
 import { useBadgeUp } from '../../composables/useBadgeUp'
+import { rankTrophy, useRankTrophy } from '../../composables/useRankTrophy'
 import { fetchDareSender, getDailyRecord } from '../../utils/dailyChallenge'
 import { track } from '../../utils/analytics'
 import { dareInvite, dareLink, dareMessage, dareVerdict, getTakenDare, replyMessage, runOf, type DareRun, type TakenDare } from '../../utils/dailyDare'
@@ -400,6 +402,9 @@ const dailyNudge = computed(() => {
 })
 
 const badgeUp = useBadgeUp()
+const { offer: offerTrophy } = useRankTrophy()
+/** This game earned the rank trophy, so its result screen asks for nothing else. */
+const trophyGame = ref(false)
 // KO beat: white flash + board desaturation each time a player is knocked out.
 watch(() => store.players.filter(p => p.isEliminated).length, (now, prev) => {
   if (now > prev) fx.emit('ko', {})
@@ -409,6 +414,7 @@ watch(() => store.gameState, (now, prev) => {
   if (now === 'GAME_OVER') {
     if (store.winnerId === 'p-0') fx.emit('confetti', { originEl: discardAreaRef.value })
     music.duck()
+    trophyGame.value = false
     // Record once per game end — accumulate lifetime stats + advance the streak.
     const s: any = (store as any).playerStats?.['p-0']
     // A practice replay of the daily counts for nothing, here as in the store.
@@ -433,7 +439,9 @@ watch(() => store.gameState, (now, prev) => {
         unoCalls: s.unoCalls || 0,
         isBotGame: true,
       })
-      if (nb) fx.emit('badgeUp', { name: myPlayer.value?.name ?? 'You', tier: nb.tier, self: true })
+      // A guest's new rank gets its own screen (RankTrophy.vue), and everyone else the banner.
+      trophyGame.value = offerTrophy(badgeUp.points(), { mode: 'sp' })
+      if (nb && !trophyGame.value) fx.emit('badgeUp', { name: myPlayer.value?.name ?? 'You', tier: nb.tier, self: true })
     }
   } else if (prev === 'GAME_OVER' && now === 'PLAYING') {
     music.unduck()

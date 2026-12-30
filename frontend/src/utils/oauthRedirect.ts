@@ -88,6 +88,8 @@ function urlWithout(loc: { pathname: string; search: string }, keys: string[]): 
 const RETURN_PATH_KEY = 'om_oauth_return'
 
 export function rememberReturnPath(path: string): void {
+    // Opening /bot deals a new game, and the finished one it named is gone by then: go home.
+    if (/^\/bot(?![^?#])/.test(path)) { takeReturnPath(); return }
     try { sessionStorage.setItem(RETURN_PATH_KEY, path) } catch { /* private mode */ }
 }
 

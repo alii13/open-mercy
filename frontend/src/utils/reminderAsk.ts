@@ -2,7 +2,7 @@
  * When the game-over screen asks about the daily reminder. Never on a first
  * visit: it rides a finished game. At most three game-overs, and either answer
  * retires it for good; the settings switch stays for anyone who changes their
- * mind. Per device, like claimSpotlight, because the browser permission is.
+ * mind. Per device, because the browser permission is.
  */
 const ASKS_KEY = 'om_reminder_asks'
 const ANSWERED_KEY = 'om_reminder_answered'
