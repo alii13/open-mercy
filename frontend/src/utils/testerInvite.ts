@@ -5,8 +5,8 @@
  */
 import type { AppStore } from './appStoreAsks'
 
-/** The testers' Google Group. Empty hides the invite; fill it once the test link works. */
-export const TESTER_GROUP_URL: string = ''
+/** The testers' Google Group. Empty hides the invite. */
+export const TESTER_GROUP_URL: string = 'https://groups.google.com/g/open-mercy-android-testers'
 
 /** Google's page with "Become a tester" and the install link. It only opens for group members. */
 export const TESTER_INSTALL_URL = 'https://play.google.com/apps/testing/com.openmercy.app'
