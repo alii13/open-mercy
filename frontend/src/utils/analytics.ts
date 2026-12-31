@@ -43,6 +43,10 @@
  *   app_update_opened  { kind: available|required } — they tapped UPDATE
  *   app_ask_shown      { mode: sp|mp } — iPhone browser, and Android once Google Play is live: the game-over card offered the app
  *   app_ask_tapped     { mode: sp|mp } — they tapped GET THE APP
+ *   tester_invite_shown   { phase: invite|install } — Android browser: the invite to test the app
+ *   tester_group_opened   {} — they opened the testers' Google Group
+ *   tester_install_opened {} — they opened Google's opt-in and install page
+ *   tester_invite_skipped { phase: invite|join|install } — "Not now" or "I'll do it later"
  *   rate_ask_shown     { mode: sp|mp } — iPhone app: a won game showed the Rate Open Mercy card
  *   rate_ask_tapped    { mode: sp|mp } — they tapped RATE IT (opens the App Store review page)
  *   rate_menu_tapped   {} — they tapped Rate Open Mercy in the lobby menu

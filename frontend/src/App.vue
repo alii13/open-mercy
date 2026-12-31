@@ -134,6 +134,7 @@
     <!-- Authenticated - show lobby -->
     <MultiplayerLobby
       v-else
+      :covered="!!testerInvite"
       @playLocal="startLocalGame"
       @playDaily="startDailyGame('lobby')"
       @replayDaily="(date: string) => replayDailyGame('lobby', date)"
@@ -183,6 +184,9 @@
       @play="playDare"
       @send="sendDareReply"
     />
+
+    <!-- Android players in a browser: test the app before it launches (testerInvite.ts). -->
+    <TesterInvite v-if="testerInvite" :step="testerInvite" @close="testerInvite = null" />
 
     <!-- iPhone app: a newer version on the App Store. -->
     <AppUpdateSheet
@@ -249,12 +253,12 @@
          It waits for the announcement check, and a visit that showed an
          announcement leaves the card for the next visit. -->
     <ReleaseCard
-      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementChecked && !announcementOffered && !announcementTookVisit && upcomingProbed && !cupAnnounceTookVisit && !rankTrophy"
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && arrivalSettled && announcementChecked && !announcementOffered && !announcementTookVisit && upcomingProbed && !cupAnnounceTookVisit && !testerInviteTookVisit && !rankTrophy"
     />
 
     <!-- The live announcement (supabase/announcements.sql), same rules as the card. -->
     <AnnouncementModal
-      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementOffered && !cupAnnounceOpen && !rankTrophy"
+      v-if="authStore.isAuthenticated && !inMpMatch && localGameStore.gameState === 'LOBBY' && announcementOffered && !cupAnnounceOpen && !testerInvite && !rankTrophy"
     />
 
     <!-- The next Mercy Cup, until its race closes: twice per device, on two different days. -->
@@ -275,6 +279,8 @@ import { APP_STORE_URL, checkForUpdate, dismissUpdate, type UpdateNeed } from '.
 import { syncReminders } from './composables/useReminders'
 import { inApp, startAppReminders } from './composables/useAppReminders'
 import { localDateString } from './utils/seededRng'
+import { deviceStore } from './utils/appStoreAsks'
+import { TESTER_GROUP_URL, inviteStep, type InviteStep } from './utils/testerInvite'
 import { cupAnnouncedKey } from './utils/cup'
 import { fetchDareSender, fetchServerDailyRecord, getDailyRecord } from './utils/dailyChallenge'
 import { dareLink, dareTiming, dealDateLabel, replyMessage, runOf, saveTakenDare, sendText, type DareRun } from './utils/dailyDare'
@@ -317,6 +323,7 @@ const RankTrophy = defineAsyncComponent(() => Promise.race([
   import('./components/trophy/RankTrophy.vue'),
   new Promise<never>((_, fail) => setTimeout(() => fail(new Error('trophy timed out')), 8000)),
 ]).catch((err) => { closeRankTrophy(); throw err }))
+const TesterInvite = defineAsyncComponent(() => import('./components/TesterInvite.vue'))
 const AppUpdateSheet = defineAsyncComponent(() => import('./components/AppUpdateSheet.vue'))
 const AccountModal = defineAsyncComponent(() => import('./components/account/AccountModal.vue'))
 // A game screen that fails to download must never leave a blank page: in a
@@ -377,7 +384,7 @@ onUnmounted(() => document.removeEventListener('visibilitychange', onAnnouncemen
 // The Mercy Cup announcement goes after a live announcement and before the
 // release card. It announces the next cup from before it opens until its race
 // closes, once per cup on each device: closing it any way retires it.
-const { upcoming, upcomingProbed, announceOpen: cupAnnounceOpen } = useCup()
+const { upcoming, upcomingProbed, announceOpen: cupAnnounceOpen, followSheetOwed } = useCup()
 watch(() => authStore.user?.id, (id) => { if (id) void loadUpcomingCup() }, { immediate: true })
 const cupAnnounceTookVisit = ref(false)
 watch(
@@ -484,6 +491,8 @@ watch(() => authStore.profile, (p) => {
 })
 
 const booted = ref(false)
+// Later than booted: a daily reminder's link has opened its game too.
+const arrivalSettled = ref(false)
 let authSubscription: { unsubscribe: () => void } | null = null
 
 onMounted(async () => {
@@ -531,6 +540,7 @@ onMounted(async () => {
     await router.replace({ query })
     openFromReminder(typeof v === 'string' ? v : null)
   }
+  arrivalSettled.value = true
   // ...or, with the game already open, as a message: the tab is focused, not reloaded.
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', (e) => {
@@ -815,12 +825,41 @@ const dare = ref<{
   mine?: DareRun
   timing: 'today' | 'ended' | 'ahead'
 } | null>(null)
+
+// True while a dare link is being looked up: its sheet is about to open.
+const dareOpening = ref(false)
+
+// The Android test invite, once per visit, guests included. Only on the plain lobby:
+// never on top of another sheet or page, nor while a room is still joining.
+const testerInvite = ref<InviteStep | null>(null)
+const testerInviteTookVisit = ref(false)
+const lobbyClear = computed(() =>
+  arrivalSettled.value && !!authStore.user && currentRoute.value.name === 'home' && currentScreen.value === 'lobby'
+  && !mpStore.loading && !dareOpening.value && !dare.value && !cupAnnounceOpen.value
+  && !rankTrophy.value && !accountStep.value && !photoSheetOpen.value)
+// It goes after the live announcement and the cup popup, and a visit that showed either skips it.
+const testerInviteTurn = computed(() =>
+  announcementChecked.value && upcomingProbed.value
+  && !announcementOffered.value && !announcementTookVisit.value && !cupAnnounceTookVisit.value
+  && !followSheetOwed.value)
+watch([lobbyClear, testerInviteTurn], ([clear, turn]) => {
+  if (!clear) testerInvite.value = null
+  if (!clear || !turn || testerInviteTookVisit.value) return
+  testerInvite.value = inviteStep({
+    open: TESTER_GROUP_URL !== '',
+    store: deviceStore(navigator, window.matchMedia('(pointer: coarse)').matches),
+    native: Capacitor.isNativePlatform(),
+  }, localDateString())
+  if (testerInvite.value) testerInviteTookVisit.value = true
+}, { immediate: true })
+
 const dareReplySent = ref<'shared' | 'copied' | null>(null)
 
 watch(() => (authStore.isAuthenticated ? currentRoute.value : null), (r) => {
   if (r?.name !== 'dare') return
   void router.replace({ path: '/', query: router.currentRoute.value.query })
-  void openDare(r.code, r.date)
+  dareOpening.value = true
+  void openDare(r.code, r.date).finally(() => { dareOpening.value = false })
 }, { immediate: true })
 
 async function openDare(code: string, date: string) {
