@@ -35,13 +35,13 @@
             <li>
               <span class="ti-num" aria-hidden="true">2</span>
               <div>
-                <h3 class="ti-step">Come back and install it</h3>
+                <h3 class="ti-step">{{ view === 'join' ? 'Come back and install it' : 'Become a tester, then install' }}</h3>
                 <p class="ti-text">Stay in for 14 days, or it won't count. {{ authStore.isAnonymous ? 'Save your account first to keep your rank.' : 'Sign in and your rank comes with you.' }}</p>
               </div>
             </li>
           </ol>
           <a v-if="view === 'join'" class="ti-go" :href="TESTER_GROUP_URL" target="_blank" rel="noopener noreferrer" @click="openedGroup">JOIN THE TESTERS</a>
-          <a v-else class="ti-go" :href="TESTER_INSTALL_URL" target="_blank" rel="noopener noreferrer" @click="openedInstall">INSTALL THE APP</a>
+          <a v-else class="ti-go" :href="TESTER_INSTALL_URL" target="_blank" rel="noopener noreferrer" @click="openedInstall">BECOME A TESTER</a>
           <button type="button" class="ti-later" @click="later">I'll do it later</button>
         </div>
       </div>

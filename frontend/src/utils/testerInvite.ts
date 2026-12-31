@@ -17,7 +17,12 @@ const STEP_KEY = 'om_tester_invite_step'
 const LATER_KEY = 'om_tester_invite_later'
 const MAX_SHOWN = 3
 
-export type InviteStep = 'invite' | 'install'
+export type InviteStep = 'invite' | 'join' | 'install'
+
+/** Whether this browser is one we want testers from: the lobby link shows whenever it is. */
+export function testersWanted(v: { open: boolean; store: AppStore | null; native: boolean }): boolean {
+    return v.open && v.store === 'google' && !v.native
+}
 
 /**
  * What to show this player, or null for nothing. A player who opened the group
@@ -28,7 +33,7 @@ export function inviteStep(
     v: { open: boolean; store: AppStore | null; native: boolean },
     today: string,
 ): InviteStep | null {
-    if (!v.open || v.store !== 'google' || v.native) return null
+    if (!testersWanted(v)) return null
     try {
         const step = localStorage.getItem(STEP_KEY)
         if (step === 'done') return null
@@ -38,6 +43,18 @@ export function inviteStep(
         return shown < MAX_SHOWN && localStorage.getItem(DAY_KEY) !== today ? 'invite' : null
     } catch {
         return null // blocked storage could never mark it shown
+    }
+}
+
+/**
+ * Where the lobby link opens. It never expires: opening Google's page does not
+ * mean the player became a tester there, and the game cannot tell.
+ */
+export function linkStep(): InviteStep {
+    try {
+        return localStorage.getItem(STEP_KEY) ? 'install' : 'join'
+    } catch {
+        return 'join'
     }
 }
 

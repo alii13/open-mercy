@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { inviteStep, markGroupOpened, markInstallLater, markInstallOpened, markInviteShown } from '../testerInvite'
+import { inviteStep, linkStep, markGroupOpened, markInstallLater, markInstallOpened, markInviteShown } from '../testerInvite'
 
 const store = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -44,5 +44,13 @@ describe('Android tester invite', () => {
         expect(inviteStep(player, '2027-01-07')).toBe('install')
         markInstallOpened()
         expect(inviteStep(player, '2027-01-07')).toBe(null)
+    })
+
+    it('lets a player retry from the lobby link, even after they opened Google\'s page', () => {
+        expect(linkStep()).toBe('join')
+        markGroupOpened()
+        expect(linkStep()).toBe('install')
+        markInstallOpened()
+        expect(linkStep()).toBe('install')
     })
 })
