@@ -332,6 +332,16 @@
               </span>
             </span>
           </button>
+          <!-- Always here while the test is open: the invite stops asking, and a
+               player who backed out of Google's page needs a way to try again. -->
+          <button v-if="androidBeta" class="mode-item" @click="$emit('openAndroidBeta')">
+            <span class="mode-glyph mode-glyph--dim"><Smartphone :size="16" :stroke-width="2" aria-hidden="true" /></span>
+            <span class="mode-text">
+              <span class="mode-name">Android beta</span>
+              <span class="mode-hint">Get the app before it launches</span>
+            </span>
+            <ChevronRight class="mode-chev" :size="16" aria-hidden="true" />
+          </button>
         </div>
 
         <!-- Website only (utils/support). Buy Me a Coffee's own button, so
@@ -680,7 +690,7 @@
 
 <script setup lang="ts">
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
-import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, Copy, Flame, Hash, HelpCircle, Info, Menu as MenuIcon, Pencil, Send, Share2, Shield, ShieldCheck, Users, Volume1, VolumeX, X } from 'lucide-vue-next'
+import { ArrowRight, Bot, Check, ChevronDown, ChevronRight, Copy, Flame, Hash, HelpCircle, Info, Menu as MenuIcon, Pencil, Send, Share2, Shield, ShieldCheck, Smartphone, Users, Volume1, VolumeX, X } from 'lucide-vue-next'
 import { useRetentionStore } from '../stores/retentionStore'
 import {
     getDailyRecord, fetchServerDailyRecord, loadDailyProgress,
@@ -741,13 +751,14 @@ import type { StackingMode } from '../utils/gameRules'
 import { siteOrigin } from '../utils/siteOrigin'
 import { tableUrl } from '../utils/tableLink'
 
-/** covered: a full-screen ask is over the lobby, so its own sheet waits. */
-defineProps<{ covered?: boolean }>()
+/** covered: a full-screen ask is over the lobby, so its own sheet waits. androidBeta: show the way into the Android test. */
+defineProps<{ covered?: boolean; androidBeta?: boolean }>()
 const emit = defineEmits<{
   (e: 'playLocal', mode: StackingMode): void
   (e: 'playDaily'): void
   (e: 'replayDaily', date: string): void
   (e: 'showAuth', from: ClaimFrom): void
+  (e: 'openAndroidBeta'): void
 }>()
 
 const authStore = useAuthStore()
@@ -1960,8 +1971,8 @@ function copyLink() {
   .public-table     { grid-column: 2; grid-row: 5; }
   /* Side by side here. .lobby-entry > outranks the base .mode-list, which
      comes later in this file. */
-  .lobby-entry > .mode-list { flex-direction: row; }
-  .mode-list > .mode-item { flex: 1; min-width: 0; }
+  .lobby-entry > .mode-list { flex-flow: row wrap; }
+  .mode-list > .mode-item { flex: 1 1 220px; min-width: 0; }
   .streak-keep-link { grid-column: 1 / -1; grid-row: 6; }
   /* A cup week puts the cup card on its own row under the title and moves
      every other card down one. */

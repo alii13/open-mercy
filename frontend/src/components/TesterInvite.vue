@@ -22,27 +22,36 @@
         </div>
 
         <div v-else class="ti-foot ti-foot--steps">
-          <h2 id="ti-title" class="ti-title ti-title--steps">TWO STEPS AND YOU'RE IN</h2>
+          <h2 id="ti-title" class="ti-title ti-title--steps">THREE STEPS AND YOU'RE IN</h2>
           <ol class="ti-steps">
             <li>
-              <span class="ti-num" aria-hidden="true"><Check v-if="view === 'install'" :size="28" :stroke-width="2.5" /><template v-else>1</template></span>
+              <span class="ti-num" aria-hidden="true"><Check v-if="view !== 'join'" :size="28" :stroke-width="2.5" /><template v-else>1</template></span>
               <div>
                 <h3 class="ti-step">Join the testers</h3>
                 <p v-if="view === 'join'" class="ti-text">Tap Join group on the page that opens. Use the same Google account as your Play Store.</p>
-                <a v-else class="ti-again" :href="TESTER_GROUP_URL" target="_blank" rel="noopener noreferrer">Open the group again</a>
+                <a v-else class="ti-again" :href="TESTER_GROUP_URL" target="_blank" rel="noopener noreferrer" aria-label="Open the group again">Open again</a>
               </div>
             </li>
             <li>
-              <span class="ti-num" aria-hidden="true">2</span>
+              <span class="ti-num" aria-hidden="true"><Check v-if="view === 'download'" :size="28" :stroke-width="2.5" /><template v-else>2</template></span>
               <div>
-                <h3 class="ti-step">Come back and install it</h3>
-                <p class="ti-text">Stay in for 14 days, or it won't count. {{ authStore.isAnonymous ? 'Save your account first to keep your rank.' : 'Sign in and your rank comes with you.' }}</p>
+                <h3 class="ti-step">Become a tester</h3>
+                <p v-if="view === 'install'" class="ti-text">Tap the button on Google's page, then come back here. Stay in for 14 days, or it won't count.</p>
+                <a v-else-if="view === 'download'" class="ti-again" :href="TESTER_INSTALL_URL" target="_blank" rel="noopener noreferrer" aria-label="Open Google's page again">Open again</a>
+              </div>
+            </li>
+            <li>
+              <span class="ti-num" aria-hidden="true">3</span>
+              <div>
+                <h3 class="ti-step">Install the app</h3>
+                <p v-if="view === 'download'" class="ti-text">Not found? Wait a few minutes and try again. {{ authStore.isAnonymous ? 'Save your account first to keep your rank.' : 'Sign in and your rank comes with you.' }}</p>
               </div>
             </li>
           </ol>
           <a v-if="view === 'join'" class="ti-go" :href="TESTER_GROUP_URL" target="_blank" rel="noopener noreferrer" @click="openedGroup">JOIN THE TESTERS</a>
-          <a v-else class="ti-go" :href="TESTER_INSTALL_URL" target="_blank" rel="noopener noreferrer" @click="openedInstall">INSTALL THE APP</a>
-          <button type="button" class="ti-later" @click="later">I'll do it later</button>
+          <a v-else-if="view === 'install'" class="ti-go" :href="TESTER_INSTALL_URL" target="_blank" rel="noopener noreferrer" @click="openedInstall">BECOME A TESTER</a>
+          <a v-else class="ti-go" :href="GOOGLE_PLAY_URL" target="_blank" rel="noopener noreferrer" @click="openedDownload">INSTALL THE APP</a>
+          <button type="button" class="ti-later" @click="later">{{ view === 'download' ? 'Close' : "I'll do it later" }}</button>
         </div>
       </div>
     </div>
@@ -56,9 +65,10 @@ import phoneArt from '../assets/tester-phone.webp'
 import { useInertApp } from '../composables/useInertApp'
 import { useAuthStore } from '../stores/authStore'
 import { track } from '../utils/analytics'
+import { GOOGLE_PLAY_URL } from '../utils/appStoreAsks'
 import { localDateString } from '../utils/seededRng'
 import {
-  TESTER_GROUP_URL, TESTER_INSTALL_URL, markGroupOpened, markInstallLater, markInstallOpened, markInviteShown, type InviteStep,
+  TESTER_GROUP_URL, TESTER_INSTALL_URL, markGroupOpened, markInstallLater, markInstallOpened, markInviteDone, markInviteShown, type InviteStep,
 } from '../utils/testerInvite'
 
 const props = defineProps<{ step: InviteStep }>()
@@ -69,12 +79,12 @@ useInertApp()
 const authStore = useAuthStore()
 
 const root = ref<HTMLElement | null>(null)
-const view = ref<'invite' | 'join' | 'install'>(props.step)
+const view = ref<InviteStep>(props.step)
 const plateName = computed(() => authStore.username.toUpperCase())
 // The plate has 43% of the picture's width between its screws; a long name shrinks to fit.
 const nameSize = computed(() => Math.min(5.9, 43 / (Math.max(1, plateName.value.length) * 0.86)))
 
-function show(next: 'join' | 'install') {
+function show(next: InviteStep) {
   view.value = next
   void nextTick(() => root.value?.focus({ preventScroll: true }))
 }
@@ -93,11 +103,17 @@ function openedGroup() {
 function openedInstall() {
   track('tester_install_opened')
   markInstallOpened()
-  setTimeout(() => emit('close'), 0)
+  setTimeout(() => show('download'), 0)
+}
+
+function openedDownload() {
+  track('tester_download_opened')
+  markInviteDone()
 }
 
 function later() {
-  track('tester_invite_skipped', { phase: view.value })
+  if (view.value === 'download') markInviteDone()
+  else track('tester_invite_skipped', { phase: view.value })
   if (view.value === 'install') markInstallLater(localDateString())
   emit('close')
 }
@@ -211,10 +227,14 @@ onBeforeUnmount(() => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-4);
+  gap: var(--spacing-3);
   text-align: start;
 }
 .ti-steps li { display: flex; gap: var(--spacing-4); }
+.ti-steps li > div { flex: 1; }
+/* A finished step is one line: its name, and the way back to its page. */
+.ti-steps li > div:has(.ti-again) { display: flex; align-items: center; justify-content: space-between; margin-block: calc(-1 * var(--spacing-1)); }
+.ti-steps li > div:has(.ti-again) .ti-step { margin: 0; }
 .ti-num { flex: 0 0 0.9em; font-family: var(--font-display); font-size: var(--text-3xl); line-height: 1; color: #f2cf7e; }
 .ti-step { margin: 0 0 var(--spacing-1); font-size: var(--text-lg); font-weight: 600; line-height: 1.45; }
 .ti-again {
@@ -269,8 +289,8 @@ onBeforeUnmount(() => {
   .ti-title, .ti-title--steps { max-width: none; font-size: 28px; }
   .ti-top { padding-top: max(var(--spacing-4), calc(env(safe-area-inset-top) + var(--spacing-2))); }
   .ti-art { min-height: 180px; }
-  .ti--steps .ti-art { flex-basis: 110px; }
-  .ti-steps { margin-top: var(--spacing-4); }
+  .ti--steps .ti-art { flex-basis: 96px; }
+  .ti-steps { margin-top: var(--spacing-4); gap: var(--spacing-2); }
   .ti-go { min-height: 48px; margin-top: var(--spacing-3); }
 }
 
@@ -282,6 +302,8 @@ onBeforeUnmount(() => {
   .ti-pic, .ti--steps .ti-pic { height: min(100cqh, 123cqw); }
   .ti-top, .ti-foot { grid-column: 2; }
   .ti-top { align-self: end; padding-bottom: var(--spacing-4); }
-  .ti-foot--steps { grid-row: 1 / 3; align-self: center; }
+  .ti-foot--steps { grid-row: 1 / 3; align-self: center; padding-top: 0; }
+  .ti-steps { margin-top: var(--spacing-2); }
+  .ti-step { margin-bottom: 0; }
 }
 </style>

@@ -135,10 +135,12 @@
     <MultiplayerLobby
       v-else
       :covered="!!testerInvite"
+      :android-beta="testersWanted(testerDevice)"
       @playLocal="startLocalGame"
       @playDaily="startDailyGame('lobby')"
       @replayDaily="(date: string) => replayDailyGame('lobby', date)"
       @showAuth="handleClaim"
+      @open-android-beta="openAndroidBeta"
     />
 
     <!-- Opens over any face or name a screen marks with v-profile-card -->
@@ -280,7 +282,7 @@ import { syncReminders } from './composables/useReminders'
 import { inApp, startAppReminders } from './composables/useAppReminders'
 import { localDateString } from './utils/seededRng'
 import { deviceStore } from './utils/appStoreAsks'
-import { TESTER_GROUP_URL, inviteStep, type InviteStep } from './utils/testerInvite'
+import { TESTER_GROUP_URL, inviteStep, linkStep, testersWanted, type InviteStep } from './utils/testerInvite'
 import { cupAnnouncedKey } from './utils/cup'
 import { fetchDareSender, fetchServerDailyRecord, getDailyRecord } from './utils/dailyChallenge'
 import { dareLink, dareTiming, dealDateLabel, replyMessage, runOf, saveTakenDare, sendText, type DareRun } from './utils/dailyDare'
@@ -829,10 +831,17 @@ const dare = ref<{
 // True while a dare link is being looked up: its sheet is about to open.
 const dareOpening = ref(false)
 
+const testerDevice = {
+  open: TESTER_GROUP_URL !== '',
+  store: deviceStore(navigator, window.matchMedia('(pointer: coarse)').matches),
+  native: Capacitor.isNativePlatform(),
+}
+
 // The Android test invite, once per visit, guests included. Only on the plain lobby:
 // never on top of another sheet or page, nor while a room is still joining.
 const testerInvite = ref<InviteStep | null>(null)
 const testerInviteTookVisit = ref(false)
+let androidBetaOpened = false
 const lobbyClear = computed(() =>
   arrivalSettled.value && !!authStore.user && currentRoute.value.name === 'home' && currentScreen.value === 'lobby'
   && !mpStore.loading && !dareOpening.value && !dare.value && !cupAnnounceOpen.value
@@ -844,14 +853,25 @@ const testerInviteTurn = computed(() =>
   && !followSheetOwed.value)
 watch([lobbyClear, testerInviteTurn], ([clear, turn]) => {
   if (!clear) testerInvite.value = null
-  if (!clear || !turn || testerInviteTookVisit.value) return
-  testerInvite.value = inviteStep({
-    open: TESTER_GROUP_URL !== '',
-    store: deviceStore(navigator, window.matchMedia('(pointer: coarse)').matches),
-    native: Capacitor.isNativePlatform(),
-  }, localDateString())
+  if (!clear || !turn || testerInviteTookVisit.value || androidBetaOpened) return
+  testerInvite.value = inviteStep(testerDevice, localDateString())
   if (testerInvite.value) testerInviteTookVisit.value = true
 }, { immediate: true })
+
+/** The lobby's Android beta row: the steps again, whenever the player wants them. */
+function openAndroidBeta() {
+  if (!lobbyClear.value || androidBetaWaiting.value) return
+  track('tester_link_tapped')
+  androidBetaOpened = true
+  androidBetaWaiting.value = true
+}
+// Until both have answered, news could still open on top of the steps, so a tap waits for them.
+const androidBetaWaiting = ref(false)
+watch([androidBetaWaiting, announcementChecked, upcomingProbed], ([waiting, checked, probed]) => {
+  if (!waiting || !checked || !probed) return
+  androidBetaWaiting.value = false
+  if (lobbyClear.value) testerInvite.value = linkStep()
+})
 
 const dareReplySent = ref<'shared' | 'copied' | null>(null)
 
