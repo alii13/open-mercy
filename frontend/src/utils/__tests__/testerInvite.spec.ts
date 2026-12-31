@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { inviteStep, linkStep, markGroupOpened, markInstallLater, markInstallOpened, markInviteShown } from '../testerInvite'
+import { inviteStep, linkStep, markGroupOpened, markInstallLater, markInstallOpened, markInviteDone, markInviteShown } from '../testerInvite'
 
 const store = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -23,6 +23,8 @@ describe('Android tester invite', () => {
     it('stays away when storage is full, since it could never count its showings', () => {
         const full = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
         expect(inviteStep(player, '2027-01-04')).toBe(null)
+        store.set('om_tester_invite_step', 'group')
+        expect(inviteStep(player, '2027-01-04')).toBe(null)
         full.mockRestore()
     })
 
@@ -42,7 +44,12 @@ describe('Android tester invite', () => {
         markInstallLater('2027-01-06')
         expect(inviteStep(player, '2027-01-06')).toBe(null)
         expect(inviteStep(player, '2027-01-07')).toBe('install')
+    })
+
+    it('keeps the download step waiting after Google\'s page, until the player is done with it', () => {
         markInstallOpened()
+        expect(inviteStep(player, '2027-01-07')).toBe('download')
+        markInviteDone()
         expect(inviteStep(player, '2027-01-07')).toBe(null)
     })
 
@@ -51,6 +58,8 @@ describe('Android tester invite', () => {
         markGroupOpened()
         expect(linkStep()).toBe('install')
         markInstallOpened()
-        expect(linkStep()).toBe('install')
+        expect(linkStep()).toBe('download')
+        markInviteDone()
+        expect(linkStep()).toBe('download')
     })
 })

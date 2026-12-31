@@ -858,14 +858,20 @@ watch([lobbyClear, testerInviteTurn], ([clear, turn]) => {
   if (testerInvite.value) testerInviteTookVisit.value = true
 }, { immediate: true })
 
-/** The lobby's Android beta row: the two steps again, whenever the player wants them. */
+/** The lobby's Android beta row: the steps again, whenever the player wants them. */
 function openAndroidBeta() {
-  // Until both have answered, news could still open on top of the steps.
-  if (!lobbyClear.value || !announcementChecked.value || !upcomingProbed.value) return
+  if (!lobbyClear.value || androidBetaWaiting.value) return
   track('tester_link_tapped')
   androidBetaOpened = true
-  testerInvite.value = linkStep()
+  androidBetaWaiting.value = true
 }
+// Until both have answered, news could still open on top of the steps, so a tap waits for them.
+const androidBetaWaiting = ref(false)
+watch([androidBetaWaiting, announcementChecked, upcomingProbed], ([waiting, checked, probed]) => {
+  if (!waiting || !checked || !probed) return
+  androidBetaWaiting.value = false
+  if (lobbyClear.value) testerInvite.value = linkStep()
+})
 
 const dareReplySent = ref<'shared' | 'copied' | null>(null)
 
