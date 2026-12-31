@@ -28,6 +28,8 @@ const champion = ref<string | null>(null)
 let championFor = 0
 /** The cup announcement is open; App.vue renders it over the lobby. */
 const announceOpen = ref(false)
+/** The lobby owes the follow-the-knockout sheet; App.vue holds the Android test invite back for it. */
+const followSheetOwed = ref(false)
 /** The race timeline and the bar's history; see loadTimeline. */
 const timeline = ref<CupMoment[]>([])
 const timelineReady = ref(false)
@@ -299,5 +301,5 @@ export function openCupAnnouncement(): boolean {
 }
 
 export function useCup() {
-    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, upcoming, upcomingProbed, timeline, timelineReady, barHistory, momentTick }
+    return { cup, board, probed, knockout, knockoutBoard, live, following, champion, announceOpen, followSheetOwed, upcoming, upcomingProbed, timeline, timelineReady, barHistory, momentTick }
 }

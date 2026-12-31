@@ -110,7 +110,7 @@
         <CupCard />
         <!-- Once per cup, between the close and round 1: follow the knockout. -->
         <CupFollowSheet
-          v-if="cupFollow"
+          v-if="cupFollow && !covered"
           :cup-id="cupFollow.cupId"
           :starts-at="cupFollow.startsAt"
           :guest="authStore.isAnonymous"
@@ -741,6 +741,8 @@ import type { StackingMode } from '../utils/gameRules'
 import { siteOrigin } from '../utils/siteOrigin'
 import { tableUrl } from '../utils/tableLink'
 
+/** covered: a full-screen ask is over the lobby, so its own sheet waits. */
+defineProps<{ covered?: boolean }>()
 const emit = defineEmits<{
   (e: 'playLocal', mode: StackingMode): void
   (e: 'playDaily'): void
@@ -751,7 +753,7 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const mpStore = useMultiplayerStore()
 const retention = useRetentionStore()
-const { cup, knockout, knockoutBoard, following, upcoming } = useCup()
+const { cup, knockout, knockoutBoard, following, upcoming, followSheetOwed } = useCup()
 // The cup card also counts down to a cup that has not opened yet. upcoming_cup
 // answers until the race closes, and the card then shows the race itself.
 const cupComing = computed(() => !!upcoming.value)
@@ -766,6 +768,7 @@ const cupFollow = computed(() => {
   } catch { /* private mode: show it this visit */ }
   return { cupId: c.id, startsAt: r1.starts_at }
 })
+watch(cupFollow, (f) => { followSheetOwed.value = !!f }, { immediate: true })
 function closeCupFollow() {
   cupFollowClosed.value = true
   try { localStorage.setItem(`cupFollowSeen:${cup.value?.id}`, '1') } catch { /* private mode */ }
