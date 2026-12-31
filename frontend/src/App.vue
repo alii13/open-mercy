@@ -860,7 +860,8 @@ watch([lobbyClear, testerInviteTurn], ([clear, turn]) => {
 
 /** The lobby's Android beta row: the two steps again, whenever the player wants them. */
 function openAndroidBeta() {
-  if (!lobbyClear.value) return
+  // Until both have answered, news could still open on top of the steps.
+  if (!lobbyClear.value || !announcementChecked.value || !upcomingProbed.value) return
   track('tester_link_tapped')
   androidBetaOpened = true
   testerInvite.value = linkStep()
