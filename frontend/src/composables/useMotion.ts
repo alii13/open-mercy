@@ -1,4 +1,5 @@
 import gsap from 'gsap'
+import { useSettingsStore } from '../stores/settingsStore'
 
 /**
  * Four named tween presets that wrap GSAP with a fixed easing + duration
@@ -6,9 +7,9 @@ import gsap from 'gsap'
  * ad-hoc back.out(3) or elastic.out(1, 0.5) values scattered across the
  * codebase.
  *
- * Honours prefers-reduced-motion and the in-app settings-drawer override
- * (uno:motion-override event dispatched from src/main.ts). When reduced,
- * tweens jump-cut to their final state instead of animating.
+ * Honours prefers-reduced-motion and the Motion choice in the settings drawer,
+ * both read live from the settings store. When reduced, tweens jump-cut to
+ * their final state instead of animating.
  */
 
 const DURATION = {
@@ -27,25 +28,8 @@ const EASE = {
 
 type Speed = keyof typeof DURATION
 
-let reducedMotion =
-  typeof window !== 'undefined' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-if (typeof window !== 'undefined') {
-  window
-    .matchMedia('(prefers-reduced-motion: reduce)')
-    .addEventListener?.('change', (e) => {
-      reducedMotion = e.matches
-    })
-  window.addEventListener('uno:motion-override', ((
-    e: CustomEvent<{ reduced: boolean }>,
-  ) => {
-    reducedMotion = e.detail.reduced
-  }) as EventListener)
-}
-
 function run(speed: Speed, target: gsap.TweenTarget, vars: gsap.TweenVars) {
-  if (reducedMotion) {
+  if (useSettingsStore().reducedMotion) {
     return gsap.set(target, vars)
   }
   return gsap.to(target, {
@@ -66,7 +50,7 @@ export function useMotion() {
     strut: (target: gsap.TweenTarget, vars: gsap.TweenVars) =>
       run('strut', target, vars),
     get reduced() {
-      return reducedMotion
+      return useSettingsStore().reducedMotion
     },
   }
 }

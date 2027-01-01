@@ -157,6 +157,7 @@ import Button from './ui/Button.vue'
 import { useScreenSize } from '../composables/useScreenSize'
 import { currentRoute, navigate } from '../utils/routes'
 import { onFirstScroll } from '../composables/onFirstScroll'
+import { useMotion } from '../composables/useMotion'
 import appStoreBadge from '../assets/app-store-badge.svg'
 import googlePlayBadge from '../assets/google-play-badge.png'
 import { GOOGLE_PLAY_LIVE, GOOGLE_PLAY_URL, deviceStore } from '../utils/appStoreAsks'
@@ -250,10 +251,6 @@ function reportAndEmit(event: 'playGuest' | 'showAuth', mode?: 'login' | 'signup
 let observer: IntersectionObserver | null = null
 let masterTl: gsap.core.Timeline | null = null
 
-const reducedMotion =
-  typeof window !== 'undefined' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
 onMounted(() => {
   cancelStory = onFirstScroll(() => {
     import('./LandingScrollSections.vue').then(
@@ -276,7 +273,7 @@ onMounted(() => {
   }
 
   // If reduced motion, set the final state directly and skip the choreography.
-  if (reducedMotion) {
+  if (useMotion().reduced) {
     setStaticState()
     return
   }
