@@ -25,6 +25,7 @@ import { useMotion } from '../composables/useMotion'
 import { useVoiceStore } from '../stores/voiceStore'
 import { supabase } from '../lib/supabase'
 import QuickChat from './QuickChat.vue'
+import TablePoster from './TablePoster.vue'
 import Avatar from './Avatar.vue'
 import Modal from './ui/Modal.vue'
 import VoiceMicCluster from './game/VoiceMicCluster.vue'
@@ -48,6 +49,9 @@ const canvasEl = ref<HTMLCanvasElement | null>(null)
 const overlayEl = ref<HTMLElement | null>(null)
 const toasts = ref<{ id: number; text: string; n: number }[]>([])
 const coaching = ref(true)
+/** The live table has drawn a frame; until then its picture stands in. */
+const lit = ref(false)
+const reduced = useMotion().reduced
 let lounge: Lounge | null = null
 let unmounted = false
 let toastN = 0
@@ -506,12 +510,14 @@ onMounted(async () => {
             overlay: overlayEl.value!,
             artUrl: (name) => arts[`../assets/cards-webp/${name}.webp`] ?? '',
             badgeUrl: (file) => badges[`../assets/badges/${file}.svg`] ?? '',
-            reducedMotion: useMotion().reduced,
+            reducedMotion: reduced,
             ...(isPublic.value ? {} : { feltLine: `${mp.table ? `${mp.tableHost.toUpperCase()}'S TABLE` : `ROOM ${mp.roomCode}`}  ·  THE HOST DEALS` }),
         })
         // Left the room while the table was still loading: free it straight away.
         if (unmounted) { l.dispose(); return }
         lounge = l
+        // The first frame compiles the shaders, which takes a phone a moment. The one after it is on time.
+        requestAnimationFrame(() => requestAnimationFrame(() => { lit.value = true }))
         // Dev builds only: lets a multi-browser test read each player's table.
         if (import.meta.env.DEV) (window as unknown as { __lounge?: Lounge }).__lounge = l
     } catch (err) {
@@ -594,7 +600,8 @@ onUnmounted(() => {
 
 <template>
   <div class="ptl" :class="{ coaching, shake: shaking, 'ptl--room': !isPublic, 'ptl--own': mp.table, 'ptl--early': early }">
-    <canvas ref="canvasEl" class="ptl-world" />
+    <TablePoster />
+    <canvas ref="canvasEl" class="ptl-world" :class="{ lit, cut: reduced }" />
     <div ref="overlayEl" class="ptl-labels" />
     <div class="ptl-vignette" aria-hidden="true" />
 
@@ -850,6 +857,11 @@ onUnmounted(() => {
   --ptl-accent-glow: rgba(0, 243, 255, 0.35);
 }
 
+/* Inside the table's own layer the picture sits at the very back. */
+.ptl .table-poster {
+  z-index: 0;
+}
+
 .ptl-world {
   position: absolute;
   inset: 0;
@@ -857,6 +869,17 @@ onUnmounted(() => {
   height: 100%;
   display: block;
   touch-action: none;
+  z-index: 0;
+  opacity: 0;
+}
+
+.ptl-world.lit {
+  opacity: 1;
+  transition: opacity var(--duration-soft) var(--ease-soft);
+}
+
+.ptl-world.cut {
+  transition: none;
 }
 
 /* Its own stacking context: the label renderer z-indexes every tag for depth,

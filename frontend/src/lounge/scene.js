@@ -48,7 +48,7 @@ const rand = (a, b) => a + Math.random() * (b - a)
 const finite = (...v) => v.every(Number.isFinite)
 
 // A host that can unmount during load keeps the promise and disposes through it: ready.then((l) => l.dispose()).
-// Each lounge needs its own canvas, sized by CSS: dispose() and a failed load leave the old canvas's context lost for good.
+// Each lounge needs its own canvas, sized by CSS: dispose() leaves the old canvas's context lost for good.
 export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedMotion = false, feltLine = 'PUBLIC TABLE  ·  IT DEALS ITSELF' }) {
   await Promise.all([document.fonts.load('64px "Black Ops One"'), document.fonts.load('600 16px "Chakra Petch"')])
 
@@ -140,21 +140,25 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
   const backTex = canvasTex(512, 820, (g, w, h) => drawBack(g, w, h, SKINS.ember, true))
 
   // A player's card is a card from the deck: the back in their skin, their rank badge in the seal, their global rank under it.
-  const badgeImgs = await Promise.all(BADGE_FILES.map((f) => new Promise((res) => {
-    const im = new Image()
-    im.onload = () => res(im)
-    im.onerror = () => res(null)
-    im.src = badgeUrl(f)
-  })))
+  // Each badge is fetched the first time a player wearing it sits down.
+  const badgeImgs = new Map()
+  const badgeImg = (tier) => {
+    if (!badgeImgs.has(tier)) badgeImgs.set(tier, new Promise((res) => {
+      const im = new Image()
+      im.onload = () => res(im)
+      im.onerror = () => res(null)
+      im.src = badgeUrl(BADGE_FILES[tier - 1])
+    }))
+    return badgeImgs.get(tier)
+  }
   // rank: undefined while it loads (the player's own card back, wordmark and all), null for a player with
   // no games (UNRANKED), or { tier, global }.
-  function playerFaceTex(skin, rank) {
+  function playerFaceTex(skin, rank, badge) {
     return canvasTex(512, 820, (g, w, h) => {
       const H = drawBack(g, w, h, skin, rank === undefined), s = w / 250
       if (rank === undefined) return
       g.scale(s, s)
-      const img = rank && badgeImgs[rank.tier - 1]
-      if (img) g.drawImage(img, 125 - 62, H / 2 - 62, 124, 124)
+      if (badge) g.drawImage(badge, 125 - 62, H / 2 - 62, 124, 124)
       g.textAlign = 'center'; g.textBaseline = 'middle'
       g.font = '30px "Black Ops One"'; g.fillStyle = '#f2f2f2'
       g.fillText(rank ? `#${rank.global.toLocaleString('en-US')}` : 'UNRANKED', 125, H - 92)
@@ -196,22 +200,21 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
     g.fillStyle = r; g.fillRect(0, 0, 64, 64)
   })
 
+  // The table opens without the card pictures: nothing shows a face until someone draws or flicks.
+  // A face still on its way, or one that failed to load, shows the card back.
   const loader = new THREE.TextureLoader()
   const faceMats = {}
-  try {
-    await Promise.all(Object.keys(FACES).map(async (name) => {
-      const t = await loader.loadAsync(artUrl(name))
+  for (const name of Object.keys(FACES)) {
+    const mat = faceMats[name] = new THREE.MeshStandardMaterial({ map: backTex, color: 0xd2d2d2, roughness: 0.48, alphaTest: 0.5 })
+    loader.loadAsync(artUrl(name)).then(async (t) => {
+      if (!signal.aborted) await t.image.decode()
+      if (signal.aborted) return
       t.colorSpace = THREE.SRGBColorSpace
       t.anisotropy = maxAniso
-      // Upload now: left to the first draw of each face, the decode and upload stalled that draw.
+      // Upload now: left to the first draw of each face, the upload stalled that draw.
       renderer.initTexture(t)
-      faceMats[name] = new THREE.MeshStandardMaterial({ map: t, color: 0xd2d2d2, roughness: 0.48, alphaTest: 0.5 })
-    }))
-  } catch (err) {
-    // A missing asset must not strand a live WebGL context: each retry would add another until the browser evicts them.
-    renderer.dispose()
-    renderer.forceContextLoss()
-    throw err
+      mat.map = t
+    }).catch((err) => console.error(err))
   }
 
   // ------------------------------------------------------------ table, lamp, room
@@ -425,7 +428,7 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
     if (players.has(id)) return
     const g = new THREE.Group()
     const sk = Object.hasOwn(SKINS, skin) ? SKINS[skin] : SKINS.ember
-    const faceTex = playerFaceTex(sk, rank)
+    const faceTex = playerFaceTex(sk)
     const card = makeCard(new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.5, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.2 }))
     card.rotation.x = -TILT
     g.add(card)
@@ -461,7 +464,7 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
       speed: 0, phase: rand(0, 10), w: 0, wv: 0, lift: -1.1, bubbleTimer: null }
     sizeSeat(p)
     players.set(id, p)
-    rankTag(p, rank)
+    if (rank !== undefined) void setRank(id, rank)
     if (you) youP = p
 
     ring.scale.setScalar(0.01)
@@ -1014,18 +1017,20 @@ export async function createLounge({ canvas, overlay, artUrl, badgeUrl, reducedM
   // The tag carries the global rank after the name.
   function rankTag(p, rank) {
     p.rank = rank
-    if (rank === undefined) return
     p.tagEl.firstChild.querySelector('small').textContent = rank ? `#${rank.global.toLocaleString('en-US')}` : ''
     p.tagW = 0
   }
 
-  function setRank(id, rank) {
+  async function setRank(id, rank) {
     const p = players.get(id)
     if (!p || JSON.stringify(p.rank) === JSON.stringify(rank)) return
     rankTag(p, rank)
+    const badge = rank ? await badgeImg(rank.tier) : null
+    // While the badge loaded, the player left, the rank changed again or the table closed.
+    if (signal.aborted || players.get(id) !== p || p.rank !== rank) return
     const face = p.card.children[0].material
     const old = face.map
-    face.map = face.emissiveMap = playerFaceTex(p.skin, rank)
+    face.map = face.emissiveMap = playerFaceTex(p.skin, rank, badge)
     old.dispose()
   }
 

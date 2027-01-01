@@ -74,6 +74,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2027-01-01',
+        level: 'quiet',
+        tag: 'FIXED',
+        title: 'See the table as soon as you sit down',
+        body: 'Opening a room no longer shows a black screen while the table loads, and it gets there much faster on a slow connection. Setting Motion to Reduced now also stops the screen shaking on plus cards.',
+    },
+    {
         id: '2026-12-23',
         level: 'quiet',
         tag: 'FIXED',
