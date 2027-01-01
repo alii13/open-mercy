@@ -21,6 +21,7 @@ import { createLounge, type Lounge } from '../lounge/scene'
 import { music } from '../composables/useMusic'
 import { soundEffects } from '../composables/useSoundEffects'
 import { useBadges } from '../composables/useBadges'
+import { useMotion } from '../composables/useMotion'
 import { useVoiceStore } from '../stores/voiceStore'
 import { supabase } from '../lib/supabase'
 import QuickChat from './QuickChat.vue'
@@ -460,7 +461,7 @@ async function showtime() {
     try {
         await lounge.deal()
         show.value = 'on'
-        setTimeout(() => { shaking.value = true; tone(110, 35, 0.7, 0.55) }, 360)
+        setTimeout(() => { shaking.value = !useMotion().reduced; tone(110, 35, 0.7, 0.55) }, 360)
         setTimeout(() => { shaking.value = false }, 820)
         await wait(2400)
         show.value = 'out'
@@ -505,7 +506,7 @@ onMounted(async () => {
             overlay: overlayEl.value!,
             artUrl: (name) => arts[`../assets/cards-webp/${name}.webp`] ?? '',
             badgeUrl: (file) => badges[`../assets/badges/${file}.svg`] ?? '',
-            reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+            reducedMotion: useMotion().reduced,
             ...(isPublic.value ? {} : { feltLine: `${mp.table ? `${mp.tableHost.toUpperCase()}'S TABLE` : `ROOM ${mp.roomCode}`}  ·  THE HOST DEALS` }),
         })
         // Left the room while the table was still loading: free it straight away.

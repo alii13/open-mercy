@@ -1,5 +1,5 @@
 <template>
-  <div class="game-view" :class="{ 'shake-screen': isShakeActive, 'wide-header': wideHeader, 'is-viewer': mpStore.isViewer, 'has-cup-pill': !!cup }">
+  <div class="game-view" :class="{ 'shake-screen': isShaking, 'wide-header': wideHeader, 'is-viewer': mpStore.isViewer, 'has-cup-pill': !!cup }">
     <!-- Shared Background Elements -->
     <GameBackground :direction="direction" />
 
@@ -443,6 +443,7 @@ import type { Card, CardColor } from '../../types/card'
 import { canPlayCard } from '../../utils/gameRules'
 import { countByColor } from '../../utils/gameHelpers'
 import { useStackEscalation } from '../../composables/useStackEscalation'
+import { useScreenShake } from '../../composables/useScreenShake'
 import { playDealerIntro } from '../../composables/useDealerIntro'
 import { useRetentionStore } from '../../stores/retentionStore'
 import { syncReminders } from '../../composables/useReminders'
@@ -498,7 +499,7 @@ function handleVoiceMute(userId: string) {
 }
 const { animateFlyingCard, animateDrawCardsStaggered, killAllFlyingCards } = useCardAnimations()
 
-const isShakeActive = ref(false)
+const { isShaking, shake } = useScreenShake()
 const showColorPicker = ref(false)
 const pendingCard = ref<Card | null>(null)
 
@@ -970,8 +971,7 @@ watch(() => currentGame.value?.current_player_id, (id, prev) => {
 // (the special-card sting is fired centrally by the topCard watcher below)
 watch(drawStack, (newVal, oldVal) => {
   if (newVal > oldVal && newVal >= 2) {
-    isShakeActive.value = true
-    setTimeout(() => isShakeActive.value = false, 500)
+    shake()
   }
 })
 
@@ -1008,8 +1008,7 @@ watch(() => mpStore.selfEliminated, (ko) => {
   showKO.value = true
   showColorPicker.value = false
   pendingCard.value = null
-  isShakeActive.value = true
-  setTimeout(() => { isShakeActive.value = false }, 500)
+  shake()
   soundEffects.playSpecialCard()
   if (koTimer) clearTimeout(koTimer)
   koTimer = setTimeout(() => { showKO.value = false }, 1600)

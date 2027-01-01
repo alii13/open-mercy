@@ -1,5 +1,5 @@
 <template>
-  <div class="game-view" :class="{ 'shake-screen': isShakeActive }">
+  <div class="game-view" :class="{ 'shake-screen': isShaking }">
     <!-- Shared Background Elements -->
     <GameBackground :direction="store.direction" />
 
@@ -197,6 +197,7 @@ import { LogOut } from 'lucide-vue-next'
 import { computed, ref, provide, watch, onMounted, onUnmounted, toRef } from 'vue'
 import { music } from '../../composables/useMusic'
 import { useStackEscalation } from '../../composables/useStackEscalation'
+import { useScreenShake } from '../../composables/useScreenShake'
 import { playDealerIntro } from '../../composables/useDealerIntro'
 import { useRetentionStore } from '../../stores/retentionStore'
 import { syncReminders } from '../../composables/useReminders'
@@ -595,7 +596,7 @@ const messageStyle = computed(() => {
     return {}
 })
 
-const isShakeActive = ref(false)
+const { isShaking, shake } = useScreenShake()
 
 // Mercy call: a gold spark flare on the caller's seat the moment they declare.
 watch(() => ({ ...store.hasCalledUno }), (now, prev) => {
@@ -610,7 +611,7 @@ watch(() => ({ ...store.hasCalledUno }), (now, prev) => {
 // Watch for big stack increases to trigger shake
 watch(() => store.drawStack, (newVal, oldVal) => {
   if (newVal > oldVal && newVal >= 6) {
-    triggerShake()
+    shake()
   }
   // Stack eaten: the reset to 0 lands before advanceTurn, so currentPlayer is
   // still the victim. Spray the stack's cards from the pile into their seat.
@@ -626,13 +627,6 @@ watch(() => store.drawStack, (newVal, oldVal) => {
     }
   }
 })
-
-function triggerShake() {
-  isShakeActive.value = true
-  setTimeout(() => {
-    isShakeActive.value = false
-  }, 500)
-}
 
 function drawCard() {
   if (!isMyTurn.value || store.turnState !== 'WAITING_FOR_ACTION') return
