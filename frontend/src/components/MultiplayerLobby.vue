@@ -714,14 +714,19 @@ import CupFollowSheet from './CupFollowSheet.vue'
 import { useCup } from '../composables/useCup'
 import AnnouncementChip from './AnnouncementChip.vue'
 import PublicTableCard from './PublicTableCard.vue'
-// The 3D table is its own chunk: three.js loads only when a room opens.
+import TablePoster from './TablePoster.vue'
+// The 3D table is its own chunk: three.js loads only when a player heads for a room.
 // A chunk that fails to load (a deploy since page load, a dropped connection)
 // falls back to the list, the same as a browser that cannot draw the table.
+const loadTable = () => import('./TableLounge.vue')
 const TableLounge = defineAsyncComponent({
-  loader: () => import('./TableLounge.vue').then((m) => { loungeLoaded.value = true; return m }),
+  loader: () => loadTable().then((m) => { loungeLoaded.value = true; return m }),
+  loadingComponent: TablePoster,
+  delay: 0,
   onError: (_err, _retry, fail) => { loungeFailed.value = true; fail() },
 })
 import { publicTableView, PUBLIC_TABLE_RULES } from '../utils/publicTable'
+import { warmTablePoster } from '../utils/tablePoster'
 import { openAccountModal, type ClaimFrom } from '../composables/useAccountModal'
 import { useWhatsNew } from '../composables/useWhatsNew'
 import { nextBot, ladderProgress, isLadderComplete } from '../utils/botLadder'
@@ -880,8 +885,15 @@ const showLeaveConfirm = ref(false)
 /** The 3D table could not start (no WebGL, an asset failed): use the list. */
 const loungeFailed = ref(false)
 // The table takes the whole screen, top bar included: LEAVE is the way out. The bar stays
-// until the table's code has arrived, so a slow download never leaves a blank page.
+// over the table's picture until its code has arrived, so a slow download keeps a way out.
 const loungeLoaded = ref(false)
+// Joining takes a few round trips to the game server: fetch the table alongside them.
+watch(() => mpStore.loading, (joining) => {
+  if (!joining) return
+  warmTablePoster()
+  // A failure here is retried, and handled, when the room opens.
+  loadTable().catch(() => {})
+}, { immediate: true })
 // Someone who joins a plain private room just as its game ends keeps the list: the
 // others are on the result screen, not at the table. A player's own table brings
 // them back to it.
