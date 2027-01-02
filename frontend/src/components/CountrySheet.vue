@@ -178,6 +178,8 @@ async function save() {
     picked.value = { code: stored, name: countryName(stored) }
     error.value = `You already used your one change, so it stays ${countryName(stored)}.`
     keepOnAccount(stored)
+    // The button just pressed is gone; keep the keyboard inside the sheet.
+    void nextTick(() => pickedEl.value?.focus())
     if (!gone) emit('spent', stored)
     return
   }
