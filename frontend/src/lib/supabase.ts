@@ -71,6 +71,9 @@ export interface UserProfile {
     equipped_card_back?: string | null
     /** ISO-3166 alpha-2 from the CDN. Optional until leaderboards-v2.sql runs. */
     country?: string | null
+    /** When the player used their one country change; null while they still have
+     *  it. Missing until country-lock.sql runs. */
+    country_changed_at?: string | null
     /** Shareable /p/<code> identity. Optional until leaderboards-v2.sql runs. */
     share_code?: string | null
     created_at: string
