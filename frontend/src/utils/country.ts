@@ -1,8 +1,9 @@
 /**
  * Country capture + flag rendering. The CDN already knows every request's
- * country — a tiny Pages Function (/api/geo) exposes it, and the value is
- * mirrored onto the signed-in profile once per session. No geo API, no IP
- * handling, country-level only.
+ * country — a tiny Pages Function (/api/geo) exposes it, and the first one
+ * seen is saved on the signed-in profile. It stays when the player travels;
+ * they can change it once, by hand (supabase/country-lock.sql). No geo API,
+ * no IP handling, country-level only.
  */
 
 import { siteOrigin } from './siteOrigin'
@@ -41,18 +42,19 @@ export function detectedCountry(): Promise<string | null> {
 
 let attempted = false
 
-/** Mirror the CDN-detected country onto the profile — once per session,
- *  cosmetic, never blocks. Silently a no-op in local dev (no /api/geo)
- *  and until the country column exists. */
+/** Save the CDN-detected country on a profile that has none — once per
+ *  session, cosmetic, never blocks. Silently a no-op in local dev (no
+ *  /api/geo) and until the country column exists. */
 export async function syncCountryToProfile(current: string | null | undefined): Promise<void> {
-    if (attempted) return
+    if (attempted || current) return
     attempted = true
     try {
         const country = await detectedCountry()
-        if (!country || country === current) return
+        if (!country) return
         const { supabase } = await import('../lib/supabase')
         const { data: { session } } = await supabase.auth.getSession()
         if (!session?.user) return
-        await supabase.from('profiles').update({ country }).eq('id', session.user.id)
+        // `current` can be a profile built in the tab with no country on it.
+        await supabase.from('profiles').update({ country }).eq('id', session.user.id).is('country', null)
     } catch { /* cosmetic — never breaks the game */ }
 }

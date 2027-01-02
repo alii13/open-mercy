@@ -65,9 +65,36 @@ export function useProfileDossier() {
     /** Bumped per fetch, so a slow answer for the last profile never lands on this one. */
     let seq = 0
 
+    function readStanding(r: { data: unknown; error: unknown }) {
+        if (r.error) return
+        const row = (r.data as RankRow[] | null)?.[0]
+        // A player with no games ranks nowhere; that is a hidden panel,
+        // not an error.
+        if (row?.global_rank != null) {
+            standing.value = {
+                globalRank: row.global_rank,
+                globalTotal: row.global_total ?? 0,
+                countryRank: row.country_rank ?? null,
+                countryTotal: row.country_total ?? 0,
+            }
+        }
+    }
+
+    /** Bumped per rank read, so an answer from before a country change never lands after it. */
+    let rankSeq = 0
+
+    /** The country changed: drop the old country's rank at once, then read the new one. */
+    async function refreshCountryRank(shareCode: string) {
+        const mine = ++rankSeq
+        if (standing.value) standing.value = { ...standing.value, countryRank: null }
+        const r = await supabase.rpc('profile_rank', { p_share_code: shareCode })
+        if (mine === rankSeq) readStanding(r)
+    }
+
     async function fetchDossier(shareCode: string) {
         if (!shareCode) return
         const mine = ++seq
+        const myRank = ++rankSeq
         loading.value = true
         reset()
         try {
@@ -78,19 +105,7 @@ export function useProfileDossier() {
             ])
             if (mine !== seq) return
 
-            if (!r.error) {
-                const row = (r.data as RankRow[] | null)?.[0]
-                // A player with no games ranks nowhere; that is a hidden panel,
-                // not an error.
-                if (row?.global_rank != null) {
-                    standing.value = {
-                        globalRank: row.global_rank,
-                        globalTotal: row.global_total ?? 0,
-                        countryRank: row.country_rank ?? null,
-                        countryTotal: row.country_total ?? 0,
-                    }
-                }
-            }
+            if (myRank === rankSeq) readStanding(r)
 
             if (!g.error) games.value = (g.data as ProfileGame[] | null) ?? []
 
@@ -104,5 +119,5 @@ export function useProfileDossier() {
         }
     }
 
-    return { standing, games, headToHead, loading, fetchDossier }
+    return { standing, games, headToHead, loading, fetchDossier, refreshCountryRank }
 }

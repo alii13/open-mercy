@@ -73,6 +73,7 @@
  *   avatar_removed     {}  - and removed it
  *   profile_socials_saved { x, instagram }  - saved their handles; each is true when set
  *   profile_social_opened { network: x|instagram, own }  - tapped a handle on a profile
+ *   profile_country_changed { from, to: <ISO-3166 alpha-2> }  - used their one country change
  *   profile_play_together {}  - invited a player from their profile
  *
  * Daily reminders. The iPhone and Android apps plan their own on the phone; the sends and what

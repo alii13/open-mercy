@@ -107,8 +107,15 @@
 
           <p class="pp-meta">
             <template v-if="countryName">
-              <span class="pp-flag" aria-hidden="true">{{ flagEmoji(p.country) }}</span>
-              <span class="pp-meta-strong">{{ countryName }}</span>
+              <button v-if="canChangeCountry" type="button" class="pp-country" :aria-label="`${countryName}, change your country`" title="Change country" @click="countryOpen = true">
+                <span class="pp-flag" aria-hidden="true">{{ flagEmoji(p.country) }}</span>
+                <span class="pp-meta-strong">{{ countryName }}</span>
+                <Pencil class="pp-country-pencil" :size="14" :stroke-width="2" aria-hidden="true" />
+              </button>
+              <template v-else>
+                <span class="pp-flag" aria-hidden="true">{{ flagEmoji(p.country) }}</span>
+                <span class="pp-meta-strong">{{ countryName }}</span>
+              </template>
               <span class="pp-dot" aria-hidden="true">·</span>
             </template>
             <template v-if="!isOwn && presenceOnline">
@@ -381,6 +388,13 @@
       @close="socialsOpen = false"
       @saved="onSocialsSaved"
     />
+    <CountrySheet
+      v-if="countryOpen && p?.country"
+      :current="p.country"
+      @close="closeCountry"
+      @saved="onCountrySaved"
+      @spent="showCountry"
+    />
     <SiteFooter />
   </div>
 </template>
@@ -419,6 +433,7 @@ import ProfileGameRow from './ProfileGameRow.vue'
 import InfoTip from './InfoTip.vue'
 import CardBack from './game/CardBack.vue'
 import SocialsSheet from './SocialsSheet.vue'
+import CountrySheet from './CountrySheet.vue'
 import { openPhotoSheet } from '../composables/usePhotoSheet'
 import { avatarsAvailable } from '../composables/useAvatars'
 import ShareStatsCard from './ShareStatsCard.vue'
@@ -550,6 +565,27 @@ const countryName = computed(() => {
         return ''
     }
 })
+
+// Strictly null: the field is missing until country-lock.sql runs, and a date
+// once the player has used their one change.
+const canChangeCountry = computed(() => isOwn.value && authStore.profile?.country_changed_at === null)
+const countryOpen = ref(false)
+
+function showCountry(country: string) {
+  if (p.value) p.value.country = country
+  void dossier.refreshCountryRank(props.code)
+}
+function closeCountry() {
+  countryOpen.value = false
+  // The pencil that opened the sheet is gone after a change, so focus lands on the name's.
+  void nextTick(() => {
+    if (document.activeElement === document.body) contentEl.value?.querySelector<HTMLElement>('.pp-rename-pencil')?.focus()
+  })
+}
+function onCountrySaved(country: string) {
+  showCountry(country)
+  closeCountry()
+}
 
 /** Rounded up, so the very top of the board never reads "top 0%". */
 const topPercent = computed(() => {
@@ -705,6 +741,7 @@ onMounted(() => {
 })
 watch(() => props.code, (code) => {
     socialsOpen.value = false
+    countryOpen.value = false
     void pp.fetchProfile(code)
     void dossier.fetchDossier(code)
 })
@@ -1182,6 +1219,32 @@ watch(() => props.code, (code) => {
 
 .pp-meta-strong { color: var(--text-primary); }
 .pp-dot { color: var(--text-muted); }
+
+/* The whole country is the button. Its tap area fills the room between the
+   name's pencil above and the follow links below, without covering either. */
+.pp-country {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.pp-country::before {
+  content: '';
+  position: absolute;
+  inset: -11px -8px -2px;
+}
+.pp-country-pencil {
+  color: var(--text-muted);
+  transition: color var(--duration-snap) var(--ease-snap);
+}
+.pp-country:hover .pp-country-pencil,
+.pp-country:focus-visible .pp-country-pencil { color: var(--color-hazard); }
 .pp-flag { font-size: 1em; line-height: 1; }
 
 .pp-live {

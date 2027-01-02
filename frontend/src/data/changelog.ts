@@ -74,6 +74,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
     {
+        id: '2027-01-02',
+        level: 'loud',
+        tag: 'IMPROVED',
+        title: 'Keep your flag when you travel',
+        body: 'Your country no longer changes when you play from somewhere else. If it is wrong, tap the pencil next to it on your profile. You can change it once.',
+        cta: { label: 'SEE YOUR PROFILE', ownProfile: true },
+    },
+    {
         id: '2027-01-01',
         level: 'quiet',
         tag: 'FIXED',
